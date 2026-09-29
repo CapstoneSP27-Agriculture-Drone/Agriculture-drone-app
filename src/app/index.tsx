@@ -27,7 +27,7 @@ export default function Index() {
   }
 
   if (!authed) {
-    return <Redirect href="/(auth)/role" />;
+    return <Redirect href="/(auth)/phone" />;
   }
 
   if (role === 'mechanic') {
