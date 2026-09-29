@@ -1,0 +1,248 @@
+﻿/**
+ * AuthContext — quan ly trang thai dang nhap toan app.
+ * Thay the logic Auth trong App.tsx (web) bang React Context chuan cho Native.
+ *
+ * Thay the:
+ *   - localStorage     => expo-secure-store (qua initTokens trong api/client.ts)
+ *   - window.location  => expo-router (router.replace)
+ *   - navigator.userAgent => expo-device (trong api/auth.ts)
+ */
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
+import { router } from 'expo-router';
+
+import { initTokens, hasStoredSession, setOnUnauthorized } from '../api/client';
+import {
+  AppRole,
+  AuthUser,
+  OtpRequestResult,
+  VerifyOtpResult,
+  requestOtp,
+  verifyOtp,
+  me,
+  logout,
+} from '../api/auth';
+import {
+  Order,
+  getOrder,
+  getOrderStatus,
+  cancelOrder,
+  confirmOrder,
+  createOrder,
+  CreateOrderInput,
+} from '../api/orders';
+import {
+  Offer,
+  PartnerProfile,
+  PartnerStats,
+  getPartnerDashboard,
+  getPartnerMe,
+  updatePresence,
+  acceptOffer,
+  declineOffer,
+} from '../api/partner';
+import { isTerminal } from '../domain/status';
+
+// ── Types ─────────────────────────────────────────────────────────────────
+export type EntryDestination = 'customer' | 'mechanic' | 'shop' | 'staff' | 'register';
+export type UserRole = 'customer' | 'mechanic';
+
+interface AuthContextValue {
+  // State
+  authed: boolean;
+  user: AuthUser | null;
+  role: UserRole;
+  restoring: boolean;
+  // Order state (khach)
+  currentOrder: Order | null;
+  setCurrentOrder: (o: Order | null) => void;
+  // Partner state (tho)
+  profile: PartnerProfile | null;
+  stats: PartnerStats | null;
+  offers: Offer[];
+  jobs: Offer[];
+  activeOrder: Order | null;
+  setActiveOrder: (o: Order | null) => void;
+  partnerError: string | null;
+  refreshPartner: () => Promise<void>;
+  // Auth actions
+  handlePhoneSubmit: (phone: string) => Promise<OtpRequestResult>;
+  handleVerify: (otpId: string, code: string, dest: EntryDestination) => Promise<void>;
+  handleLogout: () => Promise<void>;
+  pendingOtp: OtpRequestResult | null;
+  setPendingOtp: (v: OtpRequestResult | null) => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const POLL_MS = 4000;
+const DASHBOARD_POLL_MS = 3000;
+
+function routeForRole(appRole: AppRole, dest: EntryDestination): string {
+  switch (appRole) {
+    case 'CUSTOMER':
+      return dest === 'register' || dest !== 'customer'
+        ? '/(mechanic)/register'
+        : '/(customer)/';
+    case 'P_SHOP':
+      return '/(mechanic)/shop';
+    case 'P_IND':
+    case 'P_STAFF':
+      return '/(mechanic)/dashboard';
+    case 'ADMIN':
+    default:
+      return '/(customer)/';
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [authed, setAuthed] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [role, setRole] = useState<UserRole>('customer');
+  const [restoring, setRestoring] = useState(true);
+  const [pendingOtp, setPendingOtp] = useState<OtpRequestResult | null>(null);
+
+  const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
+  const [profile, setProfile] = useState<PartnerProfile | null>(null);
+  const [stats, setStats] = useState<PartnerStats | null>(null);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  const [jobs, setJobs] = useState<Offer[]>([]);
+  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
+  const [partnerError, setPartnerError] = useState<string | null>(null);
+
+  // ── Khoi dong: nap refresh token tu SecureStore ──────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await initTokens(); // nap RT tu expo-secure-store
+      if (!hasStoredSession()) { setRestoring(false); return; }
+      try {
+        const u = await me();
+        if (cancelled) return;
+        setUser(u);
+        setAuthed(true);
+        if (u.appRole === 'P_IND' || u.appRole === 'P_STAFF' || u.appRole === 'P_SHOP') {
+          setRole('mechanic');
+        }
+      } catch {
+        // Refresh token het han -> bo qua, ve man dang nhap
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // ── Xu ly het phien: day ve man dang nhap ────────────────────────────────
+  const resetAll = useCallback(() => {
+    setAuthed(false);
+    setUser(null);
+    setRole('customer');
+    setCurrentOrder(null);
+    setProfile(null);
+    setOffers([]);
+    setJobs([]);
+    setActiveOrder(null);
+    router.replace('/(auth)/role');
+  }, []);
+
+  useEffect(() => {
+    setOnUnauthorized(resetAll);
+  }, [resetAll]);
+
+  // ── Auth actions ─────────────────────────────────────────────────────────
+  const handlePhoneSubmit = async (phone: string): Promise<OtpRequestResult> => {
+    return requestOtp(phone);
+  };
+
+  const handleVerify = async (
+    otpId: string,
+    code: string,
+    dest: EntryDestination,
+  ): Promise<void> => {
+    const res: VerifyOtpResult = await verifyOtp(otpId, code);
+    setUser(res.user);
+    setAuthed(true);
+    if (res.user.appRole === 'P_IND' || res.user.appRole === 'P_STAFF' || res.user.appRole === 'P_SHOP') {
+      setRole('mechanic');
+    } else {
+      setRole('customer');
+    }
+    router.replace(routeForRole(res.role, dest) as Parameters<typeof router.replace>[0]);
+  };
+
+  const handleLogout = async (): Promise<void> => {
+    await logout().catch(() => {});
+    resetAll();
+  };
+
+  // ── Partner dashboard refresh ─────────────────────────────────────────────
+  const partnerInFlight = useRef(false);
+  const refreshPartner = useCallback(async () => {
+    if (partnerInFlight.current) return;
+    partnerInFlight.current = true;
+    try {
+      const d = await getPartnerDashboard();
+      setProfile(d.profile);
+      setOffers(d.offers);
+      setJobs(d.jobs);
+      setStats(d.stats);
+      setPartnerError(
+        d.profile.verificationStatus !== 'APPROVED'
+          ? 'Ho so KYC dang cho Fix&Go duyet - ban chua nhan duoc don.'
+          : null,
+      );
+    } catch (e: unknown) {
+      setPartnerError(e instanceof Error ? e.message : 'Khong tai duoc du lieu doi tac.');
+    } finally {
+      partnerInFlight.current = false;
+    }
+  }, []);
+
+  // ── Poll don khach (AppState thay document.hidden) ───────────────────────
+  const appStateRef = useRef<AppStateStatus>('active');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      appStateRef.current = state;
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!authed || !currentOrder) return;
+    const WATCH = ['customer_radar_searching', 'customer_tracking', 'customer_quote_review'];
+    // Poll se duoc kich hoat tu man hinh tuong ung; context chi giu state
+    let inFlight = false;
+    const id = setInterval(async () => {
+      if (appStateRef.current !== 'active') return;
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const status = (await getOrderStatus(currentOrder.id)).status;
+        if (status !== currentOrder.status) {
+          const o = await getOrder(currentOrder.id);
+          setCurrentOrder(o);
+        }
+      } catch { /* thu lai lan sau */ } finally {
+        inFlight = false;
+      }
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [authed, currentOrder?.id, currentOrder?.status]);
+
+  const value: AuthContextValue = {
+    authed, user, role, restoring,
+    currentOrder, setCurrentOrder,
+    profile, stats, offers, jobs, activeOrder, setActiveOrder, partnerError, refreshPartner,
+    handlePhoneSubmit, handleVerify, handleLogout,
+    pendingOtp, setPendingOtp,
+  };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

@@ -1,0 +1,298 @@
+﻿/**
+ * CustomerConfirmRequestScreen — Native
+ * Port: div→View, button→TouchableOpacity, input→TextInput,
+ *       <input type="file"> → expo-image-picker,
+ *       MapView (Leaflet) → tạm dùng ảnh static (cần react-native-maps Phase 4).
+ */
+import { useState } from "react";
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  ScrollView, SafeAreaView, ActivityIndicator, Alert, Image,
+} from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
+import { Ionicons } from "@expo/vector-icons";
+import Toast from "react-native-toast-message";
+
+import { useAuth } from "../../stores/AuthContext";
+import { SERVICES } from "../../constants/data";
+import { createOrder } from "../../api/orders";
+import { uploadPhoto } from "../../api/uploads";
+import { ApiError } from "../../api/client";
+
+const MAX_PHOTOS = 6;
+
+type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
+
+export default function ConfirmScreen() {
+  const { serviceId, address, lat, lng, gpsAccuracy } = useLocalSearchParams<{
+    serviceId: string; address: string; lat: string; lng: string; gpsAccuracy: string;
+  }>();
+  const { setCurrentOrder } = useAuth();
+  const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
+  const addable = SERVICES.filter((s) => s.id !== service.id);
+
+  const [note, setNote] = useState("Xe Honda Vision đỏ dựng trước cổng Circle K");
+  const [extra, setExtra] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  const toggleExtra = (id: string) =>
+    setExtra((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
+
+  const pickPhoto = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      const camStatus = await ImagePicker.requestCameraPermissionsAsync();
+      if (camStatus.status !== "granted") {
+        Toast.show({ type: "error", text1: "Cần quyền truy cập camera/ảnh" });
+        return;
+      }
+    }
+    Alert.alert("Chọn ảnh", "Bạn muốn dùng ảnh từ đâu?", [
+      {
+        text: "Chụp ảnh", onPress: async () => {
+          const r = await ImagePicker.launchCameraAsync({ quality: 0.7, aspect: [4, 3] });
+          if (!r.canceled && photos.length < MAX_PHOTOS) {
+            const asset = r.assets[0];
+            setPhotos((p) => [...p, { id: `${Date.now()}`, uri: asset.uri, uploaded: false }]);
+          }
+        },
+      },
+      {
+        text: "Chọn từ thư viện", onPress: async () => {
+          const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, allowsMultipleSelection: true });
+          if (!r.canceled) {
+            const next = r.assets.slice(0, MAX_PHOTOS - photos.length).map((a) => ({
+              id: `${Date.now()}-${a.uri}`, uri: a.uri, uploaded: false,
+            }));
+            setPhotos((p) => [...p, ...next]);
+          }
+        },
+      },
+      { text: "Hủy", style: "cancel" },
+    ]);
+  };
+
+  const handleConfirm = async () => {
+    setSubmitting(true);
+    try {
+      // Upload tất cả ảnh chưa upload
+      const uploadedUrls: string[] = [];
+      for (const p of photos) {
+        if (p.url) { uploadedUrls.push(p.url); continue; }
+        try {
+          const ext = p.uri.split(".").pop() ?? "jpg";
+          const url = await uploadPhoto({ uri: p.uri, name: `photo_${Date.now()}.${ext}`, type: `image/${ext}` });
+          uploadedUrls.push(url);
+        } catch { /* bo qua neu upload anh that bai */ }
+      }
+      const order = await createOrder({
+        serviceId: service.id,
+        extraServiceIds: extra,
+        addressText: address ?? "Vị trí GPS",
+        lat: parseFloat(lat ?? "10.87"),
+        lng: parseFloat(lng ?? "106.803"),
+        note,
+        photoUrls: uploadedUrls,
+      });
+      setCurrentOrder(order);
+      router.replace("/(customer)/searching");
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : "Không gửi được yêu cầu.";
+      Toast.show({ type: "error", text1: "Lỗi", text2: msg });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={s.safe}>
+      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+        {/* Map placeholder */}
+        <View style={s.mapPlaceholder}>
+          <Ionicons name="location" size={40} color="#1565C0" />
+          <Text style={s.mapAddr} numberOfLines={2}>{address}</Text>
+          {gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(parseFloat(gpsAccuracy))}m GPS</Text>}
+          <View style={s.mechBadge}><Text style={s.mechBadgeText}>🔧 4 thợ gần nhất (~4-8 phút)</Text></View>
+        </View>
+
+        {/* Sheet content */}
+        <View style={s.sheet}>
+          {/* Service chính */}
+          <View style={s.card}>
+            <View style={s.row}><Text style={s.sectionLabel}>Dịch vụ cần hỗ trợ</Text><Text style={s.count}>{1 + extra.length} dịch vụ</Text></View>
+            <View style={s.serviceRow}>
+              <View style={s.iconBox}><Ionicons name="construct-outline" size={20} color="#1565C0" /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.svcName}>{service.name}</Text>
+                <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>
+              </View>
+              <TouchableOpacity style={s.changeBtn} onPress={() => router.back()}>
+                <Text style={s.changeBtnText}>Đổi</Text>
+              </TouchableOpacity>
+            </View>
+            {/* Extra chips */}
+            {extra.length > 0 && (
+              <View style={s.extraChips}>
+                {extra.map((id) => {
+                  const svc = SERVICES.find((x) => x.id === id);
+                  return svc ? (
+                    <TouchableOpacity key={id} style={s.chip} onPress={() => toggleExtra(id)}>
+                      <Text style={s.chipText}>{svc.name}</Text>
+                      <Ionicons name="close" size={12} color="#1565C0" />
+                    </TouchableOpacity>
+                  ) : null;
+                })}
+              </View>
+            )}
+            {/* Thêm dịch vụ scroll ngang */}
+            <Text style={s.addLabel}>+ Thêm dịch vụ khác:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 4 }}>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {addable.map((svc) => {
+                  const on = extra.includes(svc.id);
+                  return (
+                    <TouchableOpacity key={svc.id} style={[s.addChip, on && s.addChipOn]} onPress={() => toggleExtra(svc.id)}>
+                      <Text style={[s.addChipText, on && s.addChipTextOn]}>{on ? "✓ " : ""}{svc.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+
+          {/* Địa chỉ */}
+          <View style={s.addrCard}>
+            <Ionicons name="location" size={20} color="#1565C0" />
+            <View style={{ flex: 1 }}>
+              <Text style={s.addrLabel}>Địa chỉ gặp sự cố</Text>
+              <Text style={s.addrText} numberOfLines={2}>{address}</Text>
+            </View>
+          </View>
+
+          {/* Ghi chú */}
+          <View style={s.noteBox}>
+            <Ionicons name="create-outline" size={20} color="#757575" />
+            <TextInput
+              style={s.noteInput}
+              placeholder="Ghi chú cho thợ (Vd: Xe Vision đỏ trước Circle K...)"
+              placeholderTextColor="#9E9E9E"
+              value={note}
+              onChangeText={setNote}
+            />
+          </View>
+
+          {/* Ảnh hiện trường */}
+          <View style={s.card}>
+            <View style={s.row}>
+              <Text style={s.sectionLabel}>📷 Ảnh hiện trường</Text>
+              <Text style={s.count}>{photos.length}/{MAX_PHOTOS}</Text>
+            </View>
+            <Text style={s.photoHint}>Chụp lỗi xe để thợ chuẩn bị đúng đồ nghề</Text>
+            <View style={s.photoRow}>
+              {photos.map((p) => (
+                <View key={p.id} style={s.photoThumb}>
+                  <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  <TouchableOpacity style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
+                    <Ionicons name="close" size={14} color="#FFF" />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {photos.length < MAX_PHOTOS && (
+                <TouchableOpacity style={s.addPhoto} onPress={pickPhoto}>
+                  <Ionicons name="camera-outline" size={22} color="#1565C0" />
+                  <Text style={s.addPhotoText}>Chụp</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          {/* Phí call-out */}
+          <View style={s.feeCard}>
+            <Text style={s.feeTitle}>Phí xuất phát (Call-out fee)</Text>
+            <Text style={s.feeAmount}>30.000 đ</Text>
+            <Text style={s.feeDesc}>Bao gồm toàn bộ chi phí thợ mang đồ nghề di chuyển tận nơi.</Text>
+          </View>
+
+          {/* CTA */}
+          <TouchableOpacity style={[s.cta, submitting && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting} activeOpacity={0.85}>
+            {submitting ? <ActivityIndicator color="#FFF" /> : (
+              <>
+                <Ionicons name="radio-outline" size={22} color="#FFF" />
+                <Text style={s.ctaText}>Xác nhận & Tìm thợ ngay</Text>
+                <View style={s.ctaFee}><Text style={s.ctaFeeText}>30.000 đ</Text></View>
+              </>
+            )}
+          </TouchableOpacity>
+          <Text style={s.trust}>🛡️ Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#F8F9FA" },
+  scroll: { paddingBottom: 32 },
+  mapPlaceholder: {
+    height: 180, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center",
+    gap: 6, paddingHorizontal: 16,
+  },
+  mapAddr: { fontSize: 13, color: "#424242", fontWeight: "600", textAlign: "center" },
+  mapAcc: { fontSize: 11, color: "#1565C0", fontWeight: "600" },
+  mechBadge: {
+    position: "absolute", bottom: 10, left: 12,
+    backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 20,
+    paddingHorizontal: 10, paddingVertical: 4,
+  },
+  mechBadgeText: { fontSize: 12, fontWeight: "600", color: "#212121" },
+  sheet: {
+    backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    marginTop: -20, padding: 16, gap: 12,
+    shadowColor: "#000", shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 8,
+  },
+  card: { backgroundColor: "#F5F5F5", borderRadius: 14, padding: 14, gap: 8 },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  sectionLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
+  count: { fontSize: 11, color: "#1565C0", fontWeight: "700" },
+  serviceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  iconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center" },
+  svcName: { fontSize: 14, fontWeight: "700", color: "#212121" },
+  svcPrice: { fontSize: 12, color: "#757575" },
+  changeBtn: { backgroundColor: "#E0E0E0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
+  changeBtnText: { fontSize: 12, fontWeight: "700", color: "#212121" },
+  extraChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#E3F2FD", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  chipText: { fontSize: 12, fontWeight: "700", color: "#1565C0" },
+  addLabel: { fontSize: 11, color: "#757575", fontWeight: "600" },
+  addChip: { borderWidth: 1.5, borderColor: "#E0E0E0", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5 },
+  addChipOn: { backgroundColor: "#1565C0", borderColor: "#1565C0" },
+  addChipText: { fontSize: 12, fontWeight: "500", color: "#424242" },
+  addChipTextOn: { color: "#FFF", fontWeight: "700" },
+  addrCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#E3F2FD" },
+  addrLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
+  addrText: { fontSize: 13, color: "#212121", fontWeight: "500", marginTop: 2 },
+  noteBox: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#E0E0E0" },
+  noteInput: { flex: 1, fontSize: 13, color: "#212121" },
+  photoHint: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  photoThumb: { width: 64, height: 64, borderRadius: 10, overflow: "hidden", backgroundColor: "#E0E0E0" },
+  photoRemove: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
+  addPhoto: { width: 64, height: 64, borderRadius: 10, borderWidth: 1.5, borderColor: "#1565C0", borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 2 },
+  addPhotoText: { fontSize: 10, fontWeight: "700", color: "#1565C0" },
+  feeCard: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, gap: 4 },
+  feeTitle: { fontSize: 13, fontWeight: "700", color: "#212121" },
+  feeAmount: { fontSize: 20, fontWeight: "800", color: "#1565C0" },
+  feeDesc: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  cta: {
+    flexDirection: "row", alignItems: "center", height: 56, backgroundColor: "#1565C0",
+    borderRadius: 14, paddingHorizontal: 16, justifyContent: "space-between",
+    shadowColor: "#1565C0", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
+  },
+  ctaDisabled: { backgroundColor: "#BDBDBD", shadowOpacity: 0, elevation: 0 },
+  ctaText: { flex: 1, fontSize: 15, fontWeight: "700", color: "#FFF", marginLeft: 8 },
+  ctaFee: { backgroundColor: "rgba(255,255,255,0.2)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  ctaFeeText: { fontSize: 13, fontWeight: "700", color: "#FFF" },
+  trust: { fontSize: 11, color: "#757575", textAlign: "center" },
+});
