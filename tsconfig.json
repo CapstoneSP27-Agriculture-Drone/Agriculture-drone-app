@@ -2,6 +2,8 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    // Bỏ qua lỗi type trong node_modules — nhiều Expo SDK packages thiếu type chính xác
+    "skipLibCheck": true,
     "paths": {
       "@/*": [
         "./src/*"
@@ -14,7 +16,11 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    // Khai báo type cho *.css và *.module.css — luôn có trong repo, CI không cần expo start
+    "src/global.d.ts",
+    // Được sinh bởi expo start — chỉ có khi dev local, CI dùng bước npx expo customize
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ]
 }
+
