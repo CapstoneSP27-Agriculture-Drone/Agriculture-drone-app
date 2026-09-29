@@ -1,0 +1,31 @@
+name: Frontend CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    name: Type Check & Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Thiết lập Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Cài đặt thư viện (Dependencies)
+        run: npm ci
+
+      - name: Kiểm tra lỗi kiểu dữ liệu TypeScript (Type Checking)
+        run: npx tsc --noEmit
+
+      - name: Kiểm tra chuẩn code (Linting)
+        run: npx expo lint
