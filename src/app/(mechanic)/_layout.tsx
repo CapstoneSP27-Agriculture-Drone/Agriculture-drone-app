@@ -6,6 +6,9 @@ export default function MechanicLayout() {
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="navigation" />
       <Stack.Screen name="quote" />
+      <Stack.Screen name="income" />
+      <Stack.Screen name="reviews" />
+      <Stack.Screen name="profile" />
       <Stack.Screen name="register" />
       <Stack.Screen name="shop" />
     </Stack>

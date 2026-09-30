@@ -3,7 +3,8 @@
  * Port: confirmDialog → Alert.alert, formatVND giữ nguyên.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, ScrollView, Alert, ActivityIndicator, Image } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Image } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
@@ -12,6 +13,9 @@ import { useAuth } from "../../stores/AuthContext";
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { confirmOrder, cancelOrder } from "../../api/orders";
 import { formatVND } from "../../domain/money";
+import { AuthPalettes } from "../../constants/theme";
+
+const customerPalette = AuthPalettes.customer;
 
 interface LineItem { num: number; name: string; sub: string; amount: string; isDiscount?: boolean }
 const DEMO_LINES: LineItem[] = [
@@ -88,13 +92,13 @@ export default function QuoteReviewScreen() {
                 <View style={s.starBadge}><Ionicons name="star" size={12} color="#F59E0B" /><Text style={s.starText}>4.9</Text></View>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Ionicons name="checkmark-circle" size={14} color="#1565C0" />
+                <Ionicons name="checkmark-circle" size={14} color={customerPalette.accent} />
                 <Text style={s.teamText}>{DEFAULT_MECHANIC.team}</Text>
               </View>
             </View>
           </View>
           <View style={s.diagRow}>
-            <Ionicons name="build" size={18} color="#1565C0" />
+            <Ionicons name="build" size={18} color={customerPalette.accent} />
             <View>
               <Text style={s.diagLabel}>Chẩn đoán sự cố:</Text>
               <Text style={s.diagText}>Thủng lốp do đinh tán • Cần vá nấm chịu lực chuyên dụng</Text>
@@ -163,7 +167,7 @@ export default function QuoteReviewScreen() {
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F8F9FA" },
+  safe: { flex: 1, backgroundColor: "#FFF7ED" },
   scroll: { padding: 16, gap: 14 },
   chipRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(46,125,50,0.1)", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
@@ -177,8 +181,8 @@ const s = StyleSheet.create({
   mechRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: { width: 56, height: 56, borderRadius: 28 },
   mechName: { fontSize: 16, fontWeight: "700", color: "#212121" },
-  starBadge: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: "#E3F2FD", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  starText: { fontSize: 13, fontWeight: "700", color: "#1565C0" },
+  starBadge: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: customerPalette.soft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  starText: { fontSize: 13, fontWeight: "700", color: customerPalette.accent },
   teamText: { fontSize: 12, color: "#757575" },
   diagRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 10, padding: 10 },
   diagLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
@@ -197,7 +201,7 @@ const s = StyleSheet.create({
   totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 12, color: "#9E9E9E", marginTop: 2 },
-  totalAmount: { fontSize: 26, fontWeight: "800", color: "#1565C0" },
+  totalAmount: { fontSize: 26, fontWeight: "800", color: customerPalette.accent },
   warrantyCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "rgba(46,125,50,0.05)", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "rgba(46,125,50,0.2)" },
   warrantyIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(46,125,50,0.15)", alignItems: "center", justifyContent: "center" },
   warrantyTitle: { fontSize: 14, fontWeight: "700", color: "#2E7D32", marginBottom: 4 },
@@ -207,7 +211,7 @@ const s = StyleSheet.create({
   declineBtn: { width: "32%", height: 56, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
   declineBtnTitle: { fontSize: 14, fontWeight: "700", color: "#212121" },
   declineBtnSub: { fontSize: 11, color: "#9E9E9E" },
-  acceptBtn: { flex: 1, height: 56, backgroundColor: "#1565C0", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, shadowColor: "#1565C0", shadowOpacity: 0.35, shadowRadius: 10, elevation: 5 },
+  acceptBtn: { flex: 1, height: 56, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, shadowColor: customerPalette.accent, shadowOpacity: 0.35, shadowRadius: 10, elevation: 5 },
   acceptBtnDone: { backgroundColor: "#2E7D32" },
   acceptBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   safetyNote: { fontSize: 11, color: "#9E9E9E", textAlign: "center" },

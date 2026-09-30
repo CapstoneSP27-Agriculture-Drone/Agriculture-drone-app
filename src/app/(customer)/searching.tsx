@@ -3,11 +3,15 @@
  * Port: animate-ping → Animated API vòng lặp, div→View, interval giữ nguyên.
  */
 import { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Animated, Alert, Linking } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Alert, Linking } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
+import { AuthPalettes } from "../../constants/theme";
+
+const customerPalette = AuthPalettes.customer;
 
 const MESSAGES = [
   "Đã gửi tín hiệu cứu hộ tới các thợ trong bán kính 2km...",
@@ -123,7 +127,7 @@ export default function SearchingScreen() {
       <View style={s.deck}>
         {/* Status bar */}
         <View style={s.statusBar}>
-          <Ionicons name="cellular" size={18} color="#1565C0" />
+          <Ionicons name="cellular" size={18} color={customerPalette.accent} />
           <Text style={s.statusText} numberOfLines={1}>
             {currentOrder ? `Đơn ${currentOrder.orderCode} · Đang phát tín hiệu…` : MESSAGES[tickerIdx]}
           </Text>
@@ -143,7 +147,7 @@ export default function SearchingScreen() {
 
         {/* Ticker */}
         <View style={s.tickerCard}>
-          <Ionicons name="sync" size={22} color="#1565C0" />
+          <Ionicons name="sync" size={22} color={customerPalette.accent} />
           <View style={{ flex: 1 }}>
             <Text style={s.tickerMsg}>{MESSAGES[tickerIdx]}</Text>
             <Text style={s.tickerSub}>Đội cứu hộ Fix&Go hoạt động 24/7 tại Quận 1</Text>
@@ -188,8 +192,8 @@ const s = StyleSheet.create({
   bannerText: { flex: 1, fontSize: 12, color: "#E0E0E0" },
   bannerRight: { fontSize: 11, color: "#9E9E9E" },
   radarBg: { backgroundColor: "#1A2130", alignItems: "center", justifyContent: "center", height: 300, position: "relative" },
-  ring: { position: "absolute", width: RADAR_SIZE, height: RADAR_SIZE, borderRadius: RADAR_SIZE / 2, backgroundColor: "#1565C0" },
-  ring2: { position: "absolute", width: RADAR_SIZE * 0.78, height: RADAR_SIZE * 0.78, borderRadius: RADAR_SIZE / 2, backgroundColor: "#1565C0" },
+  ring: { position: "absolute", width: RADAR_SIZE, height: RADAR_SIZE, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
+  ring2: { position: "absolute", width: RADAR_SIZE * 0.78, height: RADAR_SIZE * 0.78, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
   circleOuter: { position: "absolute", width: 240, height: 240, borderRadius: 120, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" },
   circleMid: { position: "absolute", width: 170, height: 170, borderRadius: 85, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
   circleInner: { position: "absolute", width: 100, height: 100, borderRadius: 50, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
@@ -197,7 +201,7 @@ const s = StyleSheet.create({
   mechIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 },
   mechIconHighlight: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#388E3C", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#69F0AE", shadowColor: "#000", shadowOpacity: 0.5, shadowRadius: 8, elevation: 6 },
   mechDist: { marginTop: 2, fontSize: 10, fontWeight: "700", color: "#69F0AE", backgroundColor: "rgba(26,33,48,0.9)", paddingHorizontal: 5, paddingVertical: 2, borderRadius: 10 },
-  centerBeacon: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#1565C0", alignItems: "center", justifyContent: "center", shadowColor: "#1565C0", shadowOpacity: 0.7, shadowRadius: 16, elevation: 10 },
+  centerBeacon: { width: 64, height: 64, borderRadius: 32, backgroundColor: customerPalette.accent, alignItems: "center", justifyContent: "center", shadowColor: customerPalette.accent, shadowOpacity: 0.7, shadowRadius: 16, elevation: 10 },
   centerLabel: { marginTop: 6, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   centerLabelText: { fontSize: 11, fontWeight: "700", color: "#FFF" },
   connectBadge: { position: "absolute", bottom: 16, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
@@ -208,7 +212,7 @@ const s = StyleSheet.create({
   statusText: { flex: 1, fontSize: 13, color: "#424242" },
   timerCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FFF", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
   timerLabel: { fontSize: 11, color: "#9E9E9E", textTransform: "uppercase", fontWeight: "700" },
-  timerValue: { fontSize: 28, fontWeight: "800", color: "#1565C0", marginTop: 2 },
+  timerValue: { fontSize: 28, fontWeight: "800", color: customerPalette.accent, marginTop: 2 },
   timerEta: { fontSize: 20, fontWeight: "700", color: "#2E7D32", marginTop: 2 },
   tickerCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "#E0E0E0" },
   tickerMsg: { fontSize: 13, color: "#212121", fontWeight: "500", lineHeight: 20 },
@@ -216,13 +220,13 @@ const s = StyleSheet.create({
   cancelBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1, borderColor: "#E0E0E0" },
   cancelText: { fontSize: 15, fontWeight: "700", color: "#424242" },
   hotline: { fontSize: 13, color: "#757575", textAlign: "center" },
-  hotlineNum: { color: "#1565C0", fontWeight: "700" },
+  hotlineNum: { color: customerPalette.accent, fontWeight: "700" },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end", padding: 16 },
   modal: { backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 12 },
   warningIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#FFEBEE", alignItems: "center", justifyContent: "center", alignSelf: "center" },
   modalTitle: { fontSize: 18, fontWeight: "700", color: "#212121", textAlign: "center" },
   modalBody: { fontSize: 13, color: "#757575", textAlign: "center", lineHeight: 20 },
-  modalKeep: { height: 50, backgroundColor: "#1565C0", borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  modalKeep: { height: 50, backgroundColor: customerPalette.accent, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   modalKeepText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   modalCancel: { height: 44, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center" },
   modalCancelText: { fontSize: 15, fontWeight: "700", color: "#E53935" },

@@ -4,7 +4,8 @@
  *       <input> → TextInput, Alert.alert thay confirmDialog.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, ScrollView, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
@@ -14,6 +15,9 @@ import { formatVND } from "../../domain/money";
 import { sendQuote, completeOrder } from "../../api/partner";
 import { SERVICES } from "../../constants/data";
 import { QuoteLineInput } from "../../api/partner";
+import { AuthPalettes } from "../../constants/theme";
+
+const partnerPalette = AuthPalettes.partner;
 
 type Group = "fixed" | "parts" | "extra";
 type Line = { id: string; name: string; price: number; checked: boolean; required: boolean; type: QuoteLineInput["itemType"]; group: Group };
@@ -92,7 +96,7 @@ export default function QuoteCreateScreen() {
     return (
       <View style={s.group} key={group}>
         <View style={s.groupHeader}>
-          <Ionicons name={meta.icon as any} size={16} color="#1565C0" />
+          <Ionicons name={meta.icon as any} size={16} color={partnerPalette.accent} />
           <Text style={s.groupTitle}>{meta.title}</Text>
           <Text style={s.groupSubtotal}>{subtotal < 0 ? `-${formatVND(Math.abs(subtotal))}` : formatVND(subtotal)}</Text>
         </View>
@@ -188,7 +192,7 @@ export default function QuoteCreateScreen() {
               </View>
             ) : (
               <View style={s.waitingBanner}>
-                <ActivityIndicator size="small" color="#1565C0" />
+                <ActivityIndicator size="small" color={partnerPalette.accent} />
                 <Text style={s.waitingText}>Đã gửi báo giá — đang chờ khách duyệt trên điện thoại…</Text>
               </View>
             )}
@@ -238,18 +242,18 @@ const s = StyleSheet.create({
   lineRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#FFF", borderTopWidth: 1, borderTopColor: "#F0F0F0" },
   lineUnchecked: { opacity: 0.5 },
   checkbox: { width: 20, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: "#9E9E9E", alignItems: "center", justifyContent: "center" },
-  checkboxOn: { backgroundColor: "#1565C0", borderColor: "#1565C0" },
+  checkboxOn: { backgroundColor: partnerPalette.accent, borderColor: partnerPalette.accent },
   lineName: { flex: 1, fontSize: 13, color: "#212121" },
   linePrice: { fontSize: 13, fontWeight: "700", color: "#212121" },
   linePriceDiscount: { color: "#2E7D32" },
   totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, marginTop: 8 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 11, color: "#2E7D32" },
-  totalAmount: { fontSize: 24, fontWeight: "800", color: "#1565C0" },
+  totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
   errorBox: { backgroundColor: "#FFEBEE", borderRadius: 10, padding: 12 },
   errorText: { fontSize: 13, color: "#E53935" },
-  sendBtn: { height: 56, backgroundColor: "#1565C0", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#1565C0", shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
-  sendBtnLoading: { backgroundColor: "#42A5F5" },
+  sendBtn: { height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  sendBtnLoading: { backgroundColor: "#60A5FA" },
   sendBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF", flex: 1, textAlign: "center" },
   approvedBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(46,125,50,0.1)", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "rgba(46,125,50,0.3)" },
   approvedText: { flex: 1, fontSize: 13, color: "#2E7D32", fontWeight: "600" },

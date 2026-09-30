@@ -3,7 +3,8 @@
  * Port: textarea → TextInput multiline; button PDF → Toast thay thu vien PDF.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, ScrollView, TextInput, Image, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Image, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
@@ -11,6 +12,9 @@ import Toast from "react-native-toast-message";
 import { useAuth } from "../../stores/AuthContext";
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { formatVND } from "../../domain/money";
+import { AuthPalettes } from "../../constants/theme";
+
+const customerPalette = AuthPalettes.customer;
 
 const TAGS = [
   { id: "Đến rất nhanh", label: "Đến rất nhanh", icon: "flash" },
@@ -69,7 +73,7 @@ export default function CompletedScreen() {
         <View style={s.card}>
           <View style={s.cardHeader}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Ionicons name="receipt" size={20} color="#1565C0" />
+              <Ionicons name="receipt" size={20} color={customerPalette.accent} />
               <Text style={s.receiptTitle}>HÓA ĐƠN ĐIỆN TỬ</Text>
             </View>
             <Text style={s.orderCode}>{order?.orderCode ?? "#FG-88294"}</Text>
@@ -148,7 +152,7 @@ export default function CompletedScreen() {
               numberOfLines={3}
             />
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
-              <Ionicons name="heart" size={16} color="#1565C0" />
+            <Ionicons name="heart" size={16} color={customerPalette.accent} />
               <Text style={{ fontSize: 11, color: "#9E9E9E" }}>Ẩn danh đối với người khác</Text>
             </View>
           </View>
@@ -163,7 +167,7 @@ export default function CompletedScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity style={s.pdfBtn} onPress={() => Toast.show({ type: "info", text1: "Tính năng tải PDF sẽ có sớm" })}>
-          <Ionicons name="download" size={18} color="#1565C0" />
+          <Ionicons name="download" size={18} color={customerPalette.accent} />
           <Text style={s.pdfBtnText}>Tải hóa đơn VAT (PDF)</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -172,7 +176,7 @@ export default function CompletedScreen() {
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F8F9FA" },
+  safe: { flex: 1, backgroundColor: "#FFF7ED" },
   scroll: { padding: 16, gap: 14 },
   successCard: { backgroundColor: "#FFF", borderRadius: 16, padding: 20, alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
   checkBadge: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center" },
@@ -193,7 +197,7 @@ const s = StyleSheet.create({
   avatarSm: { width: 48, height: 48, borderRadius: 24 },
   mechName: { fontSize: 14, fontWeight: "700", color: "#212121" },
   mechSub: { fontSize: 12, color: "#757575" },
-  plate: { fontSize: 11, fontWeight: "700", color: "#FFF", backgroundColor: "#1565C0", paddingHorizontal: 6, paddingVertical: 4, borderRadius: 4 },
+  plate: { fontSize: 11, fontWeight: "700", color: "#FFF", backgroundColor: customerPalette.accent, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 4 },
   divider: { height: 1, backgroundColor: "#F0F0F0" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   receiptLabel: { fontSize: 13, color: "#757575" },
@@ -201,20 +205,20 @@ const s = StyleSheet.create({
   totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 10, padding: 12 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 11, color: "#2E7D32" },
-  totalAmount: { fontSize: 24, fontWeight: "800", color: "#1565C0" },
+  totalAmount: { fontSize: 24, fontWeight: "800", color: customerPalette.accent },
   ratingHeadline: { fontSize: 18, fontWeight: "700", color: "#212121", textAlign: "center" },
   ratingSub: { fontSize: 13, color: "#757575", textAlign: "center" },
   starsRow: { flexDirection: "row", justifyContent: "center", gap: 6 },
   tagsLabel: { fontSize: 12, color: "#757575", fontWeight: "600", textAlign: "center" },
   tagsRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
   tagChip: { flexDirection: "row", alignItems: "center", gap: 4, height: 36, paddingHorizontal: 12, backgroundColor: "#F5F5F5", borderRadius: 18 },
-  tagChipOn: { backgroundColor: "#1565C0" },
+  tagChipOn: { backgroundColor: customerPalette.accent },
   tagText: { fontSize: 12, color: "#757575" },
   tagTextOn: { color: "#FFF", fontWeight: "700" },
   feedbackBox: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   feedbackInput: { fontSize: 13, color: "#212121", minHeight: 72, textAlignVertical: "top" },
-  submitBtn: { height: 56, backgroundColor: "#1565C0", borderRadius: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#1565C0", shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  submitBtn: { height: 56, backgroundColor: customerPalette.accent, borderRadius: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: customerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   submitBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
   pdfBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
-  pdfBtnText: { fontSize: 13, color: "#1565C0", fontWeight: "600" },
+  pdfBtnText: { fontSize: 13, color: customerPalette.accent, fontWeight: "600" },
 });

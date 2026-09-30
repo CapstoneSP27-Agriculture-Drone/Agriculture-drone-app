@@ -24,6 +24,38 @@ export const Colors = {
   },
 } as const;
 
+/**
+ * Brand tokens for the two authentication journeys.
+ * Keep role-specific colors here so phone, OTP and role-selection screens
+ * always stay in sync.
+ */
+export const AuthPalettes = {
+  customer: {
+    accent: '#F97316',
+    accentPressed: '#EA580C',
+    soft: '#FFF7ED',
+    border: 'rgba(249, 115, 22, 0.32)',
+    muted: 'rgba(249, 115, 22, 0.12)',
+  },
+  partner: {
+    accent: '#2563EB',
+    accentPressed: '#1D4ED8',
+    soft: '#EFF6FF',
+    border: 'rgba(37, 99, 235, 0.32)',
+    muted: 'rgba(37, 99, 235, 0.12)',
+  },
+} as const;
+
+export const AuthNeutralColors = {
+  white: '#FFFFFF',
+  text: '#1C1B1F',
+  textSecondary: '#49454F',
+  placeholder: 'rgba(73, 69, 79, 0.50)',
+  outline: 'rgba(121, 116, 126, 0.50)',
+  disabledBackground: 'rgba(121, 116, 126, 0.60)',
+  disabledText: '#49454F',
+} as const;
+
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({

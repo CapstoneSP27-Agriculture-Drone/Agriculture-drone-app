@@ -1,121 +1,132 @@
-/**
- * CustomerProfileScreen — Native
- */
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, ScrollView, Image, Alert } from "react-native";
-import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import Toast from "react-native-toast-message";
-import { useAuth } from "../../stores/AuthContext";
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+
+import { AuthPalettes } from '../../constants/theme';
+import { useAuth } from '../../stores/AuthContext';
+
+const customer = AuthPalettes.customer;
 
 export default function ProfileScreen() {
   const { user, handleLogout: logout } = useAuth();
 
   const handleLogout = () => {
-    Alert.alert("Đăng xuất?", "Bạn có chắc muốn thoát tài khoản?", [
-      { text: "Hủy", style: "cancel" },
-      { text: "Đăng xuất", style: "destructive", onPress: logout },
+    Alert.alert('Đăng xuất?', 'Bạn có chắc muốn thoát tài khoản?', [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Đăng xuất', style: 'destructive', onPress: logout },
     ]);
   };
 
   const items = [
-    { icon: "shield-checkmark", label: "Phiếu bảo hành & Hồ sơ sửa chữa", badge: "3 phiếu" },
-    { icon: "card", label: "Phương thức thanh toán", badge: null },
-    { icon: "notifications", label: "Thông báo cứu hộ", badge: null },
-    { icon: "help-circle", label: "Trợ giúp & Liên hệ", badge: null },
-    { icon: "document-text", label: "Chính sách & Điều khoản", badge: null },
+    { icon: 'shield-checkmark', label: 'Phiếu bảo hành & Hồ sơ sửa chữa', badge: '3 phiếu' },
+    { icon: 'card', label: 'Phương thức thanh toán', badge: null },
+    { icon: 'notifications', label: 'Thông báo cứu hộ', badge: null },
+    { icon: 'help-circle', label: 'Trợ giúp & Liên hệ', badge: null },
+    { icon: 'document-text', label: 'Chính sách & Điều khoản', badge: null },
   ];
 
   return (
-    <SafeAreaView style={s.safe}>
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-            <Ionicons name="arrow-back" size={22} color="#212121" />
-          </TouchableOpacity>
-          <Text style={s.headerTitle}>Tài khoản</Text>
-          <TouchableOpacity style={s.editBtn} onPress={() => Toast.show({ type: "info", text1: "Chỉnh sửa hồ sơ sẽ có sớm" })}>
-            <Ionicons name="create-outline" size={20} color="#1565C0" />
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
+            <Text style={styles.headerTitle}>Tài khoản</Text>
+          </View>
+          <TouchableOpacity style={styles.editButton} onPress={() => Toast.show({ type: 'info', text1: 'Chỉnh sửa hồ sơ sẽ có sớm' })}>
+            <Ionicons name="create-outline" size={20} color={customer.accent} />
           </TouchableOpacity>
         </View>
 
-        {/* User card */}
-        <View style={s.userCard}>
-          <View style={s.avatar}>
-            <Ionicons name="person" size={32} color="#1565C0" />
-            <View style={s.verifiedDot}><Ionicons name="checkmark" size={10} color="#FFF" /></View>
+        <View style={styles.userCard}>
+          <View style={styles.avatar}>
+            <Ionicons name="person" size={31} color={customer.accent} />
+            <View style={styles.verifiedDot}><Ionicons name="checkmark" size={10} color="#FFFFFF" /></View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.userName}>{user?.fullName ?? "Khách hàng Fix&Go"}</Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="shield-checkmark" size={14} color="#2E7D32" />
-              <Text style={s.userSub}>Tài khoản đã xác thực</Text>
+          <View style={styles.userCopy}>
+            <Text style={styles.userName}>{user?.fullName ?? 'Khách hàng Fix&Go'}</Text>
+            <View style={styles.verifiedLine}>
+              <Ionicons name="shield-checkmark" size={14} color="#198754" />
+              <Text style={styles.userSub}>Tài khoản đã xác thực</Text>
             </View>
-            <View style={s.tierBadge}><Text style={s.tierText}>⭐ Thành viên Bạc</Text></View>
+            <View style={styles.tierBadge}><Text style={styles.tierText}>Thành viên Bạc</Text></View>
           </View>
+          <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
         </View>
 
-        {/* Stats */}
-        <View style={s.statsRow}>
-          {[{ label: "Tổng cứu hộ", value: "8" }, { label: "Km đã cứu", value: "12.4" }, { label: "Đánh giá TB", value: "4.8" }].map((st) => (
-            <View key={st.label} style={s.statItem}>
-              <Text style={s.statValue}>{st.value}</Text>
-              <Text style={s.statLabel}>{st.label}</Text>
+        <View style={styles.statsCard}>
+          {[{ label: 'Tổng cứu hộ', value: '8', icon: 'construct-outline' }, { label: 'Km đã cứu', value: '12.4', icon: 'navigate-outline' }, { label: 'Đánh giá TB', value: '4.8', icon: 'star' }].map((stat) => (
+            <View key={stat.label} style={styles.statItem}>
+              <Ionicons name={stat.icon as any} size={16} color={customer.accent} />
+              <Text style={styles.statValue}>{stat.value}</Text>
+              <Text style={styles.statLabel}>{stat.label}</Text>
             </View>
           ))}
         </View>
 
-        {/* Menu items */}
-        <View style={s.menuCard}>
-          {items.map((item, i) => (
-            <TouchableOpacity key={item.label} style={[s.menuItem, i < items.length - 1 && s.menuDivider]}
-              onPress={() => Toast.show({ type: "info", text1: item.label, text2: "Tính năng sẽ có trong phiên bản tiếp theo" })}>
-              <View style={s.menuIconBox}><Ionicons name={item.icon as any} size={20} color="#1565C0" /></View>
-              <Text style={s.menuLabel}>{item.label}</Text>
-              {item.badge && <View style={s.menuBadge}><Text style={s.menuBadgeText}>{item.badge}</Text></View>}
-              <Ionicons name="chevron-forward" size={18} color="#BDBDBD" />
+        <View style={styles.sectionTitleRow}>
+          <Text style={styles.sectionTitle}>Thiết lập & hỗ trợ</Text>
+          <Text style={styles.sectionHint}>Tài khoản của bạn</Text>
+        </View>
+        <View style={styles.menuCard}>
+          {items.map((item, index) => (
+            <TouchableOpacity
+              key={item.label}
+              style={[styles.menuItem, index < items.length - 1 && styles.menuDivider]}
+              onPress={() => Toast.show({ type: 'info', text1: item.label, text2: 'Tính năng sẽ có trong phiên bản tiếp theo' })}
+              activeOpacity={0.75}
+            >
+              <View style={styles.menuIcon}><Ionicons name={item.icon as any} size={19} color={customer.accent} /></View>
+              <Text style={styles.menuLabel}>{item.label}</Text>
+              {item.badge && <View style={styles.menuBadge}><Text style={styles.menuBadgeText}>{item.badge}</Text></View>}
+              <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
             </TouchableOpacity>
           ))}
         </View>
 
-        {/* Logout */}
-        <TouchableOpacity style={s.logoutBtn} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={20} color="#E53935" />
-          <Text style={s.logoutText}>Đăng xuất tài khoản</Text>
+        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} activeOpacity={0.8}>
+          <Ionicons name="log-out-outline" size={20} color="#D92D20" />
+          <Text style={styles.logoutText}>Đăng xuất tài khoản</Text>
         </TouchableOpacity>
-
-        <Text style={s.version}>Fix&Go v1.0.0 (MVP) • Made with ❤️ in Hồ Chí Minh</Text>
+        <Text style={styles.version}>Fix&Go v1.0.0 (MVP) · Made with ♥ in Hồ Chí Minh</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F8F9FA" },
-  scroll: { padding: 16, gap: 14 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#F5F5F5" },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: "#212121" },
-  editBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#E3F2FD" },
-  userCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "#FFF", borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center", position: "relative" },
-  verifiedDot: { position: "absolute", bottom: 0, right: 0, width: 20, height: 20, borderRadius: 10, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#FFF" },
-  userName: { fontSize: 18, fontWeight: "700", color: "#212121" },
-  userSub: { fontSize: 12, color: "#2E7D32", fontWeight: "600" },
-  tierBadge: { backgroundColor: "#FFF9C4", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, alignSelf: "flex-start", marginTop: 4 },
-  tierText: { fontSize: 11, fontWeight: "700", color: "#F57F17" },
-  statsRow: { flexDirection: "row", backgroundColor: "#FFF", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
-  statItem: { flex: 1, alignItems: "center", gap: 4 },
-  statValue: { fontSize: 22, fontWeight: "800", color: "#1565C0" },
-  statLabel: { fontSize: 11, color: "#757575", textAlign: "center" },
-  menuCard: { backgroundColor: "#FFF", borderRadius: 16, borderWidth: 1, borderColor: "#E0E0E0" },
-  menuItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
-  menuDivider: { borderBottomWidth: 1, borderBottomColor: "#F5F5F5" },
-  menuIconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center" },
-  menuLabel: { flex: 1, fontSize: 14, color: "#212121", fontWeight: "500" },
-  menuBadge: { backgroundColor: "#E3F2FD", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
-  menuBadgeText: { fontSize: 11, color: "#1565C0", fontWeight: "700" },
-  logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 50, backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1.5, borderColor: "#FFCDD2" },
-  logoutText: { fontSize: 15, fontWeight: "700", color: "#E53935" },
-  version: { fontSize: 12, color: "#BDBDBD", textAlign: "center", paddingBottom: 8 },
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  scroll: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 30, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  eyebrow: { color: customer.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  headerTitle: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
+  editButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
+  userCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 16, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, elevation: 2 },
+  avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  verifiedDot: { position: 'absolute', bottom: -2, right: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: '#198754', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
+  userCopy: { flex: 1, gap: 4 },
+  userName: { color: '#172033', fontSize: 18, fontWeight: '900' },
+  verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  userSub: { color: '#198754', fontSize: 11, fontWeight: '700' },
+  tierBadge: { alignSelf: 'flex-start', backgroundColor: '#FFF7ED', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  tierText: { color: '#B54708', fontSize: 10, fontWeight: '800' },
+  statsCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 15, borderWidth: 1, borderColor: '#EEF2F6' },
+  statItem: { flex: 1, alignItems: 'center', gap: 3, borderRightWidth: 1, borderRightColor: '#F1F5F9' },
+  statValue: { color: customer.accent, fontSize: 20, fontWeight: '900' },
+  statLabel: { color: '#98A2B3', fontSize: 10, textAlign: 'center', fontWeight: '700' },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
+  sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
+  sectionHint: { color: '#98A2B3', fontSize: 11 },
+  menuCard: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', overflow: 'hidden' },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, paddingVertical: 13 },
+  menuDivider: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
+  menuLabel: { flex: 1, color: '#344054', fontSize: 13, fontWeight: '700' },
+  menuBadge: { backgroundColor: customer.soft, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  menuBadgeText: { color: customer.accent, fontSize: 10, fontWeight: '800' },
+  logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
+  logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
+  version: { color: '#98A2B3', fontSize: 11, textAlign: 'center', paddingTop: 2 },
 });

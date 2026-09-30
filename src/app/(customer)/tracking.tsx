@@ -6,9 +6,10 @@
  */
 import { useState } from "react";
 import {
-  View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
+  View, Text, TouchableOpacity, StyleSheet,
   ScrollView, Alert, Modal, TextInput, FlatList, Linking, Image,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import MapView, { Marker } from "react-native-maps";
@@ -17,6 +18,9 @@ import Toast from "react-native-toast-message";
 import { useAuth } from "../../stores/AuthContext";
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { confirmOrder, cancelOrder } from "../../api/orders";
+import { AuthPalettes } from "../../constants/theme";
+
+const customerPalette = AuthPalettes.customer;
 
 const STEPS = [
   { label: "Đã nhận", icon: "checkmark" },
@@ -92,11 +96,11 @@ export default function TrackingScreen() {
             <Text style={s.etaDist}>• 1.2 km</Text>
           </View>
           <View style={s.mapCenter}>
-            <Ionicons name="navigate" size={48} color="#1565C0" />
+            <Ionicons name="navigate" size={48} color={customerPalette.accent} />
             <Text style={s.mapLabel}>Thợ đang di chuyển đến bạn</Text>
           </View>
           <View style={s.addrPill}>
-            <Ionicons name="location" size={14} color="#1565C0" />
+            <Ionicons name="location" size={14} color={customerPalette.accent} />
             <Text style={s.addrPillText} numberOfLines={1}>{live?.addressText ?? "242 Cống Quỳnh, Q.1"}</Text>
           </View>
         </View>
@@ -189,7 +193,7 @@ export default function TrackingScreen() {
 
           {/* Safety */}
           <View style={s.safetyCard}>
-            <View style={s.safetyIcon}><Ionicons name="shield-checkmark" size={18} color="#1565C0" /></View>
+            <View style={s.safetyIcon}><Ionicons name="shield-checkmark" size={18} color={customerPalette.accent} /></View>
             <View style={{ flex: 1 }}>
               <Text style={s.safetyTitle}>Lưu ý an toàn nhận diện</Text>
               <Text style={s.safetyBody}>Kiểm tra đúng biển số xe <Text style={{ fontWeight: "700", color: "#212121" }}>{DEFAULT_MECHANIC.licensePlate}</Text> và áo đồng phục gắn logo Fix&Go màu cam đậm trước khi bàn giao xe.</Text>
@@ -247,14 +251,14 @@ const s = StyleSheet.create({
   etaText: { fontSize: 14, fontWeight: "700", color: "#212121" },
   etaDist: { fontSize: 12, color: "#757575" },
   mapCenter: { alignItems: "center", gap: 8 },
-  mapLabel: { fontSize: 14, fontWeight: "600", color: "#1565C0" },
+  mapLabel: { fontSize: 14, fontWeight: "600", color: customerPalette.accent },
   addrPill: { position: "absolute", bottom: 12, left: 12, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "80%" },
   addrPillText: { fontSize: 12, color: "#424242", fontWeight: "500" },
   sheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -16, padding: 16, gap: 14, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 12, elevation: 6 },
   arrivedBtn: { backgroundColor: "#F9A825", borderRadius: 14, height: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   arrivedBtnText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  subLabel: { fontSize: 11, color: "#1565C0", fontWeight: "700", textTransform: "uppercase" },
+  subLabel: { fontSize: 11, color: customerPalette.accent, fontWeight: "700", textTransform: "uppercase" },
   etaBig: { fontSize: 24, fontWeight: "800", color: "#212121" },
   etaSub: { fontSize: 14, fontWeight: "400", color: "#757575" },
   statusBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#2E7D32", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
@@ -263,11 +267,11 @@ const s = StyleSheet.create({
   stepsRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   stepItem: { alignItems: "center" },
   stepDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#E0E0E0", alignItems: "center", justifyContent: "center" },
-  stepDone: { backgroundColor: "#1565C0" },
-  stepActive: { backgroundColor: "#42A5F5", borderWidth: 3, borderColor: "#90CAF9" },
+  stepDone: { backgroundColor: customerPalette.accent },
+  stepActive: { backgroundColor: customerPalette.accentPressed, borderWidth: 3, borderColor: customerPalette.border },
   stepLabels: { flexDirection: "row", justifyContent: "space-between" },
   stepLabel: { fontSize: 10, color: "#9E9E9E", width: "25%", textAlign: "center" },
-  stepLabelActive: { color: "#1565C0", fontWeight: "700" },
+  stepLabelActive: { color: customerPalette.accent, fontWeight: "700" },
   mechCard: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#F8F9FA", borderRadius: 14, padding: 12, borderWidth: 1, borderColor: "#E0E0E0" },
   mechAvatarBox: { width: 64, height: 64, borderRadius: 12, overflow: "hidden", position: "relative" },
   mechAvatar: { width: "100%", height: "100%" },
@@ -278,16 +282,16 @@ const s = StyleSheet.create({
   mechRatingCount: { fontSize: 12, color: "#757575", fontWeight: "400" },
   vehicleBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#E0E0E0", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, alignSelf: "flex-start" },
   vehicleText: { fontSize: 12, color: "#424242" },
-  plate: { fontWeight: "700", color: "#1565C0" },
+  plate: { fontWeight: "700", color: customerPalette.accent },
   actions: { flexDirection: "row", gap: 10 },
-  callBtn: { flex: 1, height: 52, backgroundColor: "#1565C0", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  callBtn: { flex: 1, height: 52, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   callBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   chatBtn: { flex: 1, height: 52, backgroundColor: "#F5F5F5", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
   chatBtnText: { fontSize: 15, fontWeight: "700", color: "#212121" },
   quickLabel: { fontSize: 11, color: "#9E9E9E" },
   quickPill: { backgroundColor: "#F5F5F5", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
   quickPillText: { fontSize: 12, color: "#424242" },
-  safetyCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#E3F2FD", borderRadius: 14, padding: 12 },
+  safetyCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: customerPalette.soft, borderRadius: 14, padding: 12 },
   safetyIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#BBDEFB", alignItems: "center", justifyContent: "center" },
   safetyTitle: { fontSize: 13, fontWeight: "700", color: "#212121", marginBottom: 4 },
   safetyBody: { fontSize: 12, color: "#424242", lineHeight: 18 },
@@ -301,10 +305,10 @@ const s = StyleSheet.create({
   chatTitle: { flex: 1, fontSize: 15, fontWeight: "700", color: "#212121" },
   chatHistory: { maxHeight: 200 },
   bubble: { maxWidth: "80%", padding: 10, backgroundColor: "#F5F5F5", borderRadius: 14, alignSelf: "flex-start" },
-  bubbleRight: { backgroundColor: "#1565C0", alignSelf: "flex-end" },
+  bubbleRight: { backgroundColor: customerPalette.accent, alignSelf: "flex-end" },
   bubbleTextLeft: { fontSize: 14, color: "#212121" },
   bubbleTextRight: { fontSize: 14, color: "#FFF" },
   chatInputRow: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8 },
   chatInput: { flex: 1, height: 44, backgroundColor: "#F5F5F5", borderRadius: 12, paddingHorizontal: 12, fontSize: 14, color: "#212121" },
-  chatSend: { width: 44, height: 44, backgroundColor: "#1565C0", borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  chatSend: { width: 44, height: 44, backgroundColor: customerPalette.accent, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });

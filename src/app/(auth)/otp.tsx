@@ -9,7 +9,7 @@
  *  - devCode → TouchableOpacity tự điền mã (thay button dev trên web).
  *  - SafeAreaView (react-native-safe-area-context) tránh notch/home indicator.
  *  - KeyboardAvoidingView + ScrollView để bàn phím không che input.
- *  - Màu sắc giữ nguyên palette gốc (primary #1565C0, tertiary #5C6BC0).
+ *  - Màu sắc thay đổi theo luồng: khách hàng cam, đối tác xanh.
  *  - Điều hướng: router.back() thay onBack(); router không dùng authPath().
  */
 import { useEffect, useRef, useState } from 'react';
@@ -31,6 +31,7 @@ import Toast from 'react-native-toast-message';
 
 import { useAuth, EntryDestination } from '../../stores/AuthContext';
 import { ApiError } from '../../api/client';
+import { AuthNeutralColors, AuthPalettes } from '../../constants/theme';
 
 // Logo cục bộ — giống PhoneScreen
 const LOGO = require('../../../assets/logo/logo-transparent.png');
@@ -61,7 +62,8 @@ export default function OtpScreen() {
 
   const isPartner = resolvedDest !== 'customer';
   const isComplete = pin.length === OTP_LENGTH;
-  const accentColor = isPartner ? COLORS.tertiary : COLORS.primary;
+  const palette = isPartner ? AuthPalettes.partner : AuthPalettes.customer;
+  const accentColor = palette.accent;
 
   // ── Countdown gửi lại — y hệt useEffect trên web ─────────────────────────
   useEffect(() => {
@@ -69,12 +71,6 @@ export default function OtpScreen() {
     const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
   }, [countdown]);
-
-  // ── Auto-submit khi đủ 6 số — giống useEffect([isComplete]) trên web ─────
-  useEffect(() => {
-    if (isComplete) void handleSubmit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isComplete]);
 
   const handleChangeText = (text: string) => {
     // Chỉ giữ chữ số, tối đa OTP_LENGTH ký tự
@@ -96,6 +92,12 @@ export default function OtpScreen() {
       setVerifying(false);
     }
   };
+
+  // ── Auto-submit khi đủ 6 số — giống useEffect([isComplete]) trên web ─────
+  useEffect(() => {
+    if (isComplete) void handleSubmit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isComplete]);
 
   const handleResend = async () => {
     if (countdown > 0 || !phone) return;
@@ -179,7 +181,7 @@ export default function OtpScreen() {
               </Text>
 
               {/* Badge số điện thoại + nút sửa — giống div rounded-full trên web */}
-              <View style={styles.phoneBadge}>
+              <View style={[styles.phoneBadge, { backgroundColor: palette.soft }]}>
                 <Text style={styles.phoneBadgeText}>+84 {formatPhone(phone ?? '')}</Text>
                 <TouchableOpacity
                   onPress={() => router.back()}
@@ -209,7 +211,7 @@ export default function OtpScreen() {
                   isFocused
                     ? { borderColor: accentColor, borderWidth: 2 }
                     : {
-                        borderColor: isPartner ? COLORS.tertiaryBorder : COLORS.primaryBorder,
+                        borderColor: palette.border,
                         borderWidth: 2,
                       },
                 ]}
@@ -218,7 +220,7 @@ export default function OtpScreen() {
                 onFocus={() => setIsFocused(true)}
                 onBlur={() => setIsFocused(false)}
                 placeholder="000000"
-                placeholderTextColor={COLORS.onSurfaceVariantMuted}
+                placeholderTextColor={AuthNeutralColors.placeholder}
                 keyboardType="number-pad"
                 maxLength={OTP_LENGTH}
                 textContentType="oneTimeCode"
@@ -238,11 +240,11 @@ export default function OtpScreen() {
               {/* Nút devCode — chỉ xuất hiện trong môi trường dev ──────────── */}
               {devCode ? (
                 <TouchableOpacity
-                  style={styles.devBtn}
+                  style={[styles.devBtn, { backgroundColor: palette.muted }]}
                   onPress={() => setPin(devCode.slice(0, OTP_LENGTH))}
                   activeOpacity={0.75}
                 >
-                  <Text style={styles.devBtnText}>
+                  <Text style={[styles.devBtnText, { color: accentColor }]}>
                     Mã dev (chưa có SMS):{' '}
                     <Text style={styles.devBtnCode}>{devCode}</Text>
                   </Text>
@@ -316,28 +318,14 @@ export default function OtpScreen() {
   );
 }
 
-// ── Màu sắc — giống PhoneScreen ───────────────────────────────────────────────
-const COLORS = {
-  primary: '#1565C0',
-  primaryBorder: 'rgba(21, 101, 192, 0.25)',
-  tertiary: '#5C6BC0',
-  tertiaryBorder: 'rgba(92, 107, 192, 0.35)',
-  white: '#FFFFFF',
-  onSurface: '#1C1B1F',
-  onSurfaceVariant: '#49454F',
-  onSurfaceVariantMuted: 'rgba(73, 69, 79, 0.25)', // placeholder:text-on-surface-variant/25
-  surfaceContainerLow: '#F7F2FA',
-  tertiaryContainer: 'rgba(103, 80, 164, 0.08)',   // tertiary-container/15 ≈ nhạt
-  submitDisabledBg: 'rgba(121, 116, 126, 0.60)',
-  submitDisabledText: '#49454F',
-} as const;
+// ── Neutral auth colors live in constants/theme.ts ───────────────────────────
 
 // ── StyleSheet ────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   // ── Bố cục ngoài ────────────────────────────────────────────────────────────
   safe: {
     flex: 1,
-    backgroundColor: COLORS.white,
+    backgroundColor: AuthNeutralColors.white,
   },
   kav: { flex: 1 },
   // Thay: px-6 pb-8 flex flex-col items-center
@@ -374,7 +362,7 @@ const styles = StyleSheet.create({
   // Thay material-symbols arrow_back
   backIcon: {
     fontSize: 22,
-    color: COLORS.onSurface,
+    color: AuthNeutralColors.text,
     fontWeight: '600',
   },
   // Thay: <div className="w-11" aria-hidden="true" />
@@ -400,7 +388,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: '700',
-    color: COLORS.onSurface,
+    color: AuthNeutralColors.text,
     textAlign: 'center',
     letterSpacing: 0.15,
   },
@@ -409,7 +397,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 14,
     lineHeight: 20,
-    color: COLORS.onSurfaceVariant,
+    color: AuthNeutralColors.textSecondary,
     textAlign: 'center',
     maxWidth: 320,
   },
@@ -420,7 +408,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderRadius: 999,
-    backgroundColor: COLORS.surfaceContainerLow,
+    backgroundColor: AuthNeutralColors.white,
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
@@ -428,7 +416,7 @@ const styles = StyleSheet.create({
   phoneBadgeText: {
     fontSize: 15,
     fontWeight: '600',
-    color: COLORS.onSurface,
+    color: AuthNeutralColors.text,
   },
   // Thay: material-symbols edit text-[18px] text-primary/tertiary
   editIcon: {
@@ -446,7 +434,7 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.onSurface,
+    color: AuthNeutralColors.text,
     letterSpacing: 0.1,
   },
   /*
@@ -456,17 +444,17 @@ const styles = StyleSheet.create({
   otpInput: {
     height: 68,
     borderRadius: 16,
-    backgroundColor: COLORS.white,
+    backgroundColor: AuthNeutralColors.white,
     fontSize: 28,
     fontWeight: '700',
-    color: COLORS.onSurface,
+    color: AuthNeutralColors.text,
     letterSpacing: 12,       // tương đương tracking-[0.55em] — giúp phân biệt từng chữ số
     paddingLeft: 16,         // bù lại letter-spacing để căn giữa trực quan
   },
   // Thay: font-body-sm text-on-surface-variant (hint)
   hint: {
     fontSize: 13,
-    color: COLORS.onSurfaceVariant,
+    color: AuthNeutralColors.textSecondary,
     lineHeight: 18,
   },
 
@@ -474,13 +462,11 @@ const styles = StyleSheet.create({
   // Thay: rounded-xl bg-tertiary-container/15 text-tertiary px-4 py-3 text-left font-body-sm
   devBtn: {
     borderRadius: 12,
-    backgroundColor: COLORS.tertiaryContainer,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
   devBtnText: {
     fontSize: 13,
-    color: COLORS.tertiary,
   },
   // Thay: <strong class="font-label-lg tracking-widest">
   devBtnCode: {
@@ -505,18 +491,18 @@ const styles = StyleSheet.create({
   },
   // Thay: bg-outline-variant/60 cursor-not-allowed shadow-none
   submitBtnDisabled: {
-    backgroundColor: COLORS.submitDisabledBg,
+    backgroundColor: AuthNeutralColors.disabledBackground,
     shadowOpacity: 0,
     elevation: 0,
   },
   submitText: {
     fontSize: 16,
     fontWeight: '700',
-    color: COLORS.white,
+    color: AuthNeutralColors.white,
     letterSpacing: 0.5,
   },
   submitTextDisabled: {
-    color: COLORS.submitDisabledText,
+    color: AuthNeutralColors.disabledText,
   },
 
   // ── Resend section ─────────────────────────────────────────────────────────
@@ -529,7 +515,7 @@ const styles = StyleSheet.create({
   // Thay: font-body-sm text-on-surface-variant "Gửi lại mã sau Xs"
   countdownText: {
     fontSize: 13,
-    color: COLORS.onSurfaceVariant,
+    color: AuthNeutralColors.textSecondary,
   },
   // Thay: <strong class="font-label-md text-primary/tertiary">
   countdownHighlight: {
@@ -545,7 +531,7 @@ const styles = StyleSheet.create({
   // Thay: font-body-sm text-on-surface-variant underline underline-offset-4
   changePhoneLink: {
     fontSize: 13,
-    color: COLORS.onSurfaceVariant,
+    color: AuthNeutralColors.textSecondary,
     textDecorationLine: 'underline',
   },
 

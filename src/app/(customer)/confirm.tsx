@@ -7,8 +7,9 @@
 import { useState } from "react";
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, SafeAreaView, ActivityIndicator, Alert, Image,
+  ScrollView, ActivityIndicator, Alert, Image,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,8 +20,10 @@ import { SERVICES } from "../../constants/data";
 import { createOrder } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
+import { AuthPalettes } from "../../constants/theme";
 
 const MAX_PHOTOS = 6;
+const customerPalette = AuthPalettes.customer;
 
 type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
 
@@ -111,7 +114,7 @@ export default function ConfirmScreen() {
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         {/* Map placeholder */}
         <View style={s.mapPlaceholder}>
-          <Ionicons name="location" size={40} color="#1565C0" />
+          <Ionicons name="location" size={40} color={customerPalette.accent} />
           <Text style={s.mapAddr} numberOfLines={2}>{address}</Text>
           {gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(parseFloat(gpsAccuracy))}m GPS</Text>}
           <View style={s.mechBadge}><Text style={s.mechBadgeText}>🔧 4 thợ gần nhất (~4-8 phút)</Text></View>
@@ -123,7 +126,7 @@ export default function ConfirmScreen() {
           <View style={s.card}>
             <View style={s.row}><Text style={s.sectionLabel}>Dịch vụ cần hỗ trợ</Text><Text style={s.count}>{1 + extra.length} dịch vụ</Text></View>
             <View style={s.serviceRow}>
-              <View style={s.iconBox}><Ionicons name="construct-outline" size={20} color="#1565C0" /></View>
+              <View style={s.iconBox}><Ionicons name="construct-outline" size={20} color={customerPalette.accent} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={s.svcName}>{service.name}</Text>
                 <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>
@@ -140,7 +143,7 @@ export default function ConfirmScreen() {
                   return svc ? (
                     <TouchableOpacity key={id} style={s.chip} onPress={() => toggleExtra(id)}>
                       <Text style={s.chipText}>{svc.name}</Text>
-                      <Ionicons name="close" size={12} color="#1565C0" />
+                      <Ionicons name="close" size={12} color={customerPalette.accent} />
                     </TouchableOpacity>
                   ) : null;
                 })}
@@ -164,7 +167,7 @@ export default function ConfirmScreen() {
 
           {/* Địa chỉ */}
           <View style={s.addrCard}>
-            <Ionicons name="location" size={20} color="#1565C0" />
+            <Ionicons name="location" size={20} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
               <Text style={s.addrLabel}>Địa chỉ gặp sự cố</Text>
               <Text style={s.addrText} numberOfLines={2}>{address}</Text>
@@ -201,7 +204,7 @@ export default function ConfirmScreen() {
               ))}
               {photos.length < MAX_PHOTOS && (
                 <TouchableOpacity style={s.addPhoto} onPress={pickPhoto}>
-                  <Ionicons name="camera-outline" size={22} color="#1565C0" />
+                  <Ionicons name="camera-outline" size={22} color={customerPalette.accent} />
                   <Text style={s.addPhotoText}>Chụp</Text>
                 </TouchableOpacity>
               )}
@@ -236,11 +239,11 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#F8F9FA" },
   scroll: { paddingBottom: 32 },
   mapPlaceholder: {
-    height: 180, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center",
+    height: 180, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center",
     gap: 6, paddingHorizontal: 16,
   },
   mapAddr: { fontSize: 13, color: "#424242", fontWeight: "600", textAlign: "center" },
-  mapAcc: { fontSize: 11, color: "#1565C0", fontWeight: "600" },
+  mapAcc: { fontSize: 11, color: customerPalette.accent, fontWeight: "600" },
   mechBadge: {
     position: "absolute", bottom: 10, left: 12,
     backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 20,
@@ -255,22 +258,22 @@ const s = StyleSheet.create({
   card: { backgroundColor: "#F5F5F5", borderRadius: 14, padding: 14, gap: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   sectionLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
-  count: { fontSize: 11, color: "#1565C0", fontWeight: "700" },
+  count: { fontSize: 11, color: customerPalette.accent, fontWeight: "700" },
   serviceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  iconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center" },
+  iconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center" },
   svcName: { fontSize: 14, fontWeight: "700", color: "#212121" },
   svcPrice: { fontSize: 12, color: "#757575" },
   changeBtn: { backgroundColor: "#E0E0E0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   changeBtnText: { fontSize: 12, fontWeight: "700", color: "#212121" },
   extraChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#E3F2FD", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
-  chipText: { fontSize: 12, fontWeight: "700", color: "#1565C0" },
-  addLabel: { fontSize: 11, color: "#757575", fontWeight: "600" },
+  chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: customerPalette.soft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  chipText: { fontSize: 12, fontWeight: "700", color: customerPalette.accent },
+  addLabel: { fontSize: 11, color: "#667085", fontWeight: "600" },
   addChip: { borderWidth: 1.5, borderColor: "#E0E0E0", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5 },
-  addChipOn: { backgroundColor: "#1565C0", borderColor: "#1565C0" },
+  addChipOn: { backgroundColor: customerPalette.accent, borderColor: customerPalette.accent },
   addChipText: { fontSize: 12, fontWeight: "500", color: "#424242" },
   addChipTextOn: { color: "#FFF", fontWeight: "700" },
-  addrCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#E3F2FD" },
+  addrCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: customerPalette.border },
   addrLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   addrText: { fontSize: 13, color: "#212121", fontWeight: "500", marginTop: 2 },
   noteBox: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#E0E0E0" },
@@ -279,16 +282,16 @@ const s = StyleSheet.create({
   photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   photoThumb: { width: 64, height: 64, borderRadius: 10, overflow: "hidden", backgroundColor: "#E0E0E0" },
   photoRemove: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
-  addPhoto: { width: 64, height: 64, borderRadius: 10, borderWidth: 1.5, borderColor: "#1565C0", borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 2 },
-  addPhotoText: { fontSize: 10, fontWeight: "700", color: "#1565C0" },
+  addPhoto: { width: 64, height: 64, borderRadius: 10, borderWidth: 1.5, borderColor: customerPalette.accent, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 2 },
+  addPhotoText: { fontSize: 10, fontWeight: "700", color: customerPalette.accent },
   feeCard: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, gap: 4 },
   feeTitle: { fontSize: 13, fontWeight: "700", color: "#212121" },
-  feeAmount: { fontSize: 20, fontWeight: "800", color: "#1565C0" },
+  feeAmount: { fontSize: 20, fontWeight: "800", color: customerPalette.accent },
   feeDesc: { fontSize: 12, color: "#757575", lineHeight: 18 },
   cta: {
-    flexDirection: "row", alignItems: "center", height: 56, backgroundColor: "#1565C0",
+    flexDirection: "row", alignItems: "center", height: 56, backgroundColor: customerPalette.accent,
     borderRadius: 14, paddingHorizontal: 16, justifyContent: "space-between",
-    shadowColor: "#1565C0", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
+    shadowColor: customerPalette.accent, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
   },
   ctaDisabled: { backgroundColor: "#BDBDBD", shadowOpacity: 0, elevation: 0 },
   ctaText: { flex: 1, fontSize: 15, fontWeight: "700", color: "#FFF", marginLeft: 8 },

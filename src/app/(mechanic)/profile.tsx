@@ -1,0 +1,74 @@
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+
+import PartnerBottomNav from '../../components/PartnerBottomNav';
+import { AuthPalettes } from '../../constants/theme';
+import { useAuth } from '../../stores/AuthContext';
+
+const partnerPalette = AuthPalettes.partner;
+
+export default function PartnerProfileScreen() {
+  const { profile, user, stats, handleLogout } = useAuth();
+  const isShop = profile?.partnerType === 'SHOP';
+  const roleLabel = isShop ? 'Chủ tiệm sửa xe' : profile?.partnerType === 'SHOP_STAFF' ? 'Nhân viên tiệm' : 'Thợ cá nhân';
+  const verification = profile?.verificationStatus === 'APPROVED' ? 'Hồ sơ đã được duyệt' : 'Hồ sơ đang chờ duyệt';
+
+  const logout = () => Alert.alert('Đăng xuất?', 'Bạn có chắc muốn thoát tài khoản đối tác?', [{ text: 'Hủy', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: handleLogout }]);
+  const showSoon = (label: string) => Toast.show({ type: 'info', text1: label, text2: 'Tính năng sẽ có trong phiên bản tiếp theo' });
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
+        <View style={styles.header}><View><Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text><Text style={styles.title}>Hồ sơ của tôi</Text></View><TouchableOpacity style={styles.editButton} onPress={() => showSoon('Chỉnh sửa hồ sơ')}><Ionicons name="create-outline" size={20} color={partnerPalette.accent} /></TouchableOpacity></View>
+
+        <View style={styles.profileCard}><View style={styles.avatar}><Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} /><View style={styles.onlineDot} /></View><View style={styles.profileCopy}><Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text><Text style={styles.role}>{roleLabel}</Text><View style={styles.verifiedLine}><Ionicons name="shield-checkmark" size={14} color="#198754" /><Text style={styles.verified}>{verification}</Text></View></View><Ionicons name="chevron-forward" size={18} color="#98A2B3" /></View>
+
+        <View style={styles.statsCard}><View style={styles.statItem}><Text style={styles.statValue}>{stats?.completedTotal ?? 98}</Text><Text style={styles.statLabel}>Cuốc hoàn tất</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.averageRating?.toFixed(1) ?? '4.9'}</Text><Text style={styles.statLabel}>Đánh giá sao</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.reviewCount ?? 52}</Text><Text style={styles.statLabel}>Lượt nhận xét</Text></View></View>
+
+        <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>
+        <View style={styles.menuCard}>{[
+          { icon: 'call-outline', label: 'Số điện thoại', value: profile?.phone ?? user?.phone ?? 'Chưa cập nhật' },
+          { icon: 'briefcase-outline', label: 'Mô hình hợp tác', value: isShop ? 'Tiệm sửa xe' : 'Thợ cá nhân' },
+          { icon: 'location-outline', label: 'Khu vực hoạt động', value: 'Quận 1 · TP. Hồ Chí Minh' },
+          { icon: 'settings-outline', label: 'Dịch vụ nhận', value: `${profile?.serviceCodes?.length ?? 5} dịch vụ` },
+        ].map((item, index, list) => <TouchableOpacity key={item.label} style={[styles.menuItem, index < list.length - 1 && styles.menuDivider]} onPress={() => showSoon(item.label)}><View style={styles.menuIcon}><Ionicons name={item.icon as any} size={19} color={partnerPalette.accent} /></View><View style={styles.menuCopy}><Text style={styles.menuLabel}>{item.label}</Text><Text style={styles.menuValue}>{item.value}</Text></View><Ionicons name="chevron-forward" size={17} color="#98A2B3" /></TouchableOpacity>)}</View>
+
+        <TouchableOpacity style={styles.logoutButton} onPress={logout}><Ionicons name="log-out-outline" size={20} color="#D92D20" /><Text style={styles.logoutText}>Đăng xuất tài khoản</Text></TouchableOpacity>
+      </ScrollView>
+      <PartnerBottomNav active="profile" />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  scroll: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  eyebrow: { color: partnerPalette.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  title: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
+  editButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: partnerPalette.soft, alignItems: 'center', justifyContent: 'center' },
+  profileCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, elevation: 2 },
+  avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: partnerPalette.soft, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  onlineDot: { position: 'absolute', right: -1, bottom: -1, width: 17, height: 17, borderRadius: 9, backgroundColor: '#12B76A', borderWidth: 3, borderColor: '#FFFFFF' },
+  profileCopy: { flex: 1, gap: 3 },
+  name: { color: '#172033', fontSize: 18, fontWeight: '900' },
+  role: { color: partnerPalette.accent, fontSize: 12, fontWeight: '800' },
+  verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  verified: { color: '#198754', fontSize: 10, fontWeight: '700' },
+  statsCard: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 15, borderWidth: 1, borderColor: '#EEF2F6' },
+  statItem: { flex: 1, alignItems: 'center', gap: 3, borderRightWidth: 1, borderRightColor: '#F1F5F9' },
+  statValue: { color: partnerPalette.accent, fontSize: 20, fontWeight: '900' },
+  statLabel: { color: '#98A2B3', fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900', marginTop: 1 },
+  menuCard: { backgroundColor: '#FFFFFF', borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: '#EEF2F6' },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, paddingVertical: 13 },
+  menuDivider: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: partnerPalette.soft, alignItems: 'center', justifyContent: 'center' },
+  menuCopy: { flex: 1, gap: 2 },
+  menuLabel: { color: '#344054', fontSize: 13, fontWeight: '800' },
+  menuValue: { color: '#98A2B3', fontSize: 11 },
+  logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
+  logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
+});

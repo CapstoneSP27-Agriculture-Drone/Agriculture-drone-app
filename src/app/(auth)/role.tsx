@@ -1,11 +1,13 @@
 ﻿/**
- * Man chon vai tro: Khach / Tho / Tiem.
- * Port tu AuthRoleSelectScreen.tsx (web).
- * Doi: div/span/button -> View/Text/TouchableOpacity.
+ * Chọn luồng đăng nhập: khách hàng hoặc đối tác.
+ * Mỗi luồng có brand color riêng và được dùng tiếp ở màn hình phone/OTP.
  */
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
 import { EntryDestination } from '../../stores/AuthContext';
+import { AuthPalettes } from '../../constants/theme';
 
 export default function RoleScreen() {
   const go = (dest: EntryDestination) => {
@@ -21,19 +23,52 @@ export default function RoleScreen() {
         </View>
 
         <View style={styles.cards}>
-          <TouchableOpacity style={[styles.card, styles.cardPrimary]} onPress={() => go('customer')} activeOpacity={0.85}>
-            <Text style={styles.cardIcon}>🛵</Text>
+          <TouchableOpacity
+            style={[
+              styles.card,
+              {
+                backgroundColor: AuthPalettes.customer.accent,
+                shadowColor: AuthPalettes.customer.accent,
+              },
+            ]}
+            onPress={() => go('customer')}
+            activeOpacity={0.86}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng nhập khách hàng"
+          >
+            <View style={styles.cardMark}>
+              <Text style={styles.cardMarkText}>KH</Text>
+            </View>
             <Text style={styles.cardTitle}>Tôi cần cứu hộ</Text>
-            <Text style={styles.cardDesc}>Đăng ký / Đăng nhập tài khoản khác</Text>
+            <Text style={styles.cardDesc}>Đăng ký hoặc đăng nhập tài khoản khách hàng</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.card, styles.cardSecondary]} onPress={() => go('mechanic')} activeOpacity={0.85}>
-            <Text style={styles.cardIcon}>🔧</Text>
+          <TouchableOpacity
+            style={[
+              styles.card,
+              {
+                backgroundColor: AuthPalettes.partner.accent,
+                shadowColor: AuthPalettes.partner.accent,
+              },
+            ]}
+            onPress={() => go('mechanic')}
+            activeOpacity={0.86}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng nhập đối tác"
+          >
+            <View style={styles.cardMark}>
+              <Text style={styles.cardMarkText}>ĐT</Text>
+            </View>
             <Text style={styles.cardTitle}>Tôi là thợ / Đối tác</Text>
-            <Text style={styles.cardDesc}>Đăng nhập app nhận đơn</Text>
+            <Text style={styles.cardDesc}>Đăng nhập để nhận đơn và quản lý công việc</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.linkBtn} onPress={() => go('register')} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.linkBtn}
+            onPress={() => go('register')}
+            activeOpacity={0.7}
+            accessibilityRole="link"
+          >
             <Text style={styles.linkText}>Đăng ký làm đối tác mới →</Text>
           </TouchableOpacity>
         </View>
@@ -43,31 +78,79 @@ export default function RoleScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#FFFFFF' },
-  container: { flex: 1, paddingHorizontal: 24, justifyContent: 'center', gap: 32 },
-  header: { alignItems: 'center', gap: 8 },
-  logo: { fontSize: 36, fontWeight: '800', color: '#1565C0', letterSpacing: -1 },
-  tagline: { fontSize: 14, color: '#5C6370', textAlign: 'center', lineHeight: 20 },
-  cards: { gap: 12 },
-  card: {
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    gap: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
+  safe: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
   },
-  cardPrimary: { backgroundColor: '#1565C0' },
-  cardSecondary: { backgroundColor: '#F5F5F5', borderWidth: 1.5, borderColor: '#E0E0E0' },
-  cardIcon: { fontSize: 32, marginBottom: 4 },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: '#FFFFFF' },
-  cardDesc: { fontSize: 13, color: 'rgba(255,255,255,0.8)', textAlign: 'center' },
-  linkBtn: { alignItems: 'center', paddingVertical: 12 },
-  linkText: { fontSize: 14, color: '#1565C0', fontWeight: '500' },
+  container: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 32,
+    paddingHorizontal: 24,
+  },
+  header: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  logo: {
+    color: AuthPalettes.partner.accent,
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  tagline: {
+    color: '#5C6370',
+    fontSize: 14,
+    lineHeight: 20,
+    maxWidth: 320,
+    textAlign: 'center',
+  },
+  cards: {
+    gap: 12,
+  },
+  card: {
+    alignItems: 'center',
+    borderCurve: 'continuous',
+    borderRadius: 20,
+    elevation: 4,
+    gap: 6,
+    padding: 20,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+  },
+  cardMark: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    borderRadius: 999,
+    height: 44,
+    justifyContent: 'center',
+    marginBottom: 4,
+    width: 44,
+  },
+  cardMarkText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  cardTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  cardDesc: {
+    color: 'rgba(255, 255, 255, 0.86)',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  linkBtn: {
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  linkText: {
+    color: AuthPalettes.partner.accent,
+    fontSize: 14,
+    fontWeight: '600',
+  },
 });
-
-// Override cardSecondary text color
-// (tach rieng vi cardTitle dung 1 style)
