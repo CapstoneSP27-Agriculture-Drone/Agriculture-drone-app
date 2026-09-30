@@ -37,19 +37,10 @@ export default function HistoryScreen() {
               <View>
                 <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
                 <Text style={styles.headerTitle}>Lịch sử cứu hộ</Text>
-                <Text style={styles.headerSub}>Theo dõi lại các lần Fix&Go đã hỗ trợ bạn</Text>
               </View>
               <TouchableOpacity onPress={() => router.push('/(customer)/profile')} style={styles.headerAction}>
                 <Ionicons name="person-outline" size={20} color={customer.accent} />
               </TouchableOpacity>
-            </View>
-            <View style={styles.summaryCard}>
-              <View style={styles.summaryIcon}><Ionicons name="shield-checkmark" size={21} color={customer.accent} /></View>
-              <View style={styles.summaryCopy}>
-                <Text style={styles.summaryTitle}>Bạn đã có 8 lần cứu hộ</Text>
-                <Text style={styles.summarySub}>Mọi đơn hàng và phiếu bảo hành đều được lưu tại đây.</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={19} color="#98A2B3" />
             </View>
             <View style={styles.filterRow}>
               {(['ALL', 'COMPLETED', 'CANCELLED'] as const).map((value) => (
@@ -112,13 +103,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 },
   eyebrow: { color: customer.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   headerTitle: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
-  headerSub: { color: '#667085', fontSize: 12, marginTop: 4 },
   headerAction: { width: 40, height: 40, borderRadius: 14, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
-  summaryCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1, borderColor: customer.border, marginBottom: 14 },
-  summaryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  summaryCopy: { flex: 1, gap: 2 },
-  summaryTitle: { color: '#172033', fontSize: 13, fontWeight: '800' },
-  summarySub: { color: '#667085', fontSize: 11, lineHeight: 15 },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 2 },
   filterChip: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#EAECF0' },
   filterChipOn: { backgroundColor: customer.accent, borderColor: customer.accent },

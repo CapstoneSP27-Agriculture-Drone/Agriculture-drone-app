@@ -2,9 +2,9 @@
  * CustomerConfirmRequestScreen — Native
  * Port: div→View, button→TouchableOpacity, input→TextInput,
  *       <input type="file"> → expo-image-picker,
- *       MapView (Leaflet) → tạm dùng ảnh static (cần react-native-maps Phase 4).
+ *       MapView (Leaflet) → react-native-maps với marker vị trí sự cố.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   ScrollView, ActivityIndicator, Alert, Image,
@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
+import MapView, { Marker } from "react-native-maps";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
@@ -24,6 +25,7 @@ import { AuthPalettes } from "../../constants/theme";
 
 const MAX_PHOTOS = 6;
 const customerPalette = AuthPalettes.customer;
+const FALLBACK_COORDINATE = { latitude: 10.87, longitude: 106.803 };
 
 type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
 
@@ -32,6 +34,18 @@ export default function ConfirmScreen() {
     serviceId: string; address: string; lat: string; lng: string; gpsAccuracy: string;
   }>();
   const { setCurrentOrder } = useAuth();
+  const mapRef = useRef<MapView | null>(null);
+  const parsedLatitude = Number.parseFloat(String(lat ?? ""));
+  const parsedLongitude = Number.parseFloat(String(lng ?? ""));
+  const mapCoordinate = {
+    latitude: Number.isFinite(parsedLatitude) ? parsedLatitude : FALLBACK_COORDINATE.latitude,
+    longitude: Number.isFinite(parsedLongitude) ? parsedLongitude : FALLBACK_COORDINATE.longitude,
+  };
+  const mapRegion = {
+    ...mapCoordinate,
+    latitudeDelta: 0.012,
+    longitudeDelta: 0.012,
+  };
   const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
   const addable = SERVICES.filter((s) => s.id !== service.id);
 
@@ -42,6 +56,10 @@ export default function ConfirmScreen() {
 
   const toggleExtra = (id: string) =>
     setExtra((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
+
+  const centerMap = () => {
+    mapRef.current?.animateToRegion(mapRegion, 450);
+  };
 
   const pickPhoto = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -111,13 +129,50 @@ export default function ConfirmScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-        {/* Map placeholder */}
+      <View style={s.topBar}>
+        <TouchableOpacity
+          style={s.backButton}
+          onPress={() => router.replace('/(customer)')}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Quay về trang chủ"
+        >
+          <Ionicons name="arrow-back" size={22} color="#212121" />
+        </TouchableOpacity>
+        <Text style={s.topTitle}>Cứu hộ khẩn cấp</Text>
+        <View style={s.topSpacer} />
+      </View>
+      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+        {/* Bản đồ vị trí sự cố */}
         <View style={s.mapPlaceholder}>
-          <Ionicons name="location" size={40} color={customerPalette.accent} />
-          <Text style={s.mapAddr} numberOfLines={2}>{address}</Text>
-          {gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(parseFloat(gpsAccuracy))}m GPS</Text>}
-          <View style={s.mechBadge}><Text style={s.mechBadgeText}>🔧 4 thợ gần nhất (~4-8 phút)</Text></View>
+          <MapView
+            ref={mapRef}
+            style={StyleSheet.absoluteFill}
+            initialRegion={mapRegion}
+            mapType="standard"
+            zoomEnabled
+            scrollEnabled
+            rotateEnabled
+            pitchEnabled
+            showsCompass
+            toolbarEnabled={false}
+          >
+            <Marker coordinate={mapCoordinate} title="Vị trí sự cố">
+              <View style={s.mapPin}>
+                <Ionicons name="location" size={19} color="#FFFFFF" />
+              </View>
+            </Marker>
+          </MapView>
+          <View pointerEvents="none" style={s.addrPill}>
+            <Ionicons name="location" size={14} color={customerPalette.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.mapAddr} numberOfLines={1}>{address}</Text>
+              {!!gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
+            </View>
+          </View>
+          <TouchableOpacity style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
+            <Ionicons name="locate-outline" size={18} color={customerPalette.accent} />
+          </TouchableOpacity>
         </View>
 
         {/* Sheet content */}
@@ -237,19 +292,19 @@ export default function ConfirmScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#F8F9FA" },
+  topBar: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, backgroundColor: "#F8F9FA" },
+  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E5E7EB" },
+  topTitle: { flex: 1, textAlign: "center", fontSize: 16, fontWeight: "800", color: "#212121" },
+  topSpacer: { width: 40, height: 40 },
   scroll: { paddingBottom: 32 },
   mapPlaceholder: {
-    height: 180, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center",
-    gap: 6, paddingHorizontal: 16,
+    height: 210, backgroundColor: customerPalette.soft, position: "relative", overflow: "hidden",
   },
-  mapAddr: { fontSize: 13, color: "#424242", fontWeight: "600", textAlign: "center" },
-  mapAcc: { fontSize: 11, color: customerPalette.accent, fontWeight: "600" },
-  mechBadge: {
-    position: "absolute", bottom: 10, left: 12,
-    backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 20,
-    paddingHorizontal: 10, paddingVertical: 4,
-  },
-  mechBadgeText: { fontSize: 12, fontWeight: "600", color: "#212121" },
+  mapPin: { width: 42, height: 42, borderRadius: 21, backgroundColor: customerPalette.accent, alignItems: "center", justifyContent: "center", borderWidth: 4, borderColor: "rgba(255,255,255,0.82)", shadowColor: customerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
+  mapAddr: { fontSize: 12, color: "#424242", fontWeight: "600" },
+  mapAcc: { fontSize: 10, color: customerPalette.accent, fontWeight: "700", marginTop: 2 },
+  addrPill: { position: "absolute", bottom: 12, left: 12, right: 58, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.94)", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
+  mapCenterBtn: { position: "absolute", top: 12, right: 12, width: 36, height: 36, borderRadius: 11, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", shadowColor: "#0F172A", shadowOpacity: 0.14, shadowRadius: 5, elevation: 3 },
   sheet: {
     backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24,
     marginTop: -20, padding: 16, gap: 12,

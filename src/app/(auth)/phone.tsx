@@ -554,6 +554,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     paddingHorizontal: 4,
     position: 'absolute',
+    transformOrigin: 'left center',
     zIndex: 2,
   },
   // h-full min-w-0 flex-1 px-4 rounded-r-2xl bg-transparent font-body-lg

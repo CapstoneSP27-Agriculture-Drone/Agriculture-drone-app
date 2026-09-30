@@ -2,48 +2,123 @@
  * Customer Tab Layout — thay the CustomerBottomNav.tsx (web).
  * Dung expo-router Tabs thay vi custom bottom nav.
  */
-import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Tabs, router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Tabs, router, usePathname } from 'expo-router';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { AuthPalettes } from '../../constants/theme';
-import { PILOT_LOCATION, SERVICES } from '../../constants/data';
-
-const DEFAULT_RESCUE_ADDRESS = 'Cổng KTX khu B, Làng Đại học, TP. Thủ Đức';
 
 function openRescueRequest() {
-  router.push({
-    pathname: '/(customer)/confirm',
-    params: {
-      serviceId: SERVICES[0].id,
-      address: DEFAULT_RESCUE_ADDRESS,
-      lat: String(PILOT_LOCATION.lat),
-      lng: String(PILOT_LOCATION.lng),
-      gpsAccuracy: '0',
-    },
-  });
+  // Đi qua route trung gian để lấy lại GPS trước khi mở màn hình xác nhận.
+  router.push('/(customer)/rescue');
 }
 
-function openSupportLine() {
-  void Linking.openURL('tel:19006868');
+const CUSTOMER_TABS = [
+  { route: 'index', label: 'Trang chủ', icon: 'home-outline' as const },
+  { route: 'history', label: 'Lịch sử', icon: 'time-outline' as const },
+  { route: 'profile', label: 'Hồ sơ', icon: 'person-outline' as const },
+];
+
+function CustomerTabBar({
+  navigation,
+  insets,
+}: {
+  navigation: { navigate: (route: string) => void };
+  insets: { bottom: number };
+}) {
+  const pathname = usePathname();
+  const [primaryWidth, setPrimaryWidth] = useState(0);
+  const indicatorX = useSharedValue(0);
+  const activeIndex = pathname.includes('/history') ? 1 : pathname.includes('/profile') ? 2 : 0;
+  const itemWidth = primaryWidth / CUSTOMER_TABS.length;
+  const indicatorSize = 48;
+
+  useEffect(() => {
+    if (!itemWidth) return;
+    indicatorX.set(
+      withTiming(activeIndex * itemWidth + (itemWidth - indicatorSize) / 2, {
+        duration: 240,
+        easing: Easing.bezier(0.23, 1, 0.32, 1),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [activeIndex, indicatorSize, indicatorX, itemWidth]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.get() }],
+  }));
+
+  const hideTabBar = ['/rescue', '/confirm', '/searching', '/tracking', '/quote-review', '/completed', '/order-detail']
+    .some((segment) => pathname.includes(segment));
+
+  if (hideTabBar) return null;
+
+  return (
+    <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={styles.tabBarRow}>
+        <View
+          style={styles.primaryNav}
+          onLayout={(event) => setPrimaryWidth(event.nativeEvent.layout.width)}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.activeIndicator, { width: indicatorSize, height: indicatorSize }, indicatorStyle]}
+          />
+          {CUSTOMER_TABS.map((tab, index) => {
+            const active = index === activeIndex;
+            return (
+              <TouchableOpacity
+                key={tab.route}
+                style={styles.primaryTab}
+                onPress={() => navigation.navigate(tab.route)}
+                activeOpacity={0.82}
+                accessibilityRole="tab"
+                accessibilityLabel={tab.label}
+                accessibilityState={{ selected: active }}
+              >
+                <View style={[styles.primaryIcon, active && styles.primaryIconActive]}>
+                  <Ionicons
+                    name={tab.icon}
+                    size={active ? 24 : 22}
+                    color={active ? '#FFFFFF' : '#667085'}
+                  />
+                </View>
+                <Text style={[styles.primaryLabel, active && styles.primaryLabelActive]}>{tab.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <TouchableOpacity
+          style={styles.rescueNav}
+          onPress={openRescueRequest}
+          activeOpacity={0.86}
+          accessibilityRole="button"
+          accessibilityLabel="Cứu hộ khẩn cấp"
+        >
+          <View style={styles.rescueFab}>
+              <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
+          </View>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
 }
 
 export default function CustomerLayout() {
   return (
     <Tabs
+      tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: AuthPalettes.customer.accent,
-        tabBarInactiveTintColor: '#98A2B3',
-        tabBarStyle: {
-          backgroundColor: '#F8F9FF',
-          borderTopWidth: 1,
-          borderTopColor: '#E5E7EF',
-          height: 72,
-          paddingTop: 6,
-          paddingBottom: 8,
-          overflow: 'visible',
-        },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        animation: 'none',
       }}
     >
       <Tabs.Screen
@@ -64,43 +139,7 @@ export default function CustomerLayout() {
         name="rescue"
         options={{
           title: 'Cứu hộ khẩn cấp',
-          tabBarButton: (props) => (
-            <TouchableOpacity
-              onPress={openRescueRequest}
-              onLongPress={props.onLongPress ?? undefined}
-              accessibilityState={props.accessibilityState}
-              testID={props.testID}
-              accessibilityRole="button"
-              accessibilityLabel="Cứu hộ khẩn cấp"
-              activeOpacity={0.88}
-              style={[props.style, styles.rescueTabButton]}
-            >
-              <View style={styles.rescueFab}>
-                <Ionicons name="medkit" size={27} color="#FFFFFF" />
-              </View>
-              <Text style={styles.rescueTabLabel}>Cứu hộ khẩn cấp</Text>
-            </TouchableOpacity>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="support"
-        options={{
-          title: 'Hỗ trợ',
-          tabBarIcon: ({ color, size }) => <Ionicons name="headset-outline" size={size} color={color} />,
-          tabBarButton: (props) => (
-            <TouchableOpacity
-              onPress={openSupportLine}
-              onLongPress={props.onLongPress ?? undefined}
-              accessibilityState={props.accessibilityState}
-              testID={props.testID}
-              accessibilityRole="button"
-              accessibilityLabel="Gọi hỗ trợ Fix&Go"
-              activeOpacity={0.8}
-            >
-              {props.children}
-            </TouchableOpacity>
-          ),
+          href: null,
         }}
       />
       <Tabs.Screen
@@ -117,35 +156,105 @@ export default function CustomerLayout() {
       <Tabs.Screen name="quote-review" options={{ href: null }} />
       <Tabs.Screen name="completed" options={{ href: null }} />
       <Tabs.Screen name="order-detail" options={{ href: null }} />
+      <Tabs.Screen name="support" options={{ href: null }} />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
-  rescueTabButton: {
-    flex: 1,
+  tabBarOuter: {
+    backgroundColor: 'transparent',
+    bottom: 0,
+    left: 0,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    position: 'absolute',
+    right: 0,
+    zIndex: 10,
+  },
+  tabBarRow: {
     alignItems: 'center',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  primaryNav: {
+    alignItems: 'stretch',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E7EAF0',
+    borderRadius: 33,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: 'row',
+    height: 66,
+    position: 'relative',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  activeIndicator: {
+    backgroundColor: AuthPalettes.customer.accent,
+    borderRadius: 24,
+    left: 0,
+    position: 'absolute',
+    shadowColor: AuthPalettes.customer.accent,
+    shadowOpacity: 0.28,
+    shadowRadius: 7,
+    top: -7,
+    zIndex: 0,
+  },
+  primaryTab: {
+    alignItems: 'center',
+    flex: 1,
+    height: '100%',
     justifyContent: 'flex-start',
-    marginTop: -26,
-    zIndex: 2,
+    paddingTop: 7,
+    zIndex: 1,
+  },
+  primaryIcon: {
+    alignItems: 'center',
+    height: 42,
+    justifyContent: 'center',
+    width: 42,
+  },
+  primaryIconActive: {
+    transform: [{ translateY: -11 }],
+  },
+  primaryLabel: {
+    color: '#667085',
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 12,
+  },
+  primaryLabelActive: {
+    color: AuthPalettes.customer.accent,
+  },
+  rescueNav: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E7EAF0',
+    borderRadius: 33,
+    borderWidth: 1,
+    height: 66,
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    width: 66,
+    elevation: 3,
   },
   rescueFab: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: '#C62828',
-    borderWidth: 4,
-    borderColor: '#F8F9FF',
-    boxShadow: '0 6px 16px rgba(198, 40, 40, 0.42)',
-  },
-  rescueTabLabel: {
-    marginTop: 2,
-    color: '#C62828',
-    fontSize: 10,
-    lineHeight: 12,
-    fontWeight: '800',
-    textAlign: 'center',
+    borderColor: '#FFFFFF',
+    borderRadius: 25,
+    borderWidth: 3,
+    elevation: 4,
+    height: 50,
+    justifyContent: 'center',
+    shadowColor: '#C62828',
+    shadowOpacity: 0.32,
+    shadowRadius: 7,
+    width: 50,
   },
 });

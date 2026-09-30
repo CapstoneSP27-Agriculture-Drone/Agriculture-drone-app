@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,8 +35,16 @@ const serviceIcons: Record<string, keyof typeof Ionicons.glyphMap> = {
   towing: 'car-outline',
 };
 
+const DEFAULT_MAP_REGION = {
+  latitude: PILOT_LOCATION.lat,
+  longitude: PILOT_LOCATION.lng,
+  latitudeDelta: 0.012,
+  longitudeDelta: 0.012,
+};
+
 export default function HomeScreen() {
   const { currentOrder } = useAuth();
+  const mapRef = useRef<MapView | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
   const [coords, setCoords] = useState<Coords | null>(null);
   const [address, setAddress] = useState('Cổng KTX khu B, Làng Đại học, TP. Thủ Đức');
@@ -56,6 +65,27 @@ export default function HomeScreen() {
   useEffect(() => {
     if (locationStatus === 'idle') void locate();
   }, [locate, locationStatus]);
+
+  useEffect(() => {
+    if (!coords) return;
+    mapRef.current?.animateToRegion({
+      latitude: coords.lat,
+      longitude: coords.lng,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
+    }, 650);
+  }, [coords]);
+
+  const centerMap = () => {
+    const latitude = coords?.lat ?? PILOT_LOCATION.lat;
+    const longitude = coords?.lng ?? PILOT_LOCATION.lng;
+    mapRef.current?.animateToRegion({
+      latitude,
+      longitude,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
+    }, 450);
+  };
 
   const handleEditAddress = () => {
     Alert.alert(
@@ -88,6 +118,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"
+        nestedScrollEnabled
       >
         <View style={styles.hero}>
           <View style={styles.heroHeader}>
@@ -138,19 +169,43 @@ export default function HomeScreen() {
         </TouchableOpacity>
 
         <View style={styles.mapCard}>
-          <View style={styles.mapPattern}>
-            <View style={[styles.mapRoad, styles.mapRoadOne]} />
-            <View style={[styles.mapRoad, styles.mapRoadTwo]} />
-            <View style={[styles.mapRoad, styles.mapRoadThree]} />
-            <View style={styles.mapPin}><Ionicons name="location" size={20} color="#FFFFFF" /></View>
+          <MapView
+            ref={mapRef}
+            style={StyleSheet.absoluteFill}
+            initialRegion={DEFAULT_MAP_REGION}
+            mapType="standard"
+            zoomEnabled
+            scrollEnabled
+            rotateEnabled
+            pitchEnabled
+            showsCompass
+            toolbarEnabled={false}
+          >
+            <Marker
+              coordinate={{
+                latitude: coords?.lat ?? PILOT_LOCATION.lat,
+                longitude: coords?.lng ?? PILOT_LOCATION.lng,
+              }}
+              title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí mẫu'}
+            >
+              <View style={styles.mapPin}>
+                <Ionicons name="location" size={19} color="#FFFFFF" />
+              </View>
+            </Marker>
+          </MapView>
+          <View pointerEvents="none" style={styles.mapStatusPill}>
+            <Ionicons
+              name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
+              size={13}
+              color={locationStatus === 'ready' ? '#047857' : '#667085'}
+            />
+            <Text style={styles.mapStatusText}>
+              {locationStatus === 'ready' ? 'Định vị GPS' : 'Vị trí mẫu'}
+            </Text>
           </View>
-          <View style={styles.mapOverlay}>
-            <View style={styles.nearbyCopy}>
-              <Ionicons name="bicycle" size={17} color="#FFFFFF" />
-              <Text style={styles.nearbyText}>5 thợ gần nhất đang trực tuyến</Text>
-            </View>
-            <View style={styles.gpsBadge}><Text style={styles.gpsBadgeText}>ĐỊNH VỊ GPS</Text></View>
-          </View>
+          <TouchableOpacity style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
+            <Ionicons name="locate-outline" size={18} color={customer.accent} />
+          </TouchableOpacity>
         </View>
 
         {currentOrder && (
@@ -218,18 +273,11 @@ const styles = StyleSheet.create({
   locationActions: { alignItems: 'center', gap: 2 },
   squareAction: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
   changeText: { color: customer.accent, fontSize: 10, fontWeight: '800' },
-  mapCard: { height: 132, marginHorizontal: 16, marginTop: 12, borderRadius: 16, overflow: 'hidden', backgroundColor: '#E8F0EA' },
-  mapPattern: { flex: 1, backgroundColor: '#DCEBDD', position: 'relative', overflow: 'hidden' },
-  mapRoad: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.82)', borderRadius: 20, transform: [{ rotate: '-23deg' }] },
-  mapRoadOne: { width: 250, height: 22, top: 36, left: -30 },
-  mapRoadTwo: { width: 250, height: 14, top: 84, right: -45, transform: [{ rotate: '28deg' }] },
-  mapRoadThree: { width: 180, height: 12, top: -8, right: 36, transform: [{ rotate: '76deg' }] },
-  mapPin: { position: 'absolute', top: 39, left: '46%', width: 42, height: 42, borderRadius: 21, backgroundColor: customer.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: 'rgba(255,255,255,0.72)', shadowColor: customer.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
-  mapOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(15,23,42,0.70)' },
-  nearbyCopy: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  nearbyText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  gpsBadge: { backgroundColor: '#D1FAE5', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5 },
-  gpsBadgeText: { color: '#047857', fontSize: 9, fontWeight: '900' },
+  mapCard: { height: 168, marginHorizontal: 10, marginTop: 12, borderRadius: 18, overflow: 'hidden', backgroundColor: '#E8F0EA', borderWidth: 1, borderColor: '#E5E7EB', shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
+  mapPin: { width: 42, height: 42, borderRadius: 21, backgroundColor: customer.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: 'rgba(255,255,255,0.82)', shadowColor: customer.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
+  mapStatusPill: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.92)' },
+  mapStatusText: { color: '#344054', fontSize: 10, fontWeight: '800' },
+  mapCenterButton: { position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 11, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 5, elevation: 3 },
   activeOrderCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 12, padding: 13, gap: 10, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1, borderColor: customer.border },
   activeOrderIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   activeOrderCopy: { flex: 1, gap: 2 },

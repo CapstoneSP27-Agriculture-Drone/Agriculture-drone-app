@@ -67,11 +67,28 @@ function formatAddress(a: NominatimAddress, fallback: string): string {
   return parts.length > 0 ? parts.join(', ') : fallback;
 }
 
+function formatNativeAddress(a: Location.LocationGeocodedAddress): string | null {
+  const street = [a.streetNumber, a.street].filter(Boolean).join(' ');
+  const city = a.city || a.subregion || a.region;
+  const parts = [street || a.name, a.district, city].filter(
+    (part): part is string => !!part && part.trim().length > 0,
+  );
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
 /**
  * Doi toa do thanh ten dia chi (reverse geocode) qua OpenStreetMap Nominatim.
  * Tra ve null neu loi/khong co mang.
  */
 export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+  try {
+    const nativeResults = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+    const nativeAddress = nativeResults[0] ? formatNativeAddress(nativeResults[0]) : null;
+    if (nativeAddress) return nativeAddress;
+  } catch {
+    // Một số simulator/web runtime không có native geocoder; dùng fallback bên dưới.
+  }
+
   try {
     const url =
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}` +
