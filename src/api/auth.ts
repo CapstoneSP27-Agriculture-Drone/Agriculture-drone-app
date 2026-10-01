@@ -15,9 +15,19 @@ export interface AuthUser {
   id: string;
   fullName: string | null;
   phone: string | null;
+  email: string | null;
+  dateOfBirth: string | null;
+  avatarUrl: string | null;
   role: 'CUSTOMER' | 'PARTNER' | 'ADMIN';
   appRole: AppRole;
   status: 'ACTIVE' | 'LOCKED';
+}
+
+export interface UpdateProfileInput {
+  fullName: string;
+  email: string | null;
+  dateOfBirth: string | null;
+  avatarUrl: string | null;
 }
 export interface VerifyOtpResult {
   accessToken: string;
@@ -46,6 +56,12 @@ export async function verifyOtp(otpId: string, code: string): Promise<VerifyOtpR
 }
 
 export const me = () => api<AuthUser>('/users/me');
+
+export const updateProfile = (profile: UpdateProfileInput) =>
+  api<AuthUser>('/users/me', {
+    method: 'PATCH',
+    body: profile,
+  });
 
 export async function logout(): Promise<void> {
   try {

@@ -76,6 +76,7 @@ export default function PhoneScreen() {
   const logoSource = isPartner ? PARTNER_LOGO : CUSTOMER_LOGO;
   const labelActive = phone.length > 0;
   const labelProgress = useSharedValue(labelActive ? 1 : 0);
+  const screenOpacity = useSharedValue(Platform.OS === 'android' ? 0 : 1);
 
   useEffect(() => {
     setStatusBarStyle('light');
@@ -92,6 +93,19 @@ export default function PhoneScreen() {
     );
   }, [labelActive, labelProgress]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    screenOpacity.set(0);
+    screenOpacity.set(
+      withTiming(1, {
+        duration: 560,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [resolvedDest, screenOpacity]);
+
   const floatingLabelStyle = useAnimatedStyle(() => {
     const progress = labelProgress.get();
     return {
@@ -99,6 +113,10 @@ export default function PhoneScreen() {
       transform: [{ scale: interpolate(progress, [0, 1], [1, 0.76]) }],
     };
   });
+
+  const screenAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: screenOpacity.get(),
+  }));
 
   const handleChangeText = (text: string) => {
     // Chỉ giữ chữ số, tối đa 11 ký tự — giống .replace(/\D/g, '').slice(0, 11) trên web
@@ -151,20 +169,21 @@ export default function PhoneScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: palette.accent }]}>
-      <StatusBar style="light" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.kav}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
-      >
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scroll}
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+      <Animated.View style={[styles.screenContent, screenAnimatedStyle]}>
+        <StatusBar style="light" />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.kav}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
         >
-          <View style={styles.inner}>
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.scroll}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.inner}>
             <View style={[styles.hero, { backgroundColor: palette.accent }]}>
               <View style={[styles.heroOrb, { backgroundColor: palette.soft }]} />
               <View style={styles.logoPlate}>
@@ -349,9 +368,10 @@ export default function PhoneScreen() {
                 Bằng cách tiếp tục, bạn đồng ý với điều khoản sử dụng của Fix&Go.
               </Text>
             </View>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Animated.View>
     </SafeAreaView>
   );
 }
@@ -362,6 +382,9 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: AuthNeutralColors.white,
+  },
+  screenContent: {
+    flex: 1,
   },
   kav: {
     flex: 1,

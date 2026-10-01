@@ -1,6 +1,7 @@
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 
@@ -35,14 +36,21 @@ export default function ProfileScreen() {
             <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
             <Text style={styles.headerTitle}>Tài khoản</Text>
           </View>
-          <TouchableOpacity style={styles.editButton} onPress={() => Toast.show({ type: 'info', text1: 'Chỉnh sửa hồ sơ sẽ có sớm' })}>
-            <Ionicons name="create-outline" size={20} color={customer.accent} />
-          </TouchableOpacity>
         </View>
 
-        <View style={styles.userCard}>
+        <TouchableOpacity
+          style={styles.userCard}
+          onPress={() => router.push('/(customer)/account-info')}
+          activeOpacity={0.82}
+          accessibilityRole="button"
+          accessibilityLabel="Mở thông tin tài khoản"
+        >
           <View style={styles.avatar}>
-            <Ionicons name="person" size={31} color={customer.accent} />
+            {user?.avatarUrl ? (
+              <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} contentFit="cover" />
+            ) : (
+              <Ionicons name="person" size={31} color={customer.accent} />
+            )}
             <View style={styles.verifiedDot}><Ionicons name="checkmark" size={10} color="#FFFFFF" /></View>
           </View>
           <View style={styles.userCopy}>
@@ -54,7 +62,7 @@ export default function ProfileScreen() {
             <View style={styles.tierBadge}><Text style={styles.tierText}>Thành viên Bạc</Text></View>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
-        </View>
+        </TouchableOpacity>
 
         <View style={styles.statsCard}>
           {[{ label: 'Tổng cứu hộ', value: '8', icon: 'construct-outline' }, { label: 'Km đã cứu', value: '12.4', icon: 'navigate-outline' }, { label: 'Đánh giá TB', value: '4.8', icon: 'star' }].map((stat) => (
@@ -90,7 +98,6 @@ export default function ProfileScreen() {
           <Ionicons name="log-out-outline" size={20} color="#D92D20" />
           <Text style={styles.logoutText}>Đăng xuất tài khoản</Text>
         </TouchableOpacity>
-        <Text style={styles.version}>Fix&Go v1.0.0 (MVP) · Made with ♥ in Hồ Chí Minh</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -102,9 +109,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   eyebrow: { color: customer.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   headerTitle: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
-  editButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   userCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 16, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 8, elevation: 2 },
-  avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
+  avatarImage: { width: '100%', height: '100%' },
   verifiedDot: { position: 'absolute', bottom: -2, right: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: '#198754', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
   userCopy: { flex: 1, gap: 4 },
   userName: { color: '#172033', fontSize: 18, fontWeight: '900' },
@@ -128,5 +135,4 @@ const styles = StyleSheet.create({
   menuBadgeText: { color: customer.accent, fontSize: 10, fontWeight: '800' },
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
   logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
-  version: { color: '#98A2B3', fontSize: 11, textAlign: 'center', paddingTop: 2 },
 });

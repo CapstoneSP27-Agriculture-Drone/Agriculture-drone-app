@@ -55,7 +55,7 @@ function CustomerTabBar({
     transform: [{ translateX: indicatorX.get() }],
   }));
 
-  const hideTabBar = ['/rescue', '/confirm', '/searching', '/tracking', '/quote-review', '/completed', '/order-detail']
+  const hideTabBar = ['/rescue', '/confirm', '/searching', '/tracking', '/quote-review', '/completed', '/order-detail', '/account-info']
     .some((segment) => pathname.includes(segment));
 
   if (hideTabBar) return null;
@@ -157,6 +157,7 @@ export default function CustomerLayout() {
       <Tabs.Screen name="completed" options={{ href: null }} />
       <Tabs.Screen name="order-detail" options={{ href: null }} />
       <Tabs.Screen name="support" options={{ href: null }} />
+      <Tabs.Screen name="account-info" options={{ href: null }} />
     </Tabs>
   );
 }

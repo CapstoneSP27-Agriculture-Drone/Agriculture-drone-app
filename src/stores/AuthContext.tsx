@@ -15,11 +15,13 @@ import { initTokens, hasStoredSession, setOnUnauthorized } from '../api/client';
 import {
   AppRole,
   AuthUser,
+  UpdateProfileInput,
   OtpRequestResult,
   VerifyOtpResult,
   requestOtp,
   verifyOtp,
   me,
+  updateProfile as updateUserProfileRequest,
   logout,
 } from '../api/auth';
 import {
@@ -53,6 +55,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   role: UserRole;
   restoring: boolean;
+  updateUserProfile: (profile: UpdateProfileInput) => Promise<AuthUser>;
   // Order state (khach)
   currentOrder: Order | null;
   setCurrentOrder: (o: Order | null) => void;
@@ -135,6 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── Xu ly het phien: day ve man dang nhap ────────────────────────────────
   const resetAll = useCallback(() => {
+    const loginDestination: EntryDestination = role === 'mechanic' ? 'mechanic' : 'customer';
     setAuthed(false);
     setUser(null);
     setRole('customer');
@@ -143,8 +147,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setOffers([]);
     setJobs([]);
     setActiveOrder(null);
-    router.replace('/(auth)/role');
-  }, []);
+    router.replace({ pathname: '/(auth)/phone', params: { dest: loginDestination } });
+  }, [role]);
 
   useEffect(() => {
     setOnUnauthorized(resetAll);
@@ -174,6 +178,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const handleLogout = async (): Promise<void> => {
     await logout().catch(() => {});
     resetAll();
+  };
+
+  const updateUserProfile = async (profile: UpdateProfileInput): Promise<AuthUser> => {
+    const updated = await updateUserProfileRequest(profile);
+    setUser(updated);
+    return updated;
   };
 
   // ── Partner dashboard refresh ─────────────────────────────────────────────
@@ -232,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const value: AuthContextValue = {
     authed, user, role, restoring,
+    updateUserProfile,
     currentOrder, setCurrentOrder,
     profile, stats, offers, jobs, activeOrder, setActiveOrder, partnerError, refreshPartner,
     handlePhoneSubmit, handleVerify, handleLogout,

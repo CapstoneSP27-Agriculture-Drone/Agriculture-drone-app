@@ -33,5 +33,14 @@ export async function uploadPhoto(asset: ImageAsset): Promise<string> {
       body,
     );
   }
-  return ((await res.json()) as { url: string }).url;
+  return resolveUploadUrl(((await res.json()) as { url: string }).url);
+}
+
+/**
+ * The pilot BE may return localhost when PUBLIC_BASE_URL is not overridden.
+ * On a device/emulator, use the same reachable host as the configured API.
+ */
+function resolveUploadUrl(url: string): string {
+  const apiOrigin = apiBaseUrl.replace(/\/api\/v1\/?$/, '');
+  return url.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, apiOrigin);
 }

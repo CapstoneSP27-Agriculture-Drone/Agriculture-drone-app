@@ -35,12 +35,8 @@ export default function HistoryScreen() {
           <>
             <View style={styles.header}>
               <View>
-                <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
                 <Text style={styles.headerTitle}>Lịch sử cứu hộ</Text>
               </View>
-              <TouchableOpacity onPress={() => router.push('/(customer)/profile')} style={styles.headerAction}>
-                <Ionicons name="person-outline" size={20} color={customer.accent} />
-              </TouchableOpacity>
             </View>
             <View style={styles.filterRow}>
               {(['ALL', 'COMPLETED', 'CANCELLED'] as const).map((value) => (
@@ -101,9 +97,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   list: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 28, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 },
-  eyebrow: { color: customer.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   headerTitle: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
-  headerAction: { width: 40, height: 40, borderRadius: 14, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 2 },
   filterChip: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#EAECF0' },
   filterChipOn: { backgroundColor: customer.accent, borderColor: customer.accent },
