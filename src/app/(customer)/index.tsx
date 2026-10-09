@@ -20,6 +20,7 @@ import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { PILOT_LOCATION } from '../../constants/data';
 import { customerRouteFor } from '../../domain/order-route';
 import { useCatalog } from '../../stores/CatalogContext';
+import { Skeleton } from '../../ui/states';
 import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
@@ -236,7 +237,9 @@ export default function HomeScreen() {
         </View>
 
         {servicesLoading && services.length === 0 && (
-          <ActivityIndicator style={{ marginTop: 12 }} color={customer.accent} />
+          <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={layout.cardWidth} height={150} radius={18} />)}
+          </View>
         )}
         {!!servicesError && services.length === 0 && (
           <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={reloadServices} activeOpacity={0.85}>

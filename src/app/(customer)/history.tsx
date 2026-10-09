@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,7 @@ import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
 import { customerRouteFor } from '../../domain/order-route';
 import { Order, listMyOrders } from '../../api/orders';
 import { useAuth } from '../../stores/AuthContext';
+import { EmptyState, Skeleton } from '../../ui/states';
 
 const customer = AuthPalettes.customer;
 
@@ -77,18 +78,23 @@ export default function HistoryScreen() {
         }
         ListEmptyComponent={
           all === null && !error ? (
-            <View style={styles.emptyBox}><ActivityIndicator color={customer.accent} /></View>
+            <View style={{ gap: 10, paddingTop: 4 }}>
+              {[0, 1, 2].map((i) => <Skeleton key={i} height={104} radius={18} />)}
+            </View>
           ) : error ? (
             <TouchableOpacity style={styles.emptyBox} onPress={load}>
               <Text style={styles.emptyText}>{error}</Text>
               <Text style={styles.emptySub}>Chạm để thử lại</Text>
             </TouchableOpacity>
           ) : (
-            <View style={styles.emptyBox}>
-              <View style={styles.emptyIcon}><Ionicons name="time-outline" size={29} color={customer.accent} /></View>
-              <Text style={styles.emptyText}>Chưa có đơn trong bộ lọc này</Text>
-              <Text style={styles.emptySub}>Đặt cứu hộ ở trang chủ khi bạn cần hỗ trợ.</Text>
-            </View>
+            <EmptyState
+              icon="time-outline"
+              title="Chưa có đơn trong bộ lọc này"
+              message="Đặt cứu hộ ở trang chủ khi bạn cần hỗ trợ."
+              actionLabel="Đặt cứu hộ"
+              onAction={() => router.replace('/(customer)')}
+              accent={customer.accent}
+            />
           )
         }
         renderItem={({ item }) => {
@@ -96,7 +102,7 @@ export default function HistoryScreen() {
           const date = new Date(item.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
           const total = amountOf(item);
           return (
-            <Pressable style={styles.card} onPress={() => openOrder(item)}>
+            <TouchableOpacity style={styles.card} onPress={() => openOrder(item)}>
               <View style={styles.cardTop}>
                 <View style={styles.serviceIcon}><Ionicons name="construct-outline" size={20} color={customer.accent} /></View>
                 <View style={styles.cardCopy}>
@@ -118,7 +124,7 @@ export default function HistoryScreen() {
                   <Text style={styles.date}>{date}</Text>
                 </View>
               </View>
-            </Pressable>
+            </TouchableOpacity>
           );
         }}
       />

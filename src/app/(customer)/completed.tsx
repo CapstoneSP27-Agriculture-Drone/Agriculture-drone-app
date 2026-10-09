@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
+import { FadeInView } from "../../ui/FadeInView";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -70,14 +71,14 @@ export default function CompletedScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Success banner */}
-        <View style={s.successCard}>
+        <FadeInView index={0} style={s.successCard}>
           <View style={s.checkBadge}><Ionicons name="checkmark-circle" size={36} color="#FFF" /></View>
           <Text style={s.successLabel}>Dịch vụ đã hoàn tất</Text>
           <Text style={s.successTitle}>Cứu hộ thành công!</Text>
-        </View>
+        </FadeInView>
 
         {/* Receipt */}
-        <View style={s.card}>
+        <FadeInView index={1} style={s.card}>
           <View style={s.cardHeader}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Ionicons name="receipt" size={20} color={customerPalette.accent} />
@@ -107,10 +108,10 @@ export default function CompletedScreen() {
             <Text style={s.totalLabel}>Tổng thanh toán</Text>
             <Text style={s.totalAmount}>{formatVND(total)}</Text>
           </View>
-        </View>
+        </FadeInView>
 
         {/* Rating */}
-        <View style={s.card}>
+        <FadeInView index={2} style={s.card}>
           <Text style={s.ratingHeadline}>Bạn thấy dịch vụ của {mechanicName} thế nào?</Text>
 
           {/* Stars */}
@@ -148,7 +149,7 @@ export default function CompletedScreen() {
               numberOfLines={3}
             />
           </View>
-        </View>
+        </FadeInView>
 
         {error && <Text style={s.errorText}>{error}</Text>}
 
