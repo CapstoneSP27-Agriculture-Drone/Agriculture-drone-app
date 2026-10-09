@@ -37,7 +37,7 @@ export default function PartnerReviewsScreen() {
         <View style={styles.emptyCard}>
           <Ionicons name="chatbubbles-outline" size={32} color="#5F6B7A" />
           <Text style={styles.emptyTitle}>Chưa có danh sách nhận xét</Text>
-          <Text style={styles.emptyText}>Backend hiện cung cấp điểm trung bình và số lượng đánh giá. Nội dung từng nhận xét sẽ hiển thị khi API được kết nối.</Text>
+          <Text style={styles.emptyText}>Điểm trung bình và số lượt đánh giá đã có ở trên. Nội dung từng nhận xét sẽ hiển thị ở bản cập nhật sau.</Text>
         </View>
       </ScrollView>
       <PartnerBottomNav active="reviews" />

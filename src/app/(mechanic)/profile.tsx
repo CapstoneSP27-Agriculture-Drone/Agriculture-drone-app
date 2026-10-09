@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, paddingVertical: 13 },
   menuDivider: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: partnerPalette.soft, alignItems: 'center', justifyContent: 'center' },
-  menuCopy: { flex: 1, gap: 2 },
+  menuCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   menuLabel: { color: '#344054', fontSize: 13, fontWeight: '800' },
   menuValue: { flexShrink: 1, textAlign: 'right', color: '#5F6B7A', fontSize: 12 },
   leaveButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7EC' },

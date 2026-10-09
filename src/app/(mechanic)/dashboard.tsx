@@ -152,7 +152,7 @@ export default function MechanicDashboardScreen() {
             <View style={[s.readyDot, isReady && s.readyDotOn]} />
             <Text style={[s.readyText, isReady && s.readyTextOn]}>{isReady ? "Sẵn sàng" : "Tạm nghỉ"}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.logoutBtn} onPress={() => Alert.alert("Đăng xuất?", "", [{ text: "Hủy", style: "cancel" }, { text: "OK", onPress: () => logout() }])}>
+          <TouchableOpacity accessibilityLabel="Đăng xuất" style={s.logoutBtn} onPress={() => Alert.alert("Đăng xuất?", "", [{ text: "Hủy", style: "cancel" }, { text: "OK", onPress: () => logout() }])}>
             <Ionicons name="log-out-outline" size={20} color="#FFF" />
           </TouchableOpacity>
         </View>
@@ -198,10 +198,10 @@ export default function MechanicDashboardScreen() {
           </View>
           <View style={s.statCard}>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <Text style={s.statLabel}>Hiệu suất</Text>
+              <Text style={s.statLabel}>Từ trước đến nay</Text>
               <Ionicons name="star" size={18} color="#F59E0B" />
             </View>
-            <Text style={s.statValue}>{stats?.completedTotal ?? 0}</Text>
+            <Text style={s.statValue}>{stats?.completedTotal ?? 0}<Text style={s.statSub}> cuốc</Text></Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}>
               <Text style={s.statValue2}>{stats?.averageRating != null ? stats.averageRating.toFixed(1) : "—"}</Text>
               <Ionicons name="star" size={14} color="#F59E0B" />

@@ -116,7 +116,7 @@ export default function CompletedScreen() {
           {/* Stars */}
           <View style={s.starsRow}>
             {[1, 2, 3, 4, 5].map((v) => (
-              <TouchableOpacity key={v} onPress={() => setRating(v)} activeOpacity={0.7}>
+              <TouchableOpacity accessibilityLabel={`${v} sao`} key={v} onPress={() => setRating(v)} activeOpacity={0.7}>
                 <Ionicons name={v <= rating ? "star" : "star-outline"} size={38} color="#F59E0B" />
               </TouchableOpacity>
             ))}

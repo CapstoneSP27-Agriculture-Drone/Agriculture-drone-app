@@ -26,6 +26,7 @@ import {
   Image,
 } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -41,12 +42,10 @@ const LOGO = require('../../../assets/logo/logo-transparent.png');
 const OTP_LENGTH = 6;
 const RESEND_SECONDS = 45;
 
-/** Định dạng số điện thoại cho dễ đọc: 0901 234 567 */
+/** Hiển thị sau tiền tố +84, không kèm số 0 đầu: "0933000170" -> "933 000 170" */
 function formatPhone(raw: string): string {
-  const c = raw.replace(/\D/g, '');
-  if (c.length <= 4) return c;
-  if (c.length <= 7) return `${c.slice(0, 4)} ${c.slice(4)}`;
-  return `${c.slice(0, 4)} ${c.slice(4, 7)} ${c.slice(7, 11)}`;
+  const c = raw.replace(/\D/g, '').replace(/^0/, '');
+  return c.replace(/(\d{3})(?=\d)/g, '$1 ').trim();
 }
 
 export default function OtpScreen() {
@@ -193,7 +192,7 @@ export default function OtpScreen() {
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   {/* Thay material-symbols edit */}
-                  <Text style={[styles.editIcon, { color: accentColor }]}>✎</Text>
+                  <Ionicons name="create-outline" size={18} color={accentColor} accessible={false} />
                 </TouchableOpacity>
               </View>
             </View>

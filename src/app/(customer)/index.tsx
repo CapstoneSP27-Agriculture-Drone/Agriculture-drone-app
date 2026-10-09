@@ -132,7 +132,7 @@ export default function HomeScreen() {
             <View style={styles.brandRow}>
               <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
             </View>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityLabel="Mở tài khoản"
               onPress={() => router.push('/(customer)/profile')}
               style={styles.avatarButton}
               activeOpacity={0.8}
@@ -166,7 +166,7 @@ export default function HomeScreen() {
             </View>
           </View>
           <View style={styles.locationActions}>
-            <TouchableOpacity style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
+            <TouchableOpacity accessibilityLabel="Định vị lại vị trí hiện tại" style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
               {locationStatus === 'locating'
                 ? <ActivityIndicator size="small" color={customer.accent} />
                 : <Ionicons name="locate-outline" size={18} color={customer.accent} />}
@@ -210,7 +210,7 @@ export default function HomeScreen() {
               {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
             </Text>
           </View>
-          <TouchableOpacity style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
+          <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
             <Ionicons name="locate-outline" size={18} color={customer.accent} />
           </TouchableOpacity>
         </View>

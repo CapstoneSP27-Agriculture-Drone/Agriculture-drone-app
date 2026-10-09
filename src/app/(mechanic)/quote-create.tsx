@@ -232,7 +232,7 @@ export default function QuoteCreateScreen() {
               {it.price < 0 ? `-${formatVND(Math.abs(it.price))}` : formatVND(it.price)}
             </Text>
             {editable && it.custom && (
-              <TouchableOpacity onPress={() => setItems((p) => p.filter((x) => x.id !== it.id))} hitSlop={8}>
+              <TouchableOpacity accessibilityLabel={`Xóa ${it.name}`} onPress={() => setItems((p) => p.filter((x) => x.id !== it.id))} hitSlop={8}>
                 <Ionicons name="close-circle" size={18} color="#5F6B7A" />
               </TouchableOpacity>
             )}
@@ -246,7 +246,7 @@ export default function QuoteCreateScreen() {
     <SafeAreaView style={s.safe}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => router.replace("/(mechanic)/navigation")}>
+        <TouchableOpacity accessibilityLabel="Quay lại" style={s.backBtn} onPress={() => router.replace("/(mechanic)/navigation")}>
           <Ionicons name="arrow-back" size={22} color="#212121" />
         </TouchableOpacity>
         <View style={s.headerCenter}>
@@ -434,9 +434,9 @@ const s = StyleSheet.create({
   totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
   errorBox: { backgroundColor: "#FFEBEE", borderRadius: 10, padding: 12 },
   errorText: { fontSize: 13, color: "#C62828" },
-  sendBtn: { height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  sendBtn: { height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 16, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   sendBtnLoading: { backgroundColor: "#60A5FA" },
-  sendBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF", flex: 1, textAlign: "center" },
+  sendBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF", flexShrink: 1, textAlign: "center" },
   approvedBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(46,125,50,0.1)", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "rgba(46,125,50,0.3)" },
   approvedText: { flex: 1, fontSize: 13, color: "#2E7D32", fontWeight: "600" },
   waitingBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },

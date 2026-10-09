@@ -181,7 +181,7 @@ export default function ConfirmScreen() {
               {Number.parseFloat(String(gpsAccuracy ?? 0)) > 0 && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
             </View>
           </View>
-          <TouchableOpacity style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
+          <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
             <Ionicons name="locate-outline" size={18} color={customerPalette.accent} />
           </TouchableOpacity>
         </View>
@@ -262,7 +262,7 @@ export default function ConfirmScreen() {
           {/* Ảnh hiện trường */}
           <View style={s.card}>
             <View style={s.row}>
-              <Text style={s.sectionLabel}>📷 Ảnh hiện trường</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Ionicons name="camera-outline" size={16} color="#5F6B7A" accessible={false} /><Text style={s.sectionLabel}>Ảnh hiện trường</Text></View>
               <Text style={s.count}>{photos.length}/{MAX_PHOTOS}</Text>
             </View>
             <Text style={s.photoHint}>Chụp lỗi xe để thợ chuẩn bị đúng đồ nghề</Text>
@@ -270,7 +270,7 @@ export default function ConfirmScreen() {
               {photos.map((p) => (
                 <View key={p.id} style={s.photoThumb}>
                   <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                  <TouchableOpacity style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
+                  <TouchableOpacity accessibilityLabel="Xóa ảnh" style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
                     <Ionicons name="close" size={14} color="#FFF" />
                   </TouchableOpacity>
                 </View>
@@ -301,7 +301,7 @@ export default function ConfirmScreen() {
               </>
             )}
           </TouchableOpacity>
-          <Text style={s.trust}>🛡️ Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}><Ionicons name="shield-checkmark-outline" size={16} color="#5F6B7A" accessible={false} /><Text style={s.trust}>Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text></View>
         </View>
       </ScrollView>
       </KeyboardAvoidingView>

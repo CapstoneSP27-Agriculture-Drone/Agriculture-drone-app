@@ -49,7 +49,7 @@ export default function PartnerIncomeScreen() {
         <View style={styles.emptyCard}>
           <Ionicons name="bar-chart-outline" size={32} color="#5F6B7A" />
           <Text style={styles.emptyTitle}>Chưa có lịch sử chi tiết</Text>
-          <Text style={styles.emptyText}>Backend hiện cung cấp số tổng hợp. Biểu đồ và lịch sử giao dịch sẽ hiển thị khi API doanh thu được kết nối.</Text>
+          <Text style={styles.emptyText}>Hiện app hiển thị tổng thu nhập và số cuốc đã hoàn tất. Biểu đồ và lịch sử từng cuốc sẽ có ở bản cập nhật sau.</Text>
         </View>
       </ScrollView>
       <PartnerBottomNav active="income" />

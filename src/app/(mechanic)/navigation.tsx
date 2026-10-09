@@ -114,7 +114,7 @@ export default function MechanicNavigationScreen() {
             <Text style={s.custSvc}>{`${live.serviceName} • ${live.orderCode}`}</Text>
           </View>
           {!!live.contactPhone && (
-            <TouchableOpacity style={s.callBtn} onPress={() => Linking.openURL(`tel:${live.contactPhone}`)}>
+            <TouchableOpacity accessibilityLabel="Gọi cho khách" style={s.callBtn} onPress={() => Linking.openURL(`tel:${live.contactPhone}`)}>
               <Ionicons name="call" size={20} color="#FFF" />
             </TouchableOpacity>
           )}
@@ -130,7 +130,7 @@ export default function MechanicNavigationScreen() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   {live.photoUrls.map((u) => (
-                    <TouchableOpacity key={u} onPress={() => Linking.openURL(u)}>
+                    <TouchableOpacity accessibilityLabel="Xem ảnh hiện trường" key={u} onPress={() => Linking.openURL(u)}>
                       <Image source={{ uri: u }} style={s.photo} />
                     </TouchableOpacity>
                   ))}
@@ -142,7 +142,7 @@ export default function MechanicNavigationScreen() {
 
         {/* Actions */}
         <View style={s.actions}>
-          <TouchableOpacity style={s.backBtn} onPress={() => router.replace("/(mechanic)/dashboard")}>
+          <TouchableOpacity accessibilityLabel="Quay lại" style={s.backBtn} onPress={() => router.replace("/(mechanic)/dashboard")}>
             <Ionicons name="arrow-back" size={22} color="#5F6B7A" />
           </TouchableOpacity>
           <TouchableOpacity style={s.arrivedBtn} onPress={handleArrived} disabled={arriving}>
