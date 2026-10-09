@@ -92,5 +92,5 @@ const styles = StyleSheet.create({
   check: { position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: '#12B76A', alignItems: 'center', justifyContent: 'center' },
   label: { color: '#172033', fontSize: 13, fontWeight: '800' },
   hint: { color: '#667085', fontSize: 12, lineHeight: 15 },
-  error: { color: '#D92D20', fontSize: 12, fontWeight: '700' },
+  error: { color: '#B42318', fontSize: 12, fontWeight: '700' },
 });

@@ -178,9 +178,9 @@ const s = StyleSheet.create({
   mechInitial: { width: "100%", height: "100%", backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center" },
   mechInitialText: { fontSize: 24, fontWeight: "800", color: customerPalette.accent },
   mechName: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: "#212121" },
-  mechRatingCount: { fontSize: 12, color: "#757575", fontWeight: "400" },
+  mechRatingCount: { fontSize: 12, color: "#5F6B7A", fontWeight: "400" },
   callBtn: { flex: 1, minHeight: 52, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   callBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: "700", color: "#FFF" },
   footRow: { flexDirection: "row", justifyContent: "flex-start", alignItems: "center" },
-  cancelText: { fontSize: 13, color: "#757575" },
+  cancelText: { fontSize: 13, color: "#5F6B7A" },
 });

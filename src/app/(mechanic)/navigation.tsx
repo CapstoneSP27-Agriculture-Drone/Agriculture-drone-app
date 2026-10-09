@@ -143,7 +143,7 @@ export default function MechanicNavigationScreen() {
         {/* Actions */}
         <View style={s.actions}>
           <TouchableOpacity style={s.backBtn} onPress={() => router.replace("/(mechanic)/dashboard")}>
-            <Ionicons name="arrow-back" size={22} color="#757575" />
+            <Ionicons name="arrow-back" size={22} color="#5F6B7A" />
           </TouchableOpacity>
           <TouchableOpacity style={s.arrivedBtn} onPress={handleArrived} disabled={arriving}>
             {arriving ? <ActivityIndicator color="#FFF" /> : (
@@ -153,7 +153,7 @@ export default function MechanicNavigationScreen() {
         </View>
 
         <TouchableOpacity style={s.cancelBtn} onPress={handleWithdraw} accessibilityRole="button">
-          <Ionicons name="close-circle-outline" size={19} color="#D92D20" />
+          <Ionicons name="close-circle-outline" size={19} color="#B42318" />
           <Text style={s.cancelBtnText}>RÚT KHỎI ĐƠN</Text>
         </TouchableOpacity>
       </View>
@@ -175,7 +175,7 @@ const s = StyleSheet.create({
   custRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatarBox: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center" },
   custName: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: "#212121" },
-  custSvc: { fontSize: 12, color: "#757575" },
+  custSvc: { fontSize: 12, color: "#5F6B7A" },
   callBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
   destBox: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   destLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase" },
@@ -185,7 +185,7 @@ const s = StyleSheet.create({
   dirBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF" },
   photo: { width: 72, height: 72, borderRadius: 10, backgroundColor: "#E0E0E0" },
   cancelBtn: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 14, borderWidth: 1, borderColor: "rgba(217,45,32,0.4)" },
-  cancelBtnText: { fontSize: 13, fontWeight: "700", color: "#D92D20" },
+  cancelBtnText: { fontSize: 13, fontWeight: "700", color: "#B42318" },
   backBtn: { width: 56, height: 56, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center" },
   arrivedBtn: { flex: 1, minHeight: 56, padding: 12, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   arrivedBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: "700", color: "#FFF" },

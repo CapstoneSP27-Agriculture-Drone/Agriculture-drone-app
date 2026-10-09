@@ -55,7 +55,7 @@ export default function ProfileScreen() {
           <View style={styles.userCopy}>
             <Text style={styles.userName}>{user?.fullName ?? 'Khách hàng Fix&Go'}</Text>
             <View style={styles.verifiedLine}>
-              <Ionicons name="shield-checkmark" size={14} color="#198754" />
+              <Ionicons name="shield-checkmark" size={14} color="#157347" />
               <Text style={styles.userSub}>Tài khoản đã xác thực</Text>
             </View>
           </View>
@@ -84,7 +84,7 @@ export default function ProfileScreen() {
         </View>
 
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} activeOpacity={0.8}>
-          <Ionicons name="log-out-outline" size={20} color="#D92D20" />
+          <Ionicons name="log-out-outline" size={20} color="#B42318" />
           <Text style={styles.logoutText}>Đăng xuất tài khoản</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
   userCopy: { flex: 1, minWidth: 0, gap: 4 },
   userName: { color: '#172033', fontSize: 18, fontWeight: '900' },
   verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  userSub: { flexShrink: 1, color: '#198754', fontSize: 12, fontWeight: '700' },
+  userSub: { flexShrink: 1, color: '#157347', fontSize: 12, fontWeight: '700' },
   sectionTitleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
   sectionHint: { color: '#5F6B7A', fontSize: 12 },
@@ -115,5 +115,5 @@ const styles = StyleSheet.create({
   menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   menuLabel: { flex: 1, color: '#344054', fontSize: 13, fontWeight: '700' },
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
-  logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
+  logoutText: { color: '#B42318', fontSize: 14, fontWeight: '800' },
 });

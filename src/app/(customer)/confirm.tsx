@@ -249,7 +249,7 @@ export default function ConfirmScreen() {
 
           {/* Ghi chú */}
           <View style={s.noteBox}>
-            <Ionicons name="create-outline" size={20} color="#757575" />
+            <Ionicons name="create-outline" size={20} color="#5F6B7A" />
             <TextInput
               style={s.noteInput}
               placeholder="Ghi chú cho thợ (loại xe, màu xe, mốc dễ nhận…)"
@@ -331,12 +331,12 @@ const s = StyleSheet.create({
   },
   card: { backgroundColor: "#F5F5F5", borderRadius: 14, padding: 14, gap: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  sectionLabel: { fontSize: 12, color: "#757575", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
+  sectionLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
   count: { fontSize: 12, color: customerPalette.accent, fontWeight: "700" },
   serviceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   iconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center" },
   svcName: { fontSize: 14, fontWeight: "700", color: "#212121" },
-  svcPrice: { fontSize: 12, color: "#757575" },
+  svcPrice: { fontSize: 12, color: "#5F6B7A" },
   changeBtn: { backgroundColor: "#E0E0E0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   changeBtnText: { fontSize: 12, fontWeight: "700", color: "#212121" },
   extraChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
@@ -348,11 +348,11 @@ const s = StyleSheet.create({
   addChipText: { fontSize: 12, fontWeight: "500", color: "#424242" },
   addChipTextOn: { color: "#FFF", fontWeight: "700" },
   addrCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: customerPalette.border },
-  addrLabel: { fontSize: 12, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
+  addrLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase" },
   addrText: { fontSize: 13, color: "#212121", fontWeight: "500", marginTop: 2 },
   noteBox: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#E0E0E0" },
   noteInput: { flex: 1, fontSize: 13, color: "#212121" },
-  photoHint: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  photoHint: { fontSize: 12, color: "#5F6B7A", lineHeight: 18 },
   photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   photoThumb: { width: 64, height: 64, borderRadius: 10, overflow: "hidden", backgroundColor: "#E0E0E0" },
   photoRemove: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
@@ -361,7 +361,7 @@ const s = StyleSheet.create({
   feeCard: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, gap: 4 },
   feeTitle: { fontSize: 13, fontWeight: "700", color: "#212121" },
   feeAmount: { fontSize: 20, fontWeight: "800", color: customerPalette.accent },
-  feeDesc: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  feeDesc: { fontSize: 12, color: "#5F6B7A", lineHeight: 18 },
   cta: {
     flexDirection: "row", alignItems: "center", minHeight: 56, paddingVertical: 12, backgroundColor: customerPalette.accent,
     borderRadius: 14, paddingHorizontal: 16, justifyContent: "space-between",
@@ -371,5 +371,5 @@ const s = StyleSheet.create({
   ctaText: { flex: 1, fontSize: 15, fontWeight: "700", color: "#FFF", marginLeft: 8 },
   ctaFee: { backgroundColor: "rgba(255,255,255,0.2)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   ctaFeeText: { fontSize: 13, fontWeight: "700", color: "#FFF" },
-  trust: { fontSize: 12, color: "#757575", textAlign: "center" },
+  trust: { fontSize: 12, color: "#5F6B7A", textAlign: "center" },
 });

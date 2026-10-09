@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   wrap: { gap: 10 },
   title: { color: '#172033', fontSize: 16, fontWeight: '900' },
   notice: { backgroundColor: '#FFFAEB', color: '#B54708', borderRadius: 12, padding: 12, fontSize: 12 },
-  error: { color: '#D92D20', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 10, fontSize: 12, fontWeight: '700' },
+  error: { color: '#B42318', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 10, fontSize: 12, fontWeight: '700' },
   empty: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEF2F6', padding: 14, color: '#667085', fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEF2F6', padding: 13 },
   rowDashed: { borderStyle: 'dashed', borderColor: palette.border },

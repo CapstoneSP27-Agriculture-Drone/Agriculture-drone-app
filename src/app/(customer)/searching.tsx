@@ -145,7 +145,7 @@ export default function SearchingScreen() {
 
         {/* Cancel */}
         <TouchableOpacity style={s.cancelBtn} onPress={() => setShowCancel(true)}>
-          <Ionicons name="close-circle-outline" size={20} color="#757575" />
+          <Ionicons name="close-circle-outline" size={20} color="#5F6B7A" />
           <Text style={s.cancelText}>Hủy tìm kiếm cứu hộ</Text>
         </TouchableOpacity>
 
@@ -208,13 +208,13 @@ const s = StyleSheet.create({
   tickerSub: { fontSize: 12, color: "#5F6B7A", marginTop: 4 },
   cancelBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1, borderColor: "#E0E0E0" },
   cancelText: { fontSize: 15, fontWeight: "700", color: "#424242" },
-  hotline: { fontSize: 13, color: "#757575", textAlign: "center" },
+  hotline: { fontSize: 13, color: "#5F6B7A", textAlign: "center" },
   hotlineNum: { color: customerPalette.accent, fontWeight: "700" },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end", padding: 16 },
   modal: { backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 12 },
   warningIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#FFEBEE", alignItems: "center", justifyContent: "center", alignSelf: "center" },
   modalTitle: { fontSize: 18, fontWeight: "700", color: "#212121", textAlign: "center" },
-  modalBody: { fontSize: 13, color: "#757575", textAlign: "center", lineHeight: 20 },
+  modalBody: { fontSize: 13, color: "#5F6B7A", textAlign: "center", lineHeight: 20 },
   modalKeep: { height: 50, backgroundColor: customerPalette.accent, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   modalKeepText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   modalCancel: { height: 44, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center" },

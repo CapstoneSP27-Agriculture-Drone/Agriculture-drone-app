@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
   sub: { color: '#667085', fontSize: 13, lineHeight: 19 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', padding: 15, gap: 14 },
   row: { flexDirection: 'row', gap: 10 },
-  error: { color: '#D92D20', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 12, fontSize: 13, fontWeight: '700' },
+  error: { color: '#B42318', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 12, fontSize: 13, fontWeight: '700' },
   cta: { minHeight: 54, borderRadius: 16, backgroundColor: palette.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaOff: { opacity: 0.45 },
   ctaText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },

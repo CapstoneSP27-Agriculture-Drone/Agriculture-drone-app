@@ -32,7 +32,7 @@ export default function PartnerProfileScreen() {
       <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text><Text style={styles.title}>Hồ sơ của tôi</Text></View></View>
 
-        <View style={styles.profileCard}><View style={styles.avatar}><Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} /><View style={styles.onlineDot} /></View><View style={styles.profileCopy}><Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text><Text style={styles.role}>{roleLabel}</Text><View style={styles.verifiedLine}><Ionicons name="shield-checkmark" size={14} color="#198754" /><Text style={styles.verified}>{verification}</Text></View></View></View>
+        <View style={styles.profileCard}><View style={styles.avatar}><Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} /><View style={styles.onlineDot} /></View><View style={styles.profileCopy}><Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text><Text style={styles.role}>{roleLabel}</Text><View style={styles.verifiedLine}><Ionicons name="shield-checkmark" size={14} color="#157347" /><Text style={styles.verified}>{verification}</Text></View></View></View>
 
         <View style={styles.statsCard}><View style={styles.statItem}><Text style={styles.statValue}>{stats?.completedTotal ?? 0}</Text><Text style={styles.statLabel}>Cuốc hoàn tất</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.averageRating?.toFixed(1) ?? '—'}</Text><Text style={styles.statLabel}>Đánh giá sao</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.reviewCount ?? 0}</Text><Text style={styles.statLabel}>Lượt nhận xét</Text></View></View>
 
@@ -48,7 +48,7 @@ export default function PartnerProfileScreen() {
           <TouchableOpacity style={styles.leaveButton} onPress={leave} accessibilityRole="button"><Ionicons name="exit-outline" size={20} color="#172033" /><Text style={styles.leaveText}>Rời khỏi tiệm</Text></TouchableOpacity>
         )}
 
-        <TouchableOpacity style={styles.logoutButton} onPress={logout}><Ionicons name="log-out-outline" size={20} color="#D92D20" /><Text style={styles.logoutText}>Đăng xuất tài khoản</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.logoutButton} onPress={logout}><Ionicons name="log-out-outline" size={20} color="#B42318" /><Text style={styles.logoutText}>Đăng xuất tài khoản</Text></TouchableOpacity>
       </ScrollView>
       <PartnerBottomNav active="profile" />
     </SafeAreaView>
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   name: { color: '#172033', fontSize: 18, fontWeight: '900' },
   role: { color: partnerPalette.accent, fontSize: 12, fontWeight: '800' },
   verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  verified: { flexShrink: 1, color: '#198754', fontSize: 12, fontWeight: '700' },
+  verified: { flexShrink: 1, color: '#157347', fontSize: 12, fontWeight: '700' },
   statsCard: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 15, borderWidth: 1, borderColor: '#EEF2F6' },
   statItem: { flex: 1, alignItems: 'center', gap: 3, borderRightWidth: 1, borderRightColor: '#F1F5F9' },
   statValue: { color: partnerPalette.accent, fontSize: 20, fontWeight: '900' },
@@ -85,5 +85,5 @@ const styles = StyleSheet.create({
   leaveButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7EC' },
   leaveText: { color: '#172033', fontSize: 14, fontWeight: '800' },
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
-  logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
+  logoutText: { color: '#B42318', fontSize: 14, fontWeight: '800' },
 });

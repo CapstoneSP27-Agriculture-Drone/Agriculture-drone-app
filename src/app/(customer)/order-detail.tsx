@@ -120,5 +120,5 @@ const styles = StyleSheet.create({
   amount: { color: '#172033', fontSize: 14, fontWeight: '800' },
   timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: customer.accent, marginTop: 5 },
-  error: { color: '#D92D20', fontSize: 13, textAlign: 'center' },
+  error: { color: '#B42318', fontSize: 13, textAlign: 'center' },
 });

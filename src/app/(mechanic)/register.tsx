@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
   chip: { minHeight: 40, paddingHorizontal: 13, borderRadius: 20, borderWidth: 1, borderColor: '#E4E7EC', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: palette.accent, borderColor: palette.accent },
   chipText: { color: '#172033', fontSize: 12, fontWeight: '700' },
-  error: { color: '#D92D20', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 12, fontSize: 13, fontWeight: '700' },
+  error: { color: '#B42318', backgroundColor: '#FEF3F2', borderRadius: 12, padding: 12, fontSize: 13, fontWeight: '700' },
   cta: { minHeight: 54, borderRadius: 16, backgroundColor: palette.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   ctaOff: { opacity: 0.45 },
   ctaText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },

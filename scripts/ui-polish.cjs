@@ -28,6 +28,10 @@ const COLOR_MAP = {
   '#9E9E9E': '#5F6B7A',
   '#8A8F99': '#5F6B7A',
   '#E53935': '#C62828',
+  // Pass on white but not on the tinted / light-grey cards the app also uses.
+  '#757575': '#5F6B7A',
+  '#D92D20': '#B42318',
+  '#198754': '#157347',
 };
 const colorKeys = Object.keys(COLOR_MAP).map((c) => c.slice(1)).join('|');
 // `color: '#xxx'` (not backgroundColor/borderColor/...) and JSX `color="#xxx"` / `color={'#xxx'}` (icons).

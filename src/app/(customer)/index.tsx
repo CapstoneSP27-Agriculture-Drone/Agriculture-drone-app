@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   locationText: { color: '#172033', fontSize: 13, fontWeight: '800' },
   gpsLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   gpsText: { color: '#5F6B7A', fontSize: 12, fontWeight: '600' },
-  gpsReady: { color: '#198754' },
+  gpsReady: { color: '#157347' },
   locationActions: { alignItems: 'center', gap: 2 },
   squareAction: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
   changeText: { color: customer.accent, fontSize: 12, fontWeight: '800' },
