@@ -9,6 +9,7 @@ export default function MechanicLayout() {
       <Stack.Screen name="reviews" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="register" />
+      <Stack.Screen name="documents" />
       <Stack.Screen name="shop" />
     </Stack>
   );

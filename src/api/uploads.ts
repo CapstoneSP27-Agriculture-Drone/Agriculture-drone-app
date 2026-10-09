@@ -1,5 +1,5 @@
 ﻿// Anh hien truong (BR05). Nhan asset tu expo-image-picker { uri, name, type }.
-import { ApiError, apiBaseUrl, getAccessToken } from './client';
+import { api, apiBaseUrl } from './client';
 
 export interface ImageAsset {
   uri: string;
@@ -7,33 +7,30 @@ export interface ImageAsset {
   type?: string | null;
 }
 
-export async function uploadPhoto(asset: ImageAsset): Promise<string> {
+function imageForm(asset: ImageAsset, fallbackName: string): FormData {
   const form = new FormData();
   // React Native FormData chap nhan object { uri, name, type } thay vi File object cua Web
   form.append('file', {
     uri: asset.uri,
-    name: asset.name ?? 'photo.jpg',
+    name: asset.name ?? fallbackName,
     type: asset.type ?? 'image/jpeg',
   } as unknown as Blob);
+  return form;
+}
 
-  const token = getAccessToken();
-  const res = await fetch(`${apiBaseUrl}/uploads`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: form,
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => undefined)) as
-      | { code?: string; message?: string }
-      | undefined;
-    throw new ApiError(
-      res.status,
-      body?.message ?? `Tai anh that bai (${res.status}).`,
-      body?.code,
-      body,
-    );
-  }
-  return resolveUploadUrl(((await res.json()) as { url: string }).url);
+/** Anh hien truong -> URL cong khai de dua vao photoUrls cua don. Di qua api() nen tu xoay refresh token khi 401. */
+export async function uploadPhoto(asset: ImageAsset): Promise<string> {
+  const res = await api<{ url: string }>('/uploads', { method: 'POST', form: imageForm(asset, 'photo.jpg') });
+  return resolveUploadUrl(res.url);
+}
+
+/**
+ * Giay to KYC -> storageKey trong kho RIENG TU, gan voi nguoi tai len. Khong co URL: chi admin xem duoc, qua backend.
+ * Gui khoa nay trong `documents` cua POST /partner-registration hoac PUT /partner/me/documents.
+ */
+export async function uploadKycDocument(asset: ImageAsset): Promise<string> {
+  const res = await api<{ storageKey: string }>('/uploads/kyc', { method: 'POST', form: imageForm(asset, 'kyc.jpg') });
+  return res.storageKey;
 }
 
 /**
