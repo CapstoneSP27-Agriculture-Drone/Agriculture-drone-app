@@ -607,7 +607,7 @@ const styles = StyleSheet.create({
     width: 44,
   },
   clearText: {
-    color: '#8A8F99',
+    color: '#5F6B7A',
     fontSize: 28,
     fontWeight: '300',
     lineHeight: 30,

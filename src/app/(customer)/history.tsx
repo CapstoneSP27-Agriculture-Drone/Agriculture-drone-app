@@ -108,7 +108,7 @@ export default function HistoryScreen() {
                 </View>
               </View>
               <View style={styles.addressRow}>
-                <Ionicons name="location-outline" size={15} color="#98A2B3" />
+                <Ionicons name="location-outline" size={15} color="#5F6B7A" />
                 <Text style={styles.address} numberOfLines={1}>{item.addressText}</Text>
               </View>
               <View style={[styles.cardBottom, layout.isCompact && { flexWrap: 'wrap' }]}>
@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   serviceIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   cardCopy: { flex: 1, minWidth: 0, gap: 2 },
   serviceName: { color: '#172033', fontSize: 14, fontWeight: '800' },
-  code: { color: '#98A2B3', fontSize: 11, fontWeight: '700' },
+  code: { color: '#5F6B7A', fontSize: 11, fontWeight: '700' },
   statusChip: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
   statusText: { fontSize: 10, fontWeight: '900' },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -151,9 +151,9 @@ const styles = StyleSheet.create({
   ratingRow: { flexDirection: 'row', gap: 1 },
   amountBox: { alignItems: 'flex-end' },
   amount: { color: customer.accent, fontSize: 14, fontWeight: '900' },
-  date: { color: '#98A2B3', fontSize: 10, marginTop: 2 },
+  date: { color: '#5F6B7A', fontSize: 10, marginTop: 2 },
   emptyBox: { alignItems: 'center', paddingVertical: 68, gap: 8 },
   emptyIcon: { width: 58, height: 58, borderRadius: 20, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   emptyText: { color: '#344054', fontSize: 15, fontWeight: '800', marginTop: 4 },
-  emptySub: { color: '#98A2B3', fontSize: 12 },
+  emptySub: { color: '#5F6B7A', fontSize: 12 },
 });

@@ -55,7 +55,7 @@ export default function OrderDetailScreen() {
               <Text style={styles.muted}>{order.orderCode} · {fmt(order.createdAt)}</Text>
               <View style={styles.chip}><Text style={styles.chipText}>{ORDER_STATUS_LABEL[order.status] ?? order.status}</Text></View>
               <View style={styles.row}>
-                <Ionicons name="location-outline" size={16} color="#98A2B3" />
+                <Ionicons name="location-outline" size={16} color="#5F6B7A" />
                 <Text style={styles.body}>{order.addressText}</Text>
               </View>
               {!!order.partner?.fullName && <Text style={styles.body}>Thợ: {order.partner.fullName}</Text>}
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, gap: 8, borderWidth: 1, borderColor: '#EEF2F6' },
   service: { color: '#172033', fontSize: 18, fontWeight: '800' },
   section: { color: '#172033', fontSize: 15, fontWeight: '800' },
-  muted: { color: '#98A2B3', fontSize: 12 },
+  muted: { color: '#5F6B7A', fontSize: 12 },
   body: { color: '#344054', fontSize: 13 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chip: { alignSelf: 'flex-start', backgroundColor: customer.soft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },

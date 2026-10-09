@@ -233,7 +233,7 @@ export default function QuoteCreateScreen() {
             </Text>
             {editable && it.custom && (
               <TouchableOpacity onPress={() => setItems((p) => p.filter((x) => x.id !== it.id))} hitSlop={8}>
-                <Ionicons name="close-circle" size={18} color="#9E9E9E" />
+                <Ionicons name="close-circle" size={18} color="#5F6B7A" />
               </TouchableOpacity>
             )}
           </TouchableOpacity>
@@ -433,7 +433,7 @@ const s = StyleSheet.create({
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
   errorBox: { backgroundColor: "#FFEBEE", borderRadius: 10, padding: 12 },
-  errorText: { fontSize: 13, color: "#E53935" },
+  errorText: { fontSize: 13, color: "#C62828" },
   sendBtn: { height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   sendBtnLoading: { backgroundColor: "#60A5FA" },
   sendBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF", flex: 1, textAlign: "center" },

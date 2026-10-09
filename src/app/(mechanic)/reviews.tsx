@@ -35,7 +35,7 @@ export default function PartnerReviewsScreen() {
         </View>
 
         <View style={styles.emptyCard}>
-          <Ionicons name="chatbubbles-outline" size={32} color="#98A2B3" />
+          <Ionicons name="chatbubbles-outline" size={32} color="#5F6B7A" />
           <Text style={styles.emptyTitle}>Chưa có danh sách nhận xét</Text>
           <Text style={styles.emptyText}>Backend hiện cung cấp điểm trung bình và số lượng đánh giá. Nội dung từng nhận xét sẽ hiển thị khi API được kết nối.</Text>
         </View>
@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
   ratingMain: { minWidth: 105, alignItems: 'center', justifyContent: 'center', gap: 5 },
   ratingValue: { color: '#172033', fontSize: 40, fontWeight: '900', letterSpacing: -1 },
   stars: { flexDirection: 'row', gap: 2 },
-  ratingCount: { color: '#98A2B3', fontSize: 10, textAlign: 'center', lineHeight: 14 },
+  ratingCount: { color: '#5F6B7A', fontSize: 10, textAlign: 'center', lineHeight: 14 },
   emptyCard: { alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 22, borderWidth: 1, borderStyle: 'dashed', borderColor: '#D0D5DD' },
   emptyTitle: { color: '#172033', fontSize: 15, fontWeight: '900' },
   emptyText: { color: '#667085', fontSize: 12, textAlign: 'center', lineHeight: 18 },

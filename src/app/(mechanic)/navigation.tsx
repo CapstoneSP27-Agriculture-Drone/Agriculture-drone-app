@@ -178,7 +178,7 @@ const s = StyleSheet.create({
   custSvc: { fontSize: 12, color: "#757575" },
   callBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
   destBox: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
-  destLabel: { fontSize: 11, color: "#9E9E9E", fontWeight: "700", textTransform: "uppercase" },
+  destLabel: { fontSize: 11, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase" },
   destAddr: { fontSize: 14, fontWeight: "600", color: "#212121", marginTop: 2 },
   actions: { flexDirection: "row", gap: 10 },
   dirBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },

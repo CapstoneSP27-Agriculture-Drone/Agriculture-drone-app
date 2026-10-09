@@ -59,7 +59,7 @@ export default function ProfileScreen() {
               <Text style={styles.userSub}>Tài khoản đã xác thực</Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
+          <Ionicons name="chevron-forward" size={18} color="#5F6B7A" />
         </TouchableOpacity>
 
         <InvitationsCard onJoined={() => void refreshAccount()} />
@@ -78,7 +78,7 @@ export default function ProfileScreen() {
             >
               <View style={styles.menuIcon}><Ionicons name={item.icon as any} size={19} color={customer.accent} /></View>
               <Text style={styles.menuLabel}>{item.label}</Text>
-              <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
+              <Ionicons name="chevron-forward" size={18} color="#5F6B7A" />
             </TouchableOpacity>
           ))}
         </View>
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   userSub: { flexShrink: 1, color: '#198754', fontSize: 11, fontWeight: '700' },
   sectionTitleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
-  sectionHint: { color: '#98A2B3', fontSize: 11 },
+  sectionHint: { color: '#5F6B7A', fontSize: 11 },
   menuCard: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', overflow: 'hidden' },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, paddingVertical: 13 },
   menuDivider: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },

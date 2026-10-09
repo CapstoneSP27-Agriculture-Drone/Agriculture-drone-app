@@ -223,7 +223,7 @@ export default function HomeScreen() {
               <Text style={styles.activeOrderTitle}>Đơn {currentOrder.orderCode}</Text>
               <Text style={styles.activeOrderSub}>Chạm để theo dõi tiến độ cứu hộ</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color="#98A2B3" />
+            <Ionicons name="chevron-forward" size={20} color="#5F6B7A" />
           </TouchableOpacity>
         )}
 
@@ -232,7 +232,7 @@ export default function HomeScreen() {
             <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
             <Text style={styles.sectionSubtitle}>Chạm để gọi thợ gần bạn</Text>
           </View>
-          <Ionicons name="arrow-down" size={18} color="#98A2B3" />
+          <Ionicons name="arrow-down" size={18} color="#5F6B7A" />
         </View>
 
         {servicesLoading && services.length === 0 && (
@@ -244,7 +244,7 @@ export default function HomeScreen() {
               <Text style={styles.activeOrderTitle}>{servicesError}</Text>
               <Text style={styles.activeOrderSub}>Chạm để thử lại</Text>
             </View>
-            <Ionicons name="refresh" size={20} color="#98A2B3" />
+            <Ionicons name="refresh" size={20} color="#5F6B7A" />
           </TouchableOpacity>
         )}
 
@@ -284,10 +284,10 @@ const styles = StyleSheet.create({
   locationCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 14, padding: 13, gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#F1F5F9', shadowColor: '#0F172A', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
   locationIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
   locationCopy: { flex: 1, minWidth: 0, gap: 2 },
-  eyebrow: { color: '#98A2B3', fontSize: 10, fontWeight: '800', letterSpacing: 0.75 },
+  eyebrow: { color: '#5F6B7A', fontSize: 10, fontWeight: '800', letterSpacing: 0.75 },
   locationText: { color: '#172033', fontSize: 13, fontWeight: '800' },
   gpsLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  gpsText: { color: '#98A2B3', fontSize: 10, fontWeight: '600' },
+  gpsText: { color: '#5F6B7A', fontSize: 10, fontWeight: '600' },
   gpsReady: { color: '#198754' },
   locationActions: { alignItems: 'center', gap: 2 },
   squareAction: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
   activeOrderSub: { color: '#667085', fontSize: 11 },
   sectionHeader: { marginHorizontal: 16, marginTop: 20, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { color: '#172033', fontSize: 18, fontWeight: '900', letterSpacing: -0.2 },
-  sectionSubtitle: { color: '#98A2B3', fontSize: 12, marginTop: 2 },
+  sectionSubtitle: { color: '#5F6B7A', fontSize: 12, marginTop: 2 },
   serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16 },
   serviceCard: { width: '48.2%', minHeight: 142, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 7, elevation: 2 },
   serviceTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
@@ -312,9 +312,9 @@ const styles = StyleSheet.create({
   serviceBadge: { backgroundColor: '#ECFDF3', borderRadius: 7, paddingHorizontal: 6, paddingVertical: 4, maxWidth: 58 },
   serviceBadgeText: { color: '#087443', fontSize: 9, fontWeight: '900', textAlign: 'center' },
   serviceName: { color: '#172033', fontSize: 14, lineHeight: 18, fontWeight: '800' },
-  serviceDesc: { color: '#98A2B3', fontSize: 11, marginTop: 3 },
+  serviceDesc: { color: '#5F6B7A', fontSize: 11, marginTop: 3 },
   serviceFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
-  fromText: { color: '#98A2B3', fontSize: 10, fontWeight: '700' },
+  fromText: { color: '#5F6B7A', fontSize: 10, fontWeight: '700' },
   servicePrice: { color: customer.accent, fontSize: 16, fontWeight: '900' },
   currency: { fontSize: 10 },
 });

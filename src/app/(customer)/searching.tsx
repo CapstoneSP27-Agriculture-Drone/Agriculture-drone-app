@@ -161,7 +161,7 @@ export default function SearchingScreen() {
       {showCancel && (
         <View style={s.overlay}>
           <View style={s.modal}>
-            <View style={s.warningIcon}><Ionicons name="warning" size={28} color="#E53935" /></View>
+            <View style={s.warningIcon}><Ionicons name="warning" size={28} color="#C62828" /></View>
             <Text style={s.modalTitle}>Xác nhận hủy yêu cầu?</Text>
             <Text style={s.modalBody}>Hệ thống đang tìm thợ cho yêu cầu này. Bạn có chắc muốn hủy?</Text>
             <TouchableOpacity style={s.modalKeep} onPress={() => setShowCancel(false)}>
@@ -183,7 +183,7 @@ const s = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: '#F8F9FA' },
   banner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#263041" },
   bannerText: { flex: 1, fontSize: 12, color: "#E0E0E0" },
-  bannerRight: { fontSize: 11, color: "#9E9E9E" },
+  bannerRight: { fontSize: 11, color: "#5F6B7A" },
   radarBg: { backgroundColor: "#1A2130", alignItems: "center", justifyContent: "center", height: 300, position: "relative", overflow: 'hidden' },
   ring: { position: "absolute", width: RADAR_SIZE, height: RADAR_SIZE, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
   ring2: { position: "absolute", width: RADAR_SIZE * 0.78, height: RADAR_SIZE * 0.78, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
@@ -200,12 +200,12 @@ const s = StyleSheet.create({
   statusBar: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#FFF", borderRadius: 12, padding: 12, shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 4, elevation: 2 },
   statusText: { flex: 1, fontSize: 13, color: "#424242" },
   timerCard: { flexDirection: "row", flexWrap: 'wrap', gap: 12, justifyContent: "space-between", alignItems: "center", backgroundColor: "#FFF", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
-  timerLabel: { fontSize: 11, color: "#9E9E9E", textTransform: "uppercase", fontWeight: "700" },
+  timerLabel: { fontSize: 11, color: "#5F6B7A", textTransform: "uppercase", fontWeight: "700" },
   timerValue: { fontSize: 28, fontWeight: "800", color: customerPalette.accent, marginTop: 2 },
   timerEta: { fontSize: 20, fontWeight: "700", color: "#2E7D32", marginTop: 2 },
   tickerCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "#E0E0E0" },
   tickerMsg: { fontSize: 13, color: "#212121", fontWeight: "500", lineHeight: 20 },
-  tickerSub: { fontSize: 11, color: "#9E9E9E", marginTop: 4 },
+  tickerSub: { fontSize: 11, color: "#5F6B7A", marginTop: 4 },
   cancelBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 48, backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1, borderColor: "#E0E0E0" },
   cancelText: { fontSize: 15, fontWeight: "700", color: "#424242" },
   hotline: { fontSize: 13, color: "#757575", textAlign: "center" },
@@ -218,5 +218,5 @@ const s = StyleSheet.create({
   modalKeep: { height: 50, backgroundColor: customerPalette.accent, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   modalKeepText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   modalCancel: { height: 44, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  modalCancelText: { fontSize: 15, fontWeight: "700", color: "#E53935" },
+  modalCancelText: { fontSize: 15, fontWeight: "700", color: "#C62828" },
 });

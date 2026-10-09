@@ -160,7 +160,7 @@ export default function MechanicDashboardScreen() {
 
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!!errorMessage && (
-          <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#E53935" /><Text style={s.errorText}>{errorMessage}</Text></View>
+          <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#C62828" /><Text style={s.errorText}>{errorMessage}</Text></View>
         )}
         {needsDocuments && (
           <TouchableOpacity style={s.docsBtn} onPress={() => router.push("/(mechanic)/documents")} accessibilityRole="button" activeOpacity={0.85}>
@@ -300,7 +300,7 @@ const s = StyleSheet.create({
   logoutBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
   scroll: { padding: 16, paddingBottom: 24, gap: 14 },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFEBEE", borderRadius: 10, padding: 10 },
-  errorText: { fontSize: 13, color: "#E53935" },
+  errorText: { fontSize: 13, color: "#C62828" },
   statsRow: { flexDirection: "row", gap: 10 },
   statCard: { flex: 1, backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 4, borderWidth: 1, borderColor: "#E0E0E0" },
   statLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
@@ -315,11 +315,11 @@ const s = StyleSheet.create({
   offerIconBox: { width: 52, height: 52, borderRadius: 14, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
   pingDot: { position: "absolute", top: -4, right: -4, width: 14, height: 14, borderRadius: 7, backgroundColor: "#E53935" },
   urgentBadge: { backgroundColor: "#FFEBEE", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  urgentBadgeText: { fontSize: 10, fontWeight: "700", color: "#E53935", textTransform: "uppercase" },
+  urgentBadgeText: { fontSize: 10, fontWeight: "700", color: "#C62828", textTransform: "uppercase" },
   offerCode: { fontSize: 11, color: "#757575", fontWeight: "700" },
   offerSvcName: { fontSize: 17, fontWeight: "700", color: "#212121" },
   timerBox: { backgroundColor: "#F5F5F5", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, alignItems: "center" },
-  timerSub: { fontSize: 9, color: "#9E9E9E", textTransform: "uppercase" },
+  timerSub: { fontSize: 9, color: "#5F6B7A", textTransform: "uppercase" },
   timerVal: { fontSize: 22, fontWeight: "800", color: partnerPalette.accent },
   earningsBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   earningsLabel: { fontSize: 12, color: "#757575" },

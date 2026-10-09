@@ -15,8 +15,8 @@ export const UI = {
     text: '#1C1B1F',
     /** 7.5:1 on white. Use for secondary copy instead of light greys. */
     textMuted: '#4B5563',
-    /** 4.8:1 on white. Lightest grey allowed for text. Hints, timestamps, placeholders. */
-    textSubtle: '#6B7280',
+    /** 5.4:1 on white, >= 4.8:1 on every light surface the app uses. Lightest grey allowed for text: hints, timestamps. */
+    textSubtle: '#5F6B7A',
     surface: '#FFFFFF',
     surfaceMuted: '#F3F4F6',
     border: '#D1D5DB',
@@ -25,6 +25,8 @@ export const UI = {
     warning: '#B45309',
     warningSoft: '#FEF3C7',
     danger: '#B91C1C',
+    /** Error text on white or a light surface (5.6:1). */
+    dangerText: '#C62828',
     dangerSoft: '#FEE2E2',
     skeleton: '#E5E7EB',
   },

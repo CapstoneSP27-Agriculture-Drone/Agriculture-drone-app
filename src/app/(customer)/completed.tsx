@@ -179,7 +179,7 @@ const s = StyleSheet.create({
   mechRowSmall: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 10, padding: 10 },
   avatarSm: { width: 48, height: 48, borderRadius: 24, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center" },
   avatarText: { fontSize: 18, fontWeight: "800", color: customerPalette.accent },
-  errorText: { fontSize: 13, color: "#E53935", textAlign: "center", fontWeight: "600" },
+  errorText: { fontSize: 13, color: "#C62828", textAlign: "center", fontWeight: "600" },
   mechName: { fontSize: 14, fontWeight: "700", color: "#212121" },
   mechSub: { fontSize: 12, color: "#757575" },
   divider: { height: 1, backgroundColor: "#F0F0F0" },

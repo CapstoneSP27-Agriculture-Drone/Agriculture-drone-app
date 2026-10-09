@@ -219,7 +219,7 @@ export default function AccountInfoScreen() {
             <View style={styles.field}>
               <View style={styles.fieldHeader}>
                 <Text style={styles.label}>Số điện thoại</Text>
-                <Ionicons name="lock-closed-outline" size={14} color="#98A2B3" />
+                <Ionicons name="lock-closed-outline" size={14} color="#5F6B7A" />
               </View>
               <View style={[styles.readOnlyField, styles.inputDisabled]}>
                 <Text style={styles.readOnlyValue}>{user?.phone ?? 'Chưa cập nhật'}</Text>
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   profileName: { color: '#172033', fontSize: 20, fontWeight: '900' },
-  profileHint: { color: '#98A2B3', fontSize: 12, textAlign: 'center' },
+  profileHint: { color: '#5F6B7A', fontSize: 12, textAlign: 'center' },
   formCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   readOnlyValue: { color: '#667085', fontSize: 15 },
-  helperText: { color: '#98A2B3', fontSize: 11, lineHeight: 16 },
+  helperText: { color: '#5F6B7A', fontSize: 11, lineHeight: 16 },
   divider: { height: 1, backgroundColor: '#F1F5F9' },
-  bottomHint: { color: '#98A2B3', fontSize: 11, textAlign: 'center' },
+  bottomHint: { color: '#5F6B7A', fontSize: 11, textAlign: 'center' },
 });

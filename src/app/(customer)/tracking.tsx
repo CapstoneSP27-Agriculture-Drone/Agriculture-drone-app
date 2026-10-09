@@ -171,7 +171,7 @@ const s = StyleSheet.create({
   stepDone: { backgroundColor: customerPalette.accent },
   stepActive: { backgroundColor: customerPalette.accentPressed, borderWidth: 3, borderColor: customerPalette.border },
   stepLabels: { flexDirection: "row", justifyContent: "space-between" },
-  stepLabel: { fontSize: 10, color: "#9E9E9E", width: "25%", textAlign: "center" },
+  stepLabel: { fontSize: 10, color: "#5F6B7A", width: "25%", textAlign: "center" },
   stepLabelActive: { color: customerPalette.accent, fontWeight: "700" },
   mechCard: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#F8F9FA", borderRadius: 14, padding: 12, borderWidth: 1, borderColor: "#E0E0E0" },
   mechAvatarBox: { width: 64, height: 64, borderRadius: 12, overflow: "hidden", position: "relative" },

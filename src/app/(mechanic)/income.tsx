@@ -47,7 +47,7 @@ export default function PartnerIncomeScreen() {
         </View>
 
         <View style={styles.emptyCard}>
-          <Ionicons name="bar-chart-outline" size={32} color="#98A2B3" />
+          <Ionicons name="bar-chart-outline" size={32} color="#5F6B7A" />
           <Text style={styles.emptyTitle}>Chưa có lịch sử chi tiết</Text>
           <Text style={styles.emptyText}>Backend hiện cung cấp số tổng hợp. Biểu đồ và lịch sử giao dịch sẽ hiển thị khi API doanh thu được kết nối.</Text>
         </View>
@@ -74,9 +74,9 @@ const styles = StyleSheet.create({
   balanceMeta: { color: '#DBEAFE', fontSize: 12, fontWeight: '700' },
   statsRow: { flexDirection: 'row', gap: 10 },
   statCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#EEF2F6', gap: 4 },
-  statLabel: { color: '#98A2B3', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  statLabel: { color: '#5F6B7A', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   statValue: { color: '#172033', fontSize: 19, fontWeight: '900' },
-  statSub: { color: '#98A2B3', fontSize: 10 },
+  statSub: { color: '#5F6B7A', fontSize: 10 },
   emptyCard: { alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 22, borderWidth: 1, borderStyle: 'dashed', borderColor: '#D0D5DD' },
   emptyTitle: { color: '#172033', fontSize: 15, fontWeight: '900' },
   emptyText: { color: '#667085', fontSize: 12, textAlign: 'center', lineHeight: 18 },
