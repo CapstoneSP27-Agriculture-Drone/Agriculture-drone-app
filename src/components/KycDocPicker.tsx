@@ -88,9 +88,9 @@ const styles = StyleSheet.create({
   tileDone: { borderStyle: 'solid', borderColor: '#12B76A' },
   tileError: { borderColor: '#D92D20' },
   pressed: { transform: [{ scale: 0.97 }], opacity: 0.9 },
-  tileText: { color: palette.accent, fontSize: 11, fontWeight: '800' },
+  tileText: { color: palette.accent, fontSize: 12, fontWeight: '800' },
   check: { position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: '#12B76A', alignItems: 'center', justifyContent: 'center' },
   label: { color: '#172033', fontSize: 13, fontWeight: '800' },
-  hint: { color: '#667085', fontSize: 11, lineHeight: 15 },
-  error: { color: '#D92D20', fontSize: 11, fontWeight: '700' },
+  hint: { color: '#667085', fontSize: 12, lineHeight: 15 },
+  error: { color: '#D92D20', fontSize: 12, fontWeight: '700' },
 });

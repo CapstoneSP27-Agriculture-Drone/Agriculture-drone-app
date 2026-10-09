@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   readOnlyValue: { color: '#667085', fontSize: 15 },
-  helperText: { color: '#5F6B7A', fontSize: 11, lineHeight: 16 },
+  helperText: { color: '#5F6B7A', fontSize: 12, lineHeight: 16 },
   divider: { height: 1, backgroundColor: '#F1F5F9' },
-  bottomHint: { color: '#5F6B7A', fontSize: 11, textAlign: 'center' },
+  bottomHint: { color: '#5F6B7A', fontSize: 12, textAlign: 'center' },
 });

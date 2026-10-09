@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
   scroll: { padding: 16, gap: 14 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   backButton: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
-  eyebrow: { color: customer.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  eyebrow: { color: customer.accent, fontSize: 12, fontWeight: '900', letterSpacing: 1 },
   title: { marginTop: 2, color: '#172033', fontSize: 24, fontWeight: '900' },
   heroCard: { alignItems: 'center', padding: 22, backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#EEF2F6', gap: 8 },
   iconBox: { width: 60, height: 60, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: customer.soft },

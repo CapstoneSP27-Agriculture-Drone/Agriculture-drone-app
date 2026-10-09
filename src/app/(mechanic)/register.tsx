@@ -148,7 +148,7 @@ export default function PartnerRegisterScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   scroll: { paddingTop: 12, paddingBottom: 28, gap: 14 },
-  eyebrow: { color: palette.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  eyebrow: { color: palette.accent, fontSize: 12, fontWeight: '900', letterSpacing: 1 },
   title: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5 },
   sub: { color: '#667085', fontSize: 13, lineHeight: 19 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', padding: 15, gap: 10 },

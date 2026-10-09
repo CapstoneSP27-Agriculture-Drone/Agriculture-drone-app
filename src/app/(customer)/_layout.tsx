@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
   },
   primaryLabel: {
     color: '#667085',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
   },

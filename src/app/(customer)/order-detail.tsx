@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   body: { color: '#344054', fontSize: 13 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chip: { alignSelf: 'flex-start', backgroundColor: customer.soft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
-  chipText: { color: customer.accent, fontSize: 11, fontWeight: '800' },
+  chipText: { color: customer.accent, fontSize: 12, fontWeight: '800' },
   line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   totalLine: { borderTopWidth: 1, borderTopColor: '#EEF2F6', paddingTop: 8 },
   amount: { color: '#172033', fontSize: 14, fontWeight: '800' },
