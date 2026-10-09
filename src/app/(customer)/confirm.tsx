@@ -17,8 +17,9 @@ import MapView, { Marker } from "react-native-maps";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
-import { SERVICES } from "../../constants/data";
-import { createOrder } from "../../api/orders";
+import { useCatalog } from "../../stores/CatalogContext";
+import { formatVND } from "../../domain/money";
+import { confirmOrder, createOrder } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
@@ -48,10 +49,13 @@ export default function ConfirmScreen() {
     latitudeDelta: 0.012,
     longitudeDelta: 0.012,
   };
-  const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
-  const addable = SERVICES.filter((s) => s.id !== service.id);
+  const { services, pricing } = useCatalog();
+  const service = services.find((s) => s.id === serviceId) ?? services[0];
+  const addable = services.filter((s) => s.id !== service?.id);
+  const callOutFee = pricing?.callOutFee ?? null;
 
-  const [note, setNote] = useState("Xe Honda Vision đỏ dựng trước cổng Circle K");
+  const [addressText, setAddressText] = useState(address ?? "");
+  const [note, setNote] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -98,6 +102,7 @@ export default function ConfirmScreen() {
   };
 
   const handleConfirm = async () => {
+    if (!service) return;
     setSubmitting(true);
     try {
       // Upload tất cả ảnh chưa upload
@@ -110,15 +115,17 @@ export default function ConfirmScreen() {
           uploadedUrls.push(url);
         } catch { /* bo qua neu upload anh that bai */ }
       }
-      const order = await createOrder({
+      const created = await createOrder({
         serviceId: service.id,
         extraServiceIds: extra,
-        addressText: address ?? "Vị trí GPS",
-        lat: parseFloat(lat ?? "10.87"),
-        lng: parseFloat(lng ?? "106.803"),
+        addressText: addressText.trim(),
+        lat: mapCoordinate.latitude,
+        lng: mapCoordinate.longitude,
         note,
         photoUrls: uploadedUrls,
       });
+      // BR01: khách xác nhận phí gọi thợ thì đơn mới được điều phối tới thợ.
+      const order = await confirmOrder(created.id);
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {
@@ -169,8 +176,8 @@ export default function ConfirmScreen() {
           <View pointerEvents="none" style={s.addrPill}>
             <Ionicons name="location" size={14} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
-              <Text style={s.mapAddr} numberOfLines={1}>{address}</Text>
-              {!!gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
+              <Text style={s.mapAddr} numberOfLines={1}>{addressText || "Chưa có địa chỉ"}</Text>
+              {Number.parseFloat(String(gpsAccuracy ?? 0)) > 0 && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
             </View>
           </View>
           <TouchableOpacity style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
@@ -186,8 +193,8 @@ export default function ConfirmScreen() {
             <View style={s.serviceRow}>
               <View style={s.iconBox}><Ionicons name="construct-outline" size={20} color={customerPalette.accent} /></View>
               <View style={{ flex: 1 }}>
-                <Text style={s.svcName}>{service.name}</Text>
-                <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>
+                <Text style={s.svcName}>{service?.name ?? "Đang tải dịch vụ…"}</Text>
+                {!!service && <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>}
               </View>
               <TouchableOpacity style={s.changeBtn} onPress={() => router.back()}>
                 <Text style={s.changeBtnText}>Đổi</Text>
@@ -197,7 +204,7 @@ export default function ConfirmScreen() {
             {extra.length > 0 && (
               <View style={s.extraChips}>
                 {extra.map((id) => {
-                  const svc = SERVICES.find((x) => x.id === id);
+                  const svc = services.find((x) => x.id === id);
                   return svc ? (
                     <TouchableOpacity key={id} style={s.chip} onPress={() => toggleExtra(id)}>
                       <Text style={s.chipText}>{svc.name}</Text>
@@ -228,7 +235,14 @@ export default function ConfirmScreen() {
             <Ionicons name="location" size={20} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
               <Text style={s.addrLabel}>Địa chỉ gặp sự cố</Text>
-              <Text style={s.addrText} numberOfLines={2}>{address}</Text>
+              <TextInput
+                style={s.addrText}
+                value={addressText}
+                onChangeText={setAddressText}
+                placeholder="Nhập địa chỉ / mốc dễ nhận biết"
+                placeholderTextColor="#9E9E9E"
+                multiline
+              />
             </View>
           </View>
 
@@ -237,7 +251,7 @@ export default function ConfirmScreen() {
             <Ionicons name="create-outline" size={20} color="#757575" />
             <TextInput
               style={s.noteInput}
-              placeholder="Ghi chú cho thợ (Vd: Xe Vision đỏ trước Circle K...)"
+              placeholder="Ghi chú cho thợ (loại xe, màu xe, mốc dễ nhận…)"
               placeholderTextColor="#9E9E9E"
               value={note}
               onChangeText={setNote}
@@ -272,17 +286,17 @@ export default function ConfirmScreen() {
           {/* Phí call-out */}
           <View style={s.feeCard}>
             <Text style={s.feeTitle}>Phí xuất phát (Call-out fee)</Text>
-            <Text style={s.feeAmount}>30.000 đ</Text>
+            <Text style={s.feeAmount}>{callOutFee != null ? formatVND(callOutFee) : "—"}</Text>
             <Text style={s.feeDesc}>Bao gồm toàn bộ chi phí thợ mang đồ nghề di chuyển tận nơi.</Text>
           </View>
 
           {/* CTA */}
-          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, submitting && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting} activeOpacity={0.85}>
+          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, (submitting || !service || callOutFee == null || !addressText.trim()) && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting || !service || callOutFee == null || !addressText.trim()} activeOpacity={0.85}>
             {submitting ? <ActivityIndicator color="#FFF" /> : (
               <>
                 <Ionicons name="radio-outline" size={22} color="#FFF" />
                 <Text style={s.ctaText}>Xác nhận & Tìm thợ ngay</Text>
-                <View style={s.ctaFee}><Text style={s.ctaFeeText}>30.000 đ</Text></View>
+                <View style={s.ctaFee}><Text style={s.ctaFeeText}>{callOutFee != null ? formatVND(callOutFee) : "—"}</Text></View>
               </>
             )}
           </TouchableOpacity>

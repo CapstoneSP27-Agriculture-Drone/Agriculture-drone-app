@@ -16,7 +16,9 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
-import { PILOT_LOCATION, SERVICES } from '../../constants/data';
+import { PILOT_LOCATION } from '../../constants/data';
+import { customerRouteFor } from '../../domain/order-route';
+import { useCatalog } from '../../stores/CatalogContext';
 import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
@@ -46,10 +48,11 @@ const DEFAULT_MAP_REGION = {
 export default function HomeScreen() {
   const layout = useResponsiveLayout();
   const { currentOrder } = useAuth();
+  const { services, loading: servicesLoading, error: servicesError, reload: reloadServices } = useCatalog();
   const mapRef = useRef<MapView | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
   const [coords, setCoords] = useState<Coords | null>(null);
-  const [address, setAddress] = useState('Cổng KTX khu B, Làng Đại học, TP. Thủ Đức');
+  const [address, setAddress] = useState('');
 
   const locate = useCallback(async () => {
     setLocationStatus('locating');
@@ -111,7 +114,8 @@ export default function HomeScreen() {
   };
 
   const openCurrentOrder = () => {
-    if (currentOrder) router.push('/(customer)/searching');
+    if (!currentOrder) return;
+    router.push(customerRouteFor(currentOrder.status) ?? '/(customer)/searching');
   };
 
   return (
@@ -144,7 +148,7 @@ export default function HomeScreen() {
           </View>
           <View style={styles.locationCopy}>
             <Text style={styles.eyebrow}>VỊ TRÍ HIỆN TẠI CỦA BẠN</Text>
-            <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address}</Text>
+            <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address || 'Chưa xác định vị trí'}</Text>
             <View style={styles.gpsLine}>
               <Ionicons
                 name={locationStatus === 'denied' || locationStatus === 'unsupported' ? 'location-outline' : 'locate-outline'}
@@ -156,7 +160,7 @@ export default function HomeScreen() {
                   ? `Đã định vị GPS · ±${Math.round(coords?.accuracy ?? 0)}m`
                   : locationStatus === 'locating'
                     ? 'Đang định vị…'
-                    : 'Đang dùng vị trí mẫu'}
+                    : 'Đang dùng vị trí khu vực thí điểm'}
               </Text>
             </View>
           </View>
@@ -188,7 +192,7 @@ export default function HomeScreen() {
                 latitude: coords?.lat ?? PILOT_LOCATION.lat,
                 longitude: coords?.lng ?? PILOT_LOCATION.lng,
               }}
-              title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí mẫu'}
+              title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm'}
             >
               <View style={styles.mapPin}>
                 <Ionicons name="location" size={19} color="#FFFFFF" />
@@ -202,7 +206,7 @@ export default function HomeScreen() {
               color={locationStatus === 'ready' ? '#047857' : '#667085'}
             />
             <Text style={styles.mapStatusText}>
-              {locationStatus === 'ready' ? 'Định vị GPS' : 'Vị trí mẫu'}
+              {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
             </Text>
           </View>
           <TouchableOpacity style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
@@ -215,7 +219,7 @@ export default function HomeScreen() {
             <View style={styles.activeOrderIcon}><Ionicons name="time" size={20} color={customer.accent} /></View>
             <View style={styles.activeOrderCopy}>
               <Text style={styles.eyebrow}>YÊU CẦU ĐANG XỬ LÝ</Text>
-              <Text style={styles.activeOrderTitle}>Fix&Go đang tìm thợ cho bạn</Text>
+              <Text style={styles.activeOrderTitle}>Đơn {currentOrder.orderCode}</Text>
               <Text style={styles.activeOrderSub}>Chạm để theo dõi tiến độ cứu hộ</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#98A2B3" />
@@ -230,8 +234,21 @@ export default function HomeScreen() {
           <Ionicons name="arrow-down" size={18} color="#98A2B3" />
         </View>
 
+        {servicesLoading && services.length === 0 && (
+          <ActivityIndicator style={{ marginTop: 12 }} color={customer.accent} />
+        )}
+        {!!servicesError && services.length === 0 && (
+          <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={reloadServices} activeOpacity={0.85}>
+            <View style={styles.activeOrderCopy}>
+              <Text style={styles.activeOrderTitle}>{servicesError}</Text>
+              <Text style={styles.activeOrderSub}>Chạm để thử lại</Text>
+            </View>
+            <Ionicons name="refresh" size={20} color="#98A2B3" />
+          </TouchableOpacity>
+        )}
+
         <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
-          {SERVICES.map((service) => (
+          {services.map((service) => (
             <TouchableOpacity
               key={service.id}
               style={[styles.serviceCard, { width: layout.cardWidth, padding: layout.isCompact ? 10 : 13 }]}
@@ -240,7 +257,6 @@ export default function HomeScreen() {
             >
               <View style={styles.serviceTopRow}>
                 <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
-                {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
               </View>
               <Text style={styles.serviceName}>{service.name}</Text>
               <Text style={styles.serviceDesc}>{service.desc}</Text>

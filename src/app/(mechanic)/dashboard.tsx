@@ -1,9 +1,8 @@
 /**
  * MechanicDashboardScreen — Native
- * Port: navigator.vibrate → expo-haptics, <a> → Linking,
- *       heatmap div → ImageBackground, grid → flexWrap View.
+ * Dữ liệu thật từ /partner/dashboard (hồ sơ, lời mời, đơn đang làm, thống kê), tự làm mới mỗi 3 giây.
  */
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -13,82 +12,116 @@ import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
 import { formatVND } from "../../domain/money";
-import { ORDER_STATUS_LABEL } from "../../domain/status";
-import { acceptOffer, declineOffer, updatePresence } from "../../api/partner";
+import { PARTNER_ORDER_STATUS_LABEL } from "../../domain/status";
+import { getOrder, Order } from "../../api/orders";
+import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
+import { usePartnerPolling } from "../../hooks/use-partner-polling";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 
 const partnerPalette = AuthPalettes.partner;
+const OFFER_WINDOW_SECS = 90;
 
 export default function MechanicDashboardScreen() {
   const layout = useResponsiveLayout();
-  const { profile: partner, stats, handleLogout: logout } = useAuth();
-  const [isReady, setIsReady] = useState(true);
-  const [offer, setOffer] = useState<any>(null);
-  const [secsLeft, setSecsLeft] = useState(15);
+  const { profile, user, stats, offers, jobs, partnerError, refreshPartner, setActiveOrder, handleLogout: logout } = useAuth();
   const [accepting, setAccepting] = useState(false);
+  const [togglingReady, setTogglingReady] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
-  // Demo: timer countdown khi có offer
+  usePartnerPolling();
+
   useEffect(() => {
-    if (!offer || secsLeft <= 0) return;
-    const t = setInterval(() => setSecsLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [offer, secsLeft]);
-
-  // Demo offer sau 2s
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setOffer({
-        assignmentId: "demo-1",
-        orderCode: "#HG-9021",
-        serviceName: "Vá lốp lưu động",
-        addressText: "242 Cống Quỳnh, P. Phạm Ngũ Lão, Q.1",
-        callOutFee: 95000,
-        note: "Bị cán đinh gần ngã tư",
-        roundNo: 1,
-      });
-      setSecsLeft(15);
-    }, 2000);
-    return () => clearTimeout(t);
   }, []);
 
-  const handleAccept = async () => {
-    setAccepting(true);
-    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    if (offer) {
-      try {
-        await acceptOffer(offer.assignmentId);
-        router.push("/(mechanic)/navigation");
-      } catch (e: any) {
-        setLiveError(e.message ?? "Không nhận được đơn.");
-      } finally {
-        setAccepting(false);
-      }
+  // Lần đầu vào: nếu hồ sơ đã được duyệt mà đang OFFLINE thì bật ONLINE (giữ vị trí đã đăng ký).
+  useEffect(() => {
+    let cancelled = false;
+    getPartnerMe()
+      .then(async (p) => {
+        if (!cancelled && p.verificationStatus === "APPROVED" && p.availability === "OFFLINE") {
+          await updatePresence("ONLINE");
+          await refreshPartner();
+        }
+      })
+      .catch(() => { /* hiển thị lỗi ở partnerError */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const offer: Offer | null = offers[0] ?? null;
+  const secsLeft = offer?.expiresAt ? Math.max(0, Math.round((new Date(offer.expiresAt).getTime() - now) / 1000)) : 0;
+  const progressPercent = Math.min(100, (secsLeft / OFFER_WINDOW_SECS) * 100);
+  const isReady = profile?.availability === "ONLINE";
+  const displayName = profile?.fullName ?? user?.fullName ?? "Đối tác Fix&Go";
+  const partnerLabel = profile?.partnerType === "SHOP" ? "Chủ tiệm sửa xe" : profile?.partnerType === "SHOP_STAFF" ? "Nhân viên tiệm" : "Thợ cá nhân Fix&Go";
+
+  const openOrder = async (order: Order) => {
+    setActiveOrder(order);
+    if (order.status === "ASSIGNED") {
+      router.push("/(mechanic)/navigation");
       return;
     }
-    // Demo
-    setTimeout(() => { setAccepting(false); router.push("/(mechanic)/navigation"); }, 800);
+    if (order.status === "ARRIVED") {
+      setActiveOrder(await startChecking(order.id));
+    }
+    router.push("/(mechanic)/quote-create");
   };
 
-  const handleDecline = () => {
-    if (offer) declineOffer(offer.assignmentId).catch(() => {});
-    setOffer(null);
+  const handleAccept = async () => {
+    if (!offer) return;
+    setAccepting(true);
+    setLiveError(null);
+    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    try {
+      const accepted = await acceptOffer(offer.assignmentId);
+      await openOrder(await getOrder(accepted.orderId));
+      void refreshPartner();
+    } catch (e: unknown) {
+      setLiveError(e instanceof Error ? e.message : "Không nhận được đơn.");
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  const handleDecline = async () => {
+    if (!offer) return;
+    try {
+      await declineOffer(offer.assignmentId, "Đang bận");
+      await refreshPartner();
+    } catch (e: unknown) {
+      setLiveError(e instanceof Error ? e.message : "Không từ chối được.");
+    }
+  };
+
+  const handleOpenJob = async (job: Offer) => {
+    try {
+      await openOrder(await getOrder(job.orderId));
+    } catch (e: unknown) {
+      setLiveError(e instanceof Error ? e.message : "Không mở được đơn.");
+    }
   };
 
   const handleToggleReady = async () => {
-    const next = !isReady;
-    setIsReady(next);
+    if (togglingReady) return;
+    setTogglingReady(true);
+    setLiveError(null);
     try {
-      await updatePresence(next ? "ONLINE" : "OFFLINE");
-    } catch {}
-    Toast.show({ type: "info", text1: next ? "Bạn đang sẵn sàng nhận đơn" : "Tạm nghỉ — không nhận đơn mới" });
+      await updatePresence(isReady ? "OFFLINE" : "ONLINE");
+      await refreshPartner();
+      Toast.show({ type: "info", text1: isReady ? "Tạm nghỉ — không nhận đơn mới" : "Bạn đang sẵn sàng nhận đơn" });
+    } catch (e: unknown) {
+      setLiveError(e instanceof Error ? e.message : "Không đổi được trạng thái.");
+    } finally {
+      setTogglingReady(false);
+    }
   };
 
-  const displayName = partner?.fullName ?? "Nguyễn Văn Tuấn";
-  const partnerLabel = partner?.partnerType === "SHOP" ? "Chủ tiệm sửa xe" : partner?.partnerType === "SHOP_STAFF" ? "Nhân viên tiệm" : "Thợ cá nhân Fix&Go";
-  const progressPercent = Math.min(100, (secsLeft / 15) * 100);
+  const errorMessage = liveError ?? partnerError;
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -102,7 +135,7 @@ export default function MechanicDashboardScreen() {
           </View>
         </View>
         <View style={s.headerRight}>
-          <TouchableOpacity style={[s.readyBtn, isReady && s.readyBtnOn]} onPress={handleToggleReady}>
+          <TouchableOpacity style={[s.readyBtn, isReady && s.readyBtnOn]} onPress={handleToggleReady} disabled={togglingReady}>
             <View style={[s.readyDot, isReady && s.readyDotOn]} />
             <Text style={[s.readyText, isReady && s.readyTextOn]}>{isReady ? "Sẵn sàng" : "Tạm nghỉ"}</Text>
           </TouchableOpacity>
@@ -113,8 +146,25 @@ export default function MechanicDashboardScreen() {
       </View>
 
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {liveError && (
-          <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#E53935" /><Text style={s.errorText}>{liveError}</Text></View>
+        {!!errorMessage && (
+          <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#E53935" /><Text style={s.errorText}>{errorMessage}</Text></View>
+        )}
+
+        {/* Đơn đang thực hiện */}
+        {jobs.length > 0 && (
+          <View style={s.jobsCard}>
+            <Text style={s.jobsTitle}>Đơn đang thực hiện</Text>
+            {jobs.map((job) => (
+              <TouchableOpacity key={job.assignmentId} style={s.jobRow} onPress={() => handleOpenJob(job)} activeOpacity={0.8}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.jobName}>{job.serviceName}</Text>
+                  <Text style={s.jobMeta}>{job.orderCode}</Text>
+                  <Text style={s.jobMeta} numberOfLines={1}>{job.addressText}</Text>
+                </View>
+                <Text style={s.jobStatus}>{PARTNER_ORDER_STATUS_LABEL[job.orderStatus] ?? job.orderStatus}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         )}
 
         {/* Stats */}
@@ -124,19 +174,19 @@ export default function MechanicDashboardScreen() {
               <Text style={s.statLabel}>Hôm nay</Text>
               <Ionicons name="trending-up" size={18} color="#2E7D32" />
             </View>
-            <Text style={s.statValue}>{formatVND(stats?.earnedToday ?? 480000)}</Text>
-            <Text style={s.statSub}><Text style={s.statAccent}>{stats?.completedToday ?? 6}</Text> cuốc hoàn tất</Text>
+            <Text style={s.statValue}>{formatVND(stats?.earnedToday ?? 0)}</Text>
+            <Text style={s.statSub}><Text style={s.statAccent}>{stats?.completedToday ?? 0}</Text> cuốc hoàn tất</Text>
           </View>
           <View style={s.statCard}>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <Text style={s.statLabel}>Hiệu suất</Text>
               <Ionicons name="star" size={18} color="#F59E0B" />
             </View>
-            <Text style={s.statValue}>{stats?.completedTotal ?? 98}%</Text>
+            <Text style={s.statValue}>{stats?.completedTotal ?? 0}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}>
-              <Text style={s.statValue2}>{stats?.averageRating?.toFixed(1) ?? "4.9"}</Text>
+              <Text style={s.statValue2}>{stats?.averageRating != null ? stats.averageRating.toFixed(1) : "—"}</Text>
               <Ionicons name="star" size={14} color="#F59E0B" />
-              <Text style={s.statSub}>{stats?.reviewCount ?? 52} đánh giá</Text>
+              <Text style={s.statSub}>{stats?.reviewCount ?? 0} đánh giá</Text>
             </View>
           </View>
         </View>
@@ -172,7 +222,6 @@ export default function MechanicDashboardScreen() {
                 <Text style={s.earningsLabel}>Ước tính thu nhập</Text>
                 <Text style={s.earningsAmount}>{formatVND(offer.callOutFee)} + công</Text>
               </View>
-              <Text style={s.earningsSub}>Đã gồm 30k phí di chuyển</Text>
             </View>
 
             {/* Route */}
@@ -180,8 +229,8 @@ export default function MechanicDashboardScreen() {
               <Ionicons name="navigate" size={18} color={partnerPalette.accent} />
               <View style={{ flex: 1 }}>
                 <Text style={s.routeRound}>Vòng phát {offer.roundNo}</Text>
-                <Text style={s.routeAddr} numberOfLines={1}>{offer.addressText}</Text>
-                {offer.note && <Text style={s.routeNote}>"{offer.note}"</Text>}
+                <Text style={s.routeAddr} numberOfLines={2}>{offer.addressText}</Text>
+                {!!offer.note && <Text style={s.routeNote}>"{offer.note}"</Text>}
               </View>
             </View>
 
@@ -205,44 +254,6 @@ export default function MechanicDashboardScreen() {
             <Text style={s.waitingSub}>{isReady ? "Khi khách gần bạn đặt cứu hộ, đơn sẽ hiện ở đây." : 'Bật "Sẵn sàng" ở góc trên để nhận đơn.'}</Text>
           </View>
         )}
-
-        {/* Heatmap placeholder */}
-        <View style={s.heatCard}>
-          <View style={s.heatHeader}>
-            <View style={s.heatDot} />
-            <Text style={s.heatTitle}>Bản đồ nhu cầu khu vực Q.1</Text>
-            <Text style={s.heatBadge}>Nhu cầu cao</Text>
-          </View>
-          <View style={s.heatMap}>
-            <Ionicons name="map" size={40} color="#90CAF9" />
-            <Text style={s.heatMapText}>14 sự cố đang chờ điều phối • Bán kính 2.5 km</Text>
-          </View>
-        </View>
-
-        {/* Tool checklist */}
-        <View style={s.toolCard}>
-          <View style={s.toolHeader}>
-            <Ionicons name="build" size={18} color={partnerPalette.accent} />
-            <Text style={s.toolTitle}>Dụng cụ khuyến nghị cho ca trực</Text>
-            <Text style={s.toolStatus}>4/4 Sẵn sàng</Text>
-          </View>
-          <View style={s.toolGrid}>
-            {[
-              { name: "Vá nấm & Cao su", sub: "Đầy đủ 12 nút" },
-              { name: "Bơm lốp pin mini", sub: "Pin 95%" },
-              { name: "Bộ kích ắc quy", sub: "12.6V chuẩn" },
-              { name: "Áo phản quang", sub: "Cứu hộ đêm" },
-            ].map((t) => (
-              <View key={t.name} style={[s.toolItem, { width: layout.isCompact ? '100%' : '48%' }]}>
-                <View style={s.toolCheck}><Ionicons name="checkmark" size={14} color="#FFF" /></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.toolName} numberOfLines={1}>{t.name}</Text>
-                  <Text style={s.toolSub}>{t.sub}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </View>
       </ScrollView>
 
       {/* Bottom nav */}
@@ -292,7 +303,6 @@ const s = StyleSheet.create({
   earningsBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   earningsLabel: { fontSize: 12, color: "#757575" },
   earningsAmount: { fontSize: 20, fontWeight: "800", color: partnerPalette.accent },
-  earningsSub: { fontSize: 11, color: "#2E7D32", fontWeight: "600" },
   routeBox: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   routeRound: { fontSize: 13, fontWeight: "700", color: "#212121" },
   routeAddr: { fontSize: 13, color: "#424242", marginTop: 2 },
@@ -303,23 +313,13 @@ const s = StyleSheet.create({
   acceptBtn: { flex: 1, height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   acceptBtnLoading: { backgroundColor: "#60A5FA" },
   acceptBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
+  jobsCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#E0E0E0" },
+  jobsTitle: { fontSize: 14, fontWeight: "700", color: "#212121" },
+  jobRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
+  jobName: { fontSize: 14, fontWeight: "700", color: "#212121" },
+  jobMeta: { fontSize: 12, color: "#757575" },
+  jobStatus: { fontSize: 11, fontWeight: "700", color: "#2E7D32", backgroundColor: "#E8F5E9", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   waitingCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 24, alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
   waitingTitle: { fontSize: 18, fontWeight: "700", color: "#212121" },
   waitingSub: { fontSize: 13, color: "#757575", textAlign: "center" },
-  heatCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#E0E0E0" },
-  heatHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  heatDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#E53935" },
-  heatTitle: { flex: 1, fontSize: 14, fontWeight: "700", color: "#212121" },
-  heatBadge: { fontSize: 12, color: partnerPalette.accent, fontWeight: "700" },
-  heatMap: { height: 120, backgroundColor: partnerPalette.soft, borderRadius: 10, alignItems: "center", justifyContent: "center", gap: 8 },
-  heatMapText: { fontSize: 12, color: partnerPalette.accent, fontWeight: "600", textAlign: "center" },
-  toolCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#E0E0E0" },
-  toolHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  toolTitle: { flex: 1, fontSize: 14, fontWeight: "700", color: "#212121" },
-  toolStatus: { fontSize: 11, color: "#9E9E9E" },
-  toolGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  toolItem: { width: "47%", flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 10, padding: 10 },
-  toolCheck: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center" },
-  toolName: { flexShrink: 1, fontSize: 13, fontWeight: "700", color: "#212121" },
-  toolSub: { fontSize: 11, color: "#757575" },
 });

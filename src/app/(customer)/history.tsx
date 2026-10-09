@@ -1,29 +1,52 @@
-import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { formatVND } from '../../domain/money';
-import { ORDER_STATUS_LABEL } from '../../domain/status';
+import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
+import { customerRouteFor } from '../../domain/order-route';
+import { Order, listMyOrders } from '../../api/orders';
+import { useAuth } from '../../stores/AuthContext';
 
 const customer = AuthPalettes.customer;
-const DEMO_ORDERS = [
-  { id: 'o1', orderCode: '#FG-8821', serviceName: 'Vá lốp lưu động', orderStatus: 'COMPLETED', addressText: '242 Cống Quỳnh, Q.1', totalAmount: 120000, completedAt: '2024-10-18T22:45:00Z', rating: 5, partnerName: 'Nguyễn Văn Tuấn' },
-  { id: 'o2', orderCode: '#FG-8156', serviceName: 'Kích bình ắc quy', orderStatus: 'COMPLETED', addressText: '95 Nam Kỳ Khởi Nghĩa, Q.1', totalAmount: 90000, completedAt: '2024-10-12T14:20:00Z', rating: 4, partnerName: 'Trần Hữu Phước' },
-  { id: 'o3', orderCode: '#FG-7901', serviceName: 'Cấp cứu xăng', orderStatus: 'CANCELLED', addressText: 'Ngã sáu Phù Đổng, Q.1', totalAmount: 0, completedAt: '2024-10-01T09:10:00Z', rating: null, partnerName: null },
-];
 
 const STATUS_COLOR: Record<string, string> = {
-  COMPLETED: '#198754', CANCELLED: '#D92D20', IN_PROGRESS: customer.accent, default: '#667085',
+  COMPLETED: '#198754', CANCELLED: '#D92D20', NO_PARTNER_FOUND: '#D92D20', default: customer.accent,
 };
+
+const amountOf = (o: Order) =>
+  o.quote && o.quote.status === 'APPROVED' ? o.quote.totalAmount : o.payment ? o.payment.amount : o.callOutFee;
 
 export default function HistoryScreen() {
   const layout = useResponsiveLayout();
+  const { setCurrentOrder } = useAuth();
   const [filter, setFilter] = useState<'ALL' | 'COMPLETED' | 'CANCELLED'>('ALL');
-  const orders = DEMO_ORDERS.filter((order) => filter === 'ALL' || order.orderStatus === filter);
+  const [all, setAll] = useState<Order[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    listMyOrders()
+      .then(setAll)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được lịch sử.'));
+  }, []);
+  useFocusEffect(load);
+
+  const orders = (all ?? []).filter((order) => filter === 'ALL' || order.status === filter);
+
+  const openOrder = (order: Order) => {
+    if (!isTerminal(order.status)) {
+      setCurrentOrder(order);
+      const target = customerRouteFor(order.status);
+      if (target) router.push(target);
+      return;
+    }
+    router.push({ pathname: '/(customer)/order-detail', params: { id: order.id } });
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -52,19 +75,27 @@ export default function HistoryScreen() {
           </>
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <View style={styles.emptyIcon}><Ionicons name="time-outline" size={29} color={customer.accent} /></View>
-            <Text style={styles.emptyText}>Chưa có đơn trong bộ lọc này</Text>
-            <Text style={styles.emptySub}>Đặt cứu hộ ở trang chủ khi bạn cần hỗ trợ.</Text>
-          </View>
+          all === null && !error ? (
+            <View style={styles.emptyBox}><ActivityIndicator color={customer.accent} /></View>
+          ) : error ? (
+            <TouchableOpacity style={styles.emptyBox} onPress={load}>
+              <Text style={styles.emptyText}>{error}</Text>
+              <Text style={styles.emptySub}>Chạm để thử lại</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.emptyBox}>
+              <View style={styles.emptyIcon}><Ionicons name="time-outline" size={29} color={customer.accent} /></View>
+              <Text style={styles.emptyText}>Chưa có đơn trong bộ lọc này</Text>
+              <Text style={styles.emptySub}>Đặt cứu hộ ở trang chủ khi bạn cần hỗ trợ.</Text>
+            </View>
+          )
         }
         renderItem={({ item }) => {
-          const color = STATUS_COLOR[item.orderStatus] ?? STATUS_COLOR.default;
-          const date = item.completedAt
-            ? new Date(item.completedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
-            : '';
+          const color = STATUS_COLOR[item.status] ?? STATUS_COLOR.default;
+          const date = new Date(item.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          const total = amountOf(item);
           return (
-            <Pressable style={styles.card} onPress={() => item.orderStatus === 'COMPLETED' && router.push('/(customer)/completed')}>
+            <Pressable style={styles.card} onPress={() => openOrder(item)}>
               <View style={styles.cardTop}>
                 <View style={styles.serviceIcon}><Ionicons name="construct-outline" size={20} color={customer.accent} /></View>
                 <View style={styles.cardCopy}>
@@ -72,7 +103,7 @@ export default function HistoryScreen() {
                   <Text style={styles.code}>{item.orderCode}</Text>
                 </View>
                 <View style={[styles.statusChip, { backgroundColor: `${color}18` }]}>
-                  <Text style={[styles.statusText, { color }]}>{(ORDER_STATUS_LABEL as Record<string, string>)[item.orderStatus] ?? item.orderStatus}</Text>
+                  <Text style={[styles.statusText, { color }]}>{ORDER_STATUS_LABEL[item.status] ?? item.status}</Text>
                 </View>
               </View>
               <View style={styles.addressRow}>
@@ -80,10 +111,9 @@ export default function HistoryScreen() {
                 <Text style={styles.address} numberOfLines={1}>{item.addressText}</Text>
               </View>
               <View style={[styles.cardBottom, layout.isCompact && { flexWrap: 'wrap' }]}>
-                <Text style={styles.partnerName}>{item.partnerName ? `Thợ: ${item.partnerName}` : 'Không có thợ nhận đơn'}</Text>
-                {item.rating ? <View style={styles.ratingRow}>{Array.from({ length: item.rating }).map((_, index) => <Ionicons key={index} name="star" size={12} color="#F59E0B" />)}</View> : null}
+                <Text style={styles.partnerName}>{item.partner?.fullName ? `Thợ: ${item.partner.fullName}` : 'Không có thợ nhận đơn'}</Text>
                 <View style={styles.amountBox}>
-                  {item.totalAmount > 0 && <Text style={styles.amount}>{formatVND(item.totalAmount)}</Text>}
+                  {total > 0 && <Text style={styles.amount}>{formatVND(total)}</Text>}
                   <Text style={styles.date}>{date}</Text>
                 </View>
               </View>

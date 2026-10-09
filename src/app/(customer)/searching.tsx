@@ -3,22 +3,24 @@
  * Port: animate-ping → Animated API vòng lặp, div→View, interval giữ nguyên.
  */
 import { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Alert, Linking, ScrollView } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Linking, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
 import { AuthPalettes } from "../../constants/theme";
+import { SUPPORT_PHONE } from "../../constants/data";
+import { formatVND } from "../../domain/money";
+import { ORDER_STATUS_LABEL } from "../../domain/status";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const customerPalette = AuthPalettes.customer;
 
 const MESSAGES = [
-  "Đã gửi tín hiệu cứu hộ tới các thợ trong bán kính 2km...",
-  "Thợ Nguyễn Văn Tuấn (cách 450m) đang xem yêu cầu...",
-  "Ưu tiên kết nối trạm sửa chữa gần nhất tại Quận 1...",
-  "Thời gian phản hồi dự kiến: dưới 60 giây",
+  "Đã gửi tín hiệu cứu hộ tới các thợ gần vị trí của bạn...",
+  "Nếu chưa ai nhận, hệ thống tự mở rộng bán kính tìm thợ...",
+  "Bạn có thể hủy bất cứ lúc nào trước khi thợ tới nơi.",
 ];
 
 export default function SearchingScreen() {
@@ -95,24 +97,6 @@ export default function SearchingScreen() {
         <View style={s.circleMid} />
         <View style={s.circleInner} />
 
-        {/* Mechanic dots */}
-        <View style={[s.mechDot, { top: 60, left: 70 }]}>
-          <View style={s.mechIcon}><Ionicons name="bicycle" size={16} color="#FFF" /></View>
-          <Text style={s.mechDist}>600m</Text>
-        </View>
-        <View style={[s.mechDot, { top: 90, right: 80 }]}>
-          <View style={s.mechIcon}><Ionicons name="bicycle" size={16} color="#FFF" /></View>
-          <Text style={s.mechDist}>1.1km</Text>
-        </View>
-        <View style={[s.mechDot, { bottom: 80, left: 60 }]}>
-          <View style={s.mechIconHighlight}><Ionicons name="bicycle" size={16} color="#FFF" /></View>
-          <Text style={s.mechDist}>450m</Text>
-        </View>
-        <View style={[s.mechDot, { bottom: 110, right: 70 }]}>
-          <View style={[s.mechIcon, { width: 28, height: 28 }]}><Ionicons name="bicycle" size={14} color="#FFF" /></View>
-          <Text style={s.mechDist}>1.4km</Text>
-        </View>
-
         {/* Center beacon */}
         <View style={s.centerBeacon}>
           <Ionicons name="alert-circle" size={32} color="#FFF" />
@@ -122,7 +106,7 @@ export default function SearchingScreen() {
         {/* Connecting badge */}
         <View style={s.connectBadge}>
           <View style={s.connectDot} />
-          <Text style={s.connectText}>Đang kết nối 4 thợ gần nhất</Text>
+          <Text style={s.connectText}>Đang tìm thợ gần bạn</Text>
         </View>
       </View>
 
@@ -132,7 +116,7 @@ export default function SearchingScreen() {
         <View style={s.statusBar}>
           <Ionicons name="cellular" size={18} color={customerPalette.accent} />
           <Text style={s.statusText} numberOfLines={1}>
-            {currentOrder ? `Đơn ${currentOrder.orderCode} · Đang phát tín hiệu…` : MESSAGES[tickerIdx]}
+            {currentOrder ? `Đơn ${currentOrder.orderCode} · ${ORDER_STATUS_LABEL[currentOrder.status]}` : MESSAGES[tickerIdx]}
           </Text>
         </View>
 
@@ -142,10 +126,12 @@ export default function SearchingScreen() {
             <Text style={s.timerLabel}>Thời gian tìm kiếm</Text>
             <Text style={s.timerValue}>{mins}:{secs}</Text>
           </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Text style={s.timerLabel}>Thời gian phản hồi</Text>
-            <Text style={s.timerEta}>{"< 60 giây"}</Text>
-          </View>
+          {currentOrder && (
+            <View style={{ alignItems: "flex-end" }}>
+              <Text style={s.timerLabel}>Phí xuất phát</Text>
+              <Text style={s.timerEta}>{formatVND(currentOrder.callOutFee)}</Text>
+            </View>
+          )}
         </View>
 
         {/* Ticker */}
@@ -153,7 +139,6 @@ export default function SearchingScreen() {
           <Ionicons name="sync" size={22} color={customerPalette.accent} />
           <View style={{ flex: 1 }}>
             <Text style={s.tickerMsg}>{MESSAGES[tickerIdx]}</Text>
-            <Text style={s.tickerSub}>Đội cứu hộ Fix&Go hoạt động 24/7 tại Quận 1</Text>
           </View>
         </View>
 
@@ -163,9 +148,11 @@ export default function SearchingScreen() {
           <Text style={s.cancelText}>Hủy tìm kiếm cứu hộ</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => Linking.openURL("tel:19006868")}>
-          <Text style={s.hotline}>Cần hỗ trợ? Gọi <Text style={s.hotlineNum}>1900 6868</Text> (Miễn cước)</Text>
-        </TouchableOpacity>
+        {!!SUPPORT_PHONE && (
+          <TouchableOpacity onPress={() => Linking.openURL(`tel:${SUPPORT_PHONE}`)}>
+            <Text style={s.hotline}>Cần hỗ trợ? Gọi <Text style={s.hotlineNum}>{SUPPORT_PHONE}</Text></Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       </ScrollView>
@@ -175,7 +162,7 @@ export default function SearchingScreen() {
           <View style={s.modal}>
             <View style={s.warningIcon}><Ionicons name="warning" size={28} color="#E53935" /></View>
             <Text style={s.modalTitle}>Xác nhận hủy yêu cầu?</Text>
-            <Text style={s.modalBody}>Các kỹ thuật viên đang chuẩn bị nhận điều phối. Bạn có chắc muốn hủy?</Text>
+            <Text style={s.modalBody}>Hệ thống đang tìm thợ cho yêu cầu này. Bạn có chắc muốn hủy?</Text>
             <TouchableOpacity style={s.modalKeep} onPress={() => setShowCancel(false)}>
               <Text style={s.modalKeepText}>Tiếp tục tìm thợ</Text>
             </TouchableOpacity>
@@ -202,10 +189,6 @@ const s = StyleSheet.create({
   circleOuter: { position: "absolute", width: 240, height: 240, borderRadius: 120, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" },
   circleMid: { position: "absolute", width: 170, height: 170, borderRadius: 85, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
   circleInner: { position: "absolute", width: 100, height: 100, borderRadius: 50, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
-  mechDot: { position: "absolute", alignItems: "center" },
-  mechIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 },
-  mechIconHighlight: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#388E3C", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#69F0AE", shadowColor: "#000", shadowOpacity: 0.5, shadowRadius: 8, elevation: 6 },
-  mechDist: { marginTop: 2, fontSize: 10, fontWeight: "700", color: "#69F0AE", backgroundColor: "rgba(26,33,48,0.9)", paddingHorizontal: 5, paddingVertical: 2, borderRadius: 10 },
   centerBeacon: { width: 64, height: 64, borderRadius: 32, backgroundColor: customerPalette.accent, alignItems: "center", justifyContent: "center", shadowColor: customerPalette.accent, shadowOpacity: 0.7, shadowRadius: 16, elevation: 10 },
   centerLabel: { marginTop: 6, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   centerLabelText: { fontSize: 11, fontWeight: "700", color: "#FFF" },

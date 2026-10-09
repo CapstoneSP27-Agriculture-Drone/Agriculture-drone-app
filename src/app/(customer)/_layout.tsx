@@ -13,7 +13,12 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import Toast from 'react-native-toast-message';
 import { AuthPalettes } from '../../constants/theme';
+import { listMyOrders } from '../../api/orders';
+import { customerRouteFor, CUSTOMER_WATCH_SEGMENTS } from '../../domain/order-route';
+import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
+import { useAuth } from '../../stores/AuthContext';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 function openRescueRequest() {
@@ -114,7 +119,50 @@ function CustomerTabBar({
   );
 }
 
+/**
+ * Đưa khách tới đúng màn theo trạng thái thật của đơn (không cần bấm tay), và khôi phục đơn đang
+ * chạy khi mở lại app.
+ */
+function useCustomerOrderRouting() {
+  const { currentOrder, setCurrentOrder } = useAuth();
+  const pathname = usePathname();
+  const status = currentOrder?.status;
+
+  useEffect(() => {
+    if (currentOrder) return;
+    let cancelled = false;
+    listMyOrders()
+      .then((orders) => {
+        const active = orders.find((o) => !isTerminal(o.status));
+        if (active && !cancelled) setCurrentOrder(active);
+      })
+      .catch(() => { /* không khôi phục được: khách vẫn dùng app bình thường */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!currentOrder || !status) return;
+    if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
+    const target = customerRouteFor(status);
+    if (target === null) {
+      Toast.show({
+        type: 'info',
+        text1: status === 'NO_PARTNER_FOUND'
+          ? 'Hiện chưa có thợ nào gần bạn nhận đơn. Vui lòng thử lại sau.'
+          : `Đơn ${currentOrder.orderCode}: ${ORDER_STATUS_LABEL[status]}.`,
+      });
+      setCurrentOrder(null);
+      router.replace('/(customer)');
+      return;
+    }
+    if (!pathname.includes(target.replace('/(customer)', ''))) router.replace(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, pathname]);
+}
+
 export default function CustomerLayout() {
+  useCustomerOrderRouting();
   return (
     <Tabs
       tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}

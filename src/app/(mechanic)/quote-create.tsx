@@ -1,35 +1,70 @@
 /**
  * MechanicQuoteCreateScreen — Native
- * Port: <input type="checkbox"> → TouchableOpacity + Ionicons,
- *       <input> → TextInput, Alert.alert thay confirmDialog.
+ * Lập báo giá cho đơn thật: dịch vụ khách chọn (giá niêm yết của hệ thống) + hạng mục thợ tự thêm.
+ * Phí gọi thợ và phí di chuyển do backend tự cộng. Sau khi khách duyệt có thể gửi báo giá bổ sung (RB-42).
  */
-import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
+import { useCatalog } from "../../stores/CatalogContext";
 import { formatVND } from "../../domain/money";
-import { sendQuote, completeOrder } from "../../api/partner";
-import { SERVICES } from "../../constants/data";
-import { QuoteLineInput } from "../../api/partner";
+import { ORDER_STATUS_LABEL, isTerminal } from "../../domain/status";
+import { sendQuote, completeOrder, QuoteLineInput } from "../../api/partner";
+import { cancelOrder, getOrder, getOrderStatus, QuoteItem } from "../../api/orders";
+import { ServiceItem } from "../../types";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const partnerPalette = AuthPalettes.partner;
+const POLL_MS = 4000;
 
 type Group = "fixed" | "parts" | "extra";
-type Line = { id: string; name: string; price: number; checked: boolean; required: boolean; type: QuoteLineInput["itemType"]; group: Group };
+type Line = {
+  id: string; name: string; price: number; checked: boolean; required: boolean;
+  type: QuoteLineInput["itemType"]; group: Group; custom?: boolean;
+};
 
-const DEMO_LINES: Line[] = [
-  { id: "callout", name: "Phí xuất phát cứu hộ cố định", price: 30000, checked: true, required: true, type: "SURCHARGE", group: "fixed" },
-  { id: "labor", name: "Tiền công rút đinh & kiểm tra", price: 40000, checked: true, required: true, type: "LABOR", group: "fixed" },
-  { id: "patch", name: "Miếng vá nấm cao su Japan Tech", price: 50000, checked: true, required: false, type: "PART", group: "parts" },
-  { id: "night", name: "Phụ phí an toàn ban đêm", price: 20000, checked: true, required: false, type: "SURCHARGE", group: "extra" },
-  { id: "promo", name: "Ưu đãi Fix&Go chào bạn mới", price: -20000, checked: true, required: false, type: "DISCOUNT", group: "extra" },
-];
+/** Dòng báo giá sinh từ đơn thật: phí gọi thợ + dịch vụ chính + dịch vụ phụ khách chọn (giá niêm yết). */
+function linesFromOrder(
+  callOutFee: number, serviceId: string, extraServiceIds: string[], svc: (code: string) => ServiceItem | undefined,
+): Line[] {
+  const main = svc(serviceId);
+  return [
+    { id: "callout", name: "Phí gọi thợ (khách đã xác nhận)", price: callOutFee, checked: true, required: true, type: "SURCHARGE", group: "fixed" },
+    { id: `svc:${serviceId}`, name: main?.name ?? serviceId, price: main?.price ?? 0, checked: true, required: true, type: "LABOR", group: "fixed" },
+    ...extraServiceIds.map((code): Line => {
+      const e = svc(code);
+      return { id: `svc:${code}`, name: `${e?.name ?? code} (khách chọn thêm)`, price: e?.price ?? 0, checked: true, required: false, type: "LABOR", group: "fixed" };
+    }),
+  ];
+}
+
+/**
+ * Báo giá bổ sung chứa TOÀN BỘ giá trị đơn (RB-42): điền sẵn các dòng của bản khách đã duyệt để thợ chỉ việc thêm phần
+ * phát sinh. Phí gọi thợ và phí di chuyển do backend tự cộng nên không nằm trong danh sách gửi đi.
+ */
+function linesFromApproved(callOutFee: number, approved: QuoteItem[]): Line[] {
+  const kept = approved
+    .filter((i) => i.itemType !== "TRAVEL")
+    .map((i): Line => ({
+      id: i.serviceId ? `svc:${i.serviceId}` : `q:${i.lineNo}`,
+      name: i.description,
+      price: i.itemType === "DISCOUNT" ? -i.lineAmount : i.lineAmount,
+      checked: true,
+      required: false,
+      type: i.itemType,
+      group: i.itemType === "PART" ? "parts" : i.itemType === "SURCHARGE" || i.itemType === "DISCOUNT" ? "extra" : "fixed",
+    }));
+  return [
+    { id: "callout", name: "Phí gọi thợ (khách đã xác nhận)", price: callOutFee, checked: true, required: true, type: "SURCHARGE", group: "fixed" },
+    ...kept,
+  ];
+}
 
 const GROUP_META = {
   fixed: { title: "Phí cố định", icon: "shield-checkmark" },
@@ -39,23 +74,83 @@ const GROUP_META = {
 
 export default function QuoteCreateScreen() {
   const layout = useResponsiveLayout();
-  const { activeOrder: currentJob } = useAuth();
-  const live = currentJob;
-  const [items, setItems] = useState<Line[]>(DEMO_LINES);
-  const [diagnosis, setDiagnosis] = useState("Thủng lốp do đinh tán 3cm • Cần vá nấm chịu lực");
-  const [isSent, setIsSent] = useState(false);
+  const { activeOrder: live, setActiveOrder, refreshPartner } = useAuth();
+  const { findService } = useCatalog();
+
+  const [items, setItems] = useState<Line[]>(() =>
+    !live ? [] : live.quote?.status === "APPROVED" && live.quote.items.length > 0
+      ? linesFromApproved(live.callOutFee, live.quote.items)
+      : linesFromOrder(live.callOutFee, live.serviceId, live.extraServiceIds, findService)
+  );
+  const [draftType, setDraftType] = useState<"PART" | "SURCHARGE" | "DISCOUNT">("PART");
+  const [draftName, setDraftName] = useState("");
+  const [draftAmount, setDraftAmount] = useState("");
+  const customCounter = useRef(0);
+  const [isSent, setIsSent] = useState(live ? live.status !== "CHECKING" : false);
+  const [revising, setRevising] = useState(false);
   const [sending, setSending] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const approved = live ? live.status === "IN_PROGRESS" : false;
-  const waiting = live ? ["WAITING_FOR_APPROVAL", "ADDITIONAL_QUOTE"].includes(live.status) : false;
-  const editable = !isSent;
-  const totalPrice = items.reduce((s, it) => (it.checked ? s + it.price : s), 0);
+  // Poll để biết khách đã duyệt / hủy chưa.
+  useEffect(() => {
+    if (!live) return;
+    let inFlight = false;
+    const id = setInterval(async () => {
+      if (AppState.currentState !== "active" || inFlight) return;
+      inFlight = true;
+      try {
+        if ((await getOrderStatus(live.id)).status === live.status) return;
+        const o = await getOrder(live.id);
+        setActiveOrder(o);
+        if (isTerminal(o.status)) {
+          Toast.show({ type: "info", text1: `Đơn ${o.orderCode}: ${ORDER_STATUS_LABEL[o.status]}.` });
+          setActiveOrder(null);
+          void refreshPartner();
+          router.replace("/(mechanic)/dashboard");
+        }
+      } catch { /* thử lại ở lần poll sau */ } finally {
+        inFlight = false;
+      }
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [live?.id, live?.status]);
+
+  if (!live) {
+    return (
+      <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 12 }]}>
+        <Text>Chưa có đơn đang thực hiện.</Text>
+        <TouchableOpacity onPress={() => router.replace("/(mechanic)/dashboard")}>
+          <Text style={{ color: partnerPalette.accent, fontWeight: "700" }}>Về bảng tin</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  const approved = live.status === "IN_PROGRESS" || live.status === "PAUSED";
+  const canCancel = ["ARRIVED", "CHECKING", "WAITING_FOR_APPROVAL", "ADDITIONAL_QUOTE", "PAUSED"].includes(live.status);
+  const editable = !isSent || revising;
+  const travelFee = live.travelFee ?? 0;
+  const travelKm = live.travelDistanceKm ?? 0;
+  const totalPrice = items.reduce((sum, it) => (it.checked ? sum + it.price : sum), 0) + travelFee;
 
   const toggle = (id: string) => {
     if (!editable) return;
     setItems((p) => p.map((it) => (it.id === id && !it.required ? { ...it, checked: !it.checked } : it)));
+  };
+
+  const draftValue = Number(draftAmount);
+  const canAddDraft = draftName.trim().length > 0 && Number.isFinite(draftValue) && draftValue > 0;
+  const addDraft = () => {
+    if (!canAddDraft) return;
+    customCounter.current += 1;
+    const price = draftType === "DISCOUNT" ? -Math.round(draftValue) : Math.round(draftValue);
+    setItems((p) => [...p, {
+      id: `x:${customCounter.current}`, name: draftName.trim(), price, checked: true, required: false,
+      type: draftType, group: draftType === "PART" ? "parts" : "extra", custom: true,
+    }]);
+    setDraftName("");
+    setDraftAmount("");
   };
 
   const handleSend = async () => {
@@ -66,10 +161,13 @@ export default function QuoteCreateScreen() {
       description: it.name,
       quantity: 1,
       unitPrice: Math.abs(it.price),
+      serviceId: it.id.startsWith("svc:") ? it.id.slice(4) : undefined,
     }));
     try {
-      if (live) await sendQuote(live.id, lines);
+      await sendQuote(live.id, lines);
+      setActiveOrder(await getOrder(live.id));
       setIsSent(true);
+      setRevising(false);
       Toast.show({ type: "success", text1: "Đã gửi báo giá!", text2: "Chờ khách duyệt trên điện thoại…" });
     } catch (e: any) {
       setError(e.message ?? "Không gửi được báo giá.");
@@ -82,7 +180,10 @@ export default function QuoteCreateScreen() {
     setCompleting(true);
     setError(null);
     try {
-      if (live) await completeOrder(live.id);
+      const done = await completeOrder(live.id);
+      Toast.show({ type: "success", text1: `Đã hoàn tất ${done.orderCode}`, text2: "Đã ghi nhận thu tiền mặt từ khách." });
+      setActiveOrder(null);
+      void refreshPartner();
       router.replace("/(mechanic)/dashboard");
     } catch (e: any) {
       setError(e.message ?? "Không hoàn tất được.");
@@ -90,11 +191,29 @@ export default function QuoteCreateScreen() {
     }
   };
 
+  const handleCancel = () => {
+    Alert.alert(`Từ chối đơn ${live.orderCode}?`, "Đơn sẽ được hủy và trả khách về trạng thái chưa hoàn tất.", [
+      { text: "Giữ đơn", style: "cancel" },
+      {
+        text: "Từ chối đơn", style: "destructive", onPress: async () => {
+          try {
+            await cancelOrder(live.id, "Đối tác từ chối đơn sau khi đã nhận");
+            setActiveOrder(null);
+            void refreshPartner();
+            router.replace("/(mechanic)/dashboard");
+          } catch (e: any) {
+            setError(e.message ?? "Không thể từ chối đơn.");
+          }
+        },
+      },
+    ]);
+  };
+
   const renderGroup = (group: Group) => {
     const groupItems = items.filter((it) => it.group === group);
     if (groupItems.length === 0) return null;
     const meta = GROUP_META[group];
-    const subtotal = groupItems.reduce((s, it) => (it.checked ? s + it.price : s), 0);
+    const subtotal = groupItems.reduce((sum, it) => (it.checked ? sum + it.price : sum), 0);
     return (
       <View style={s.group} key={group}>
         <View style={s.groupHeader}>
@@ -111,6 +230,11 @@ export default function QuoteCreateScreen() {
             <Text style={[s.linePrice, it.price < 0 && s.linePriceDiscount]}>
               {it.price < 0 ? `-${formatVND(Math.abs(it.price))}` : formatVND(it.price)}
             </Text>
+            {editable && it.custom && (
+              <TouchableOpacity onPress={() => setItems((p) => p.filter((x) => x.id !== it.id))} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color="#9E9E9E" />
+              </TouchableOpacity>
+            )}
           </TouchableOpacity>
         ))}
       </View>
@@ -121,7 +245,7 @@ export default function QuoteCreateScreen() {
     <SafeAreaView style={s.safe}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity style={s.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={s.backBtn} onPress={() => router.replace("/(mechanic)/navigation")}>
           <Ionicons name="arrow-back" size={22} color="#212121" />
         </TouchableOpacity>
         <View style={s.headerCenter}>
@@ -136,43 +260,66 @@ export default function QuoteCreateScreen() {
         {/* Customer */}
         <View style={s.custCard}>
           <View style={{ flex: 1 }}>
-            <Text style={s.custLabel}>Khách hàng gặp nạn:</Text>
-            <Text style={s.custName}>{live?.contactName ?? "Trần Thị Mai Lan"} ({live?.contactPhone ?? live?.orderCode ?? "0908 123 456"})</Text>
-            <Text style={s.custSub}>Honda Vision • Biển số: 59-P1 888.88</Text>
+            <Text style={s.custLabel}>Khách hàng:</Text>
+            <Text style={s.custName}>{live.contactName ?? "Khách hàng"} ({live.contactPhone ?? live.orderCode})</Text>
+            <Text style={s.custSub}>{live.orderCode}</Text>
           </View>
-          <View style={s.custCheck}><Text style={s.custCheckText}>✓</Text></View>
-        </View>
-
-        {/* Diagnosis */}
-        <View style={s.diagCard}>
-          <Text style={s.diagLabel}>Chẩn đoán thực tế tại hiện trường:</Text>
-          <View style={s.diagInput}>
-            <TextInput
-              style={s.diagText}
-              value={diagnosis}
-              onChangeText={setDiagnosis}
-              multiline
-              editable={editable}
-              placeholder="Mô tả sự cố..."
-              placeholderTextColor="#9E9E9E"
-            />
-          </View>
-          <Text style={s.diagNote}>Nội dung này hiển thị trực tiếp lên điện thoại khách để khách duyệt minh bạch.</Text>
         </View>
 
         {/* Fee breakdown */}
         <View style={s.breakCard}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <Text style={s.breakTitle}>Bảng kê chi phí</Text>
-            <Text style={s.breakHint}>{editable ? "Bấm để chọn/bỏ" : "Đã gửi — không sửa"}</Text>
+            <Text style={s.breakHint}>
+              {editable ? "Bấm để chọn/bỏ" : `Đã gửi${live.quote?.revisionNo ? ` (bản ${live.quote.revisionNo})` : ""} — không sửa`}
+            </Text>
           </View>
-          {(["fixed", "parts", "extra"] as Group[]).map(renderGroup)}
+          {renderGroup("fixed")}
+          {travelFee > 0 && (
+            <View style={s.group}>
+              <View style={s.groupHeader}>
+                <Ionicons name="bicycle" size={16} color={partnerPalette.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.groupTitle}>Phí di chuyển</Text>
+                  <Text style={s.breakHint}>{travelKm} km × đơn giá hệ thống · tự động</Text>
+                </View>
+                <Text style={s.groupSubtotal}>{formatVND(travelFee)}</Text>
+              </View>
+            </View>
+          )}
+          {renderGroup("parts")}
+          {renderGroup("extra")}
+
+          {editable && (
+            <View style={s.addCard}>
+              <Text style={s.groupTitle}>Thêm hạng mục</Text>
+              <View style={s.typeRow}>
+                {([["PART", "Linh kiện"], ["SURCHARGE", "Phụ phí"], ["DISCOUNT", "Giảm giá"]] as const).map(([t, label]) => (
+                  <TouchableOpacity key={t} style={[s.typeChip, draftType === t && s.typeChipOn]} onPress={() => setDraftType(t)}>
+                    <Text style={[s.typeChipText, draftType === t && s.typeChipTextOn]}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput style={s.input} value={draftName} onChangeText={setDraftName} placeholder="Mô tả hạng mục (vd: Ruột xe 90/90-14)" placeholderTextColor="#9E9E9E" />
+              <View style={s.amountRow}>
+                <TextInput
+                  style={[s.input, { flex: 1 }]}
+                  value={draftAmount}
+                  onChangeText={(v) => setDraftAmount(v.replace(/[^0-9]/g, ""))}
+                  placeholder="Số tiền (₫)"
+                  placeholderTextColor="#9E9E9E"
+                  keyboardType="number-pad"
+                />
+                <TouchableOpacity style={[s.addBtn, !canAddDraft && s.addBtnDisabled]} onPress={addDraft} disabled={!canAddDraft}>
+                  <Text style={s.addBtnText}>Thêm</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
           {/* Total */}
           <View style={s.totalBox}>
-            <View>
-              <Text style={s.totalLabel}>Tổng báo giá gửi khách</Text>
-              <Text style={s.totalSub}>Đúng giá niêm yết hệ thống Fix&Go</Text>
-            </View>
+            <Text style={s.totalLabel}>Tổng báo giá gửi khách</Text>
             <Text style={s.totalAmount}>{formatVND(totalPrice)}</Text>
           </View>
         </View>
@@ -181,17 +328,24 @@ export default function QuoteCreateScreen() {
         {error && <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
 
         {editable ? (
-          <TouchableOpacity style={[s.sendBtn, sending && s.sendBtnLoading]} onPress={handleSend} disabled={sending}>
-            {sending ? <ActivityIndicator color="#FFF" />
-              : <><Ionicons name="send" size={20} color="#FFF" /><Text style={s.sendBtnText}>GỬI BÁO GIÁ CHO KHÁCH DUYỆT ({totalPrice.toLocaleString("vi-VN")} ₫)</Text></>
-            }
-          </TouchableOpacity>
+          <View style={{ gap: 10 }}>
+            <TouchableOpacity style={[s.sendBtn, sending && s.sendBtnLoading]} onPress={handleSend} disabled={sending}>
+              {sending ? <ActivityIndicator color="#FFF" />
+                : <><Ionicons name="send" size={20} color="#FFF" /><Text style={s.sendBtnText}>{revising ? "GỬI BÁO GIÁ BỔ SUNG" : "GỬI BÁO GIÁ CHO KHÁCH DUYỆT"} ({totalPrice.toLocaleString("vi-VN")} ₫)</Text></>
+              }
+            </TouchableOpacity>
+            {revising && (
+              <TouchableOpacity style={s.secondaryBtn} onPress={() => setRevising(false)}>
+                <Text style={s.secondaryBtnText}>Hủy sửa, giữ bản đã duyệt</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         ) : (
           <View style={{ gap: 10 }}>
-            {approved || !live ? (
+            {approved ? (
               <View style={s.approvedBanner}>
                 <Ionicons name="checkmark-circle" size={20} color="#2E7D32" />
-                <Text style={s.approvedText}>Khách đã chấp thuận báo giá {live?.quote?.totalAmount ? formatVND(live.quote?.totalAmount ?? 0) : "120.000 ₫"} trên ứng dụng!</Text>
+                <Text style={s.approvedText}>Khách đã chấp thuận báo giá{live.quote?.status === "APPROVED" ? ` ${formatVND(live.quote.totalAmount)}` : ""} trên ứng dụng!</Text>
               </View>
             ) : (
               <View style={s.waitingBanner}>
@@ -199,16 +353,32 @@ export default function QuoteCreateScreen() {
                 <Text style={s.waitingText}>Đã gửi báo giá — đang chờ khách duyệt trên điện thoại…</Text>
               </View>
             )}
+            {approved && (
+              <TouchableOpacity
+                style={s.secondaryBtn}
+                onPress={() => {
+                  if (live.quote?.status === "APPROVED") setItems(linesFromApproved(live.callOutFee, live.quote.items));
+                  setRevising(true);
+                }}
+              >
+                <Text style={s.secondaryBtnText}>Có phát sinh? Gửi báo giá bổ sung (khách duyệt lại)</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
-              style={[s.completeBtn, (completing || (live && !approved)) && s.completeBtnDisabled]}
+              style={[s.completeBtn, (completing || !approved) && s.completeBtnDisabled]}
               onPress={handleComplete}
-              disabled={completing || (live !== null && !approved)}
+              disabled={completing || !approved}
             >
               {completing
                 ? <ActivityIndicator color="#FFF" />
                 : <><Ionicons name="checkmark-circle" size={22} color="#FFF" /><Text style={s.completeBtnText}>HOÀN TẤT SỬA CHỮA & THU TIỀN</Text></>
               }
             </TouchableOpacity>
+            {canCancel && (
+              <TouchableOpacity style={s.cancelBtn} onPress={handleCancel}>
+                <Text style={s.cancelBtnText}>TỪ CHỐI ĐƠN</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </ScrollView>
@@ -229,13 +399,21 @@ const s = StyleSheet.create({
   custLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   custName: { fontSize: 14, fontWeight: "700", color: "#212121", marginTop: 2 },
   custSub: { fontSize: 12, color: "#757575", marginTop: 2 },
-  custCheck: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#E8F5E9", alignItems: "center", justifyContent: "center" },
-  custCheckText: { fontSize: 18, color: "#2E7D32", fontWeight: "700" },
-  diagCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
-  diagLabel: { fontSize: 13, fontWeight: "700", color: "#212121" },
-  diagInput: { backgroundColor: "#F5F5F5", borderRadius: 10, padding: 10 },
-  diagText: { fontSize: 13, color: "#212121", minHeight: 50, textAlignVertical: "top" },
-  diagNote: { fontSize: 11, color: "#757575" },
+  addCard: { borderWidth: 1, borderColor: "#BBDEFB", borderStyle: "dashed", borderRadius: 12, padding: 12, gap: 8, marginTop: 6 },
+  typeRow: { flexDirection: "row", gap: 6 },
+  typeChip: { flex: 1, minHeight: 36, borderRadius: 10, backgroundColor: "#F5F5F5", alignItems: "center", justifyContent: "center" },
+  typeChipOn: { backgroundColor: partnerPalette.accent },
+  typeChipText: { fontSize: 12, fontWeight: "700", color: "#424242" },
+  typeChipTextOn: { color: "#FFF" },
+  input: { minHeight: 42, borderRadius: 10, backgroundColor: "#F5F5F5", paddingHorizontal: 12, fontSize: 13, color: "#212121" },
+  amountRow: { flexDirection: "row", gap: 8 },
+  addBtn: { paddingHorizontal: 16, minHeight: 42, borderRadius: 10, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
+  addBtnDisabled: { opacity: 0.4 },
+  addBtnText: { fontSize: 13, fontWeight: "700", color: "#FFF" },
+  secondaryBtn: { minHeight: 46, borderRadius: 12, backgroundColor: "#F5F5F5", alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
+  secondaryBtnText: { textAlign: "center", fontSize: 13, fontWeight: "700", color: "#212121" },
+  cancelBtn: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: "rgba(217,45,32,0.4)", alignItems: "center", justifyContent: "center" },
+  cancelBtnText: { fontSize: 13, fontWeight: "700", color: "#D92D20" },
   breakCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: "#E0E0E0", gap: 6 },
   breakTitle: { fontSize: 14, fontWeight: "700", color: "#212121" },
   breakHint: { fontSize: 11, color: "#757575" },
@@ -252,7 +430,6 @@ const s = StyleSheet.create({
   linePriceDiscount: { color: "#2E7D32" },
   totalBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, marginTop: 8 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
-  totalSub: { fontSize: 11, color: "#2E7D32" },
   totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
   errorBox: { backgroundColor: "#FFEBEE", borderRadius: 10, padding: 12 },
   errorText: { fontSize: 13, color: "#E53935" },

@@ -45,7 +45,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:layout": "node --test scripts/responsive-layout.test.cjs"
+    "test:layout": "node --test scripts/responsive-layout.test.cjs",
+    "test:flow": "node --test scripts/order-route.test.cjs"
   },
   "private": true
 }
