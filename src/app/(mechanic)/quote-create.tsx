@@ -192,17 +192,17 @@ export default function QuoteCreateScreen() {
   };
 
   const handleCancel = () => {
-    Alert.alert(`Từ chối đơn ${live.orderCode}?`, "Đơn sẽ được hủy và trả khách về trạng thái chưa hoàn tất.", [
+    Alert.alert(`Hủy đơn ${live.orderCode}?`, "Đơn của khách sẽ bị huỷ.", [
       { text: "Giữ đơn", style: "cancel" },
       {
-        text: "Từ chối đơn", style: "destructive", onPress: async () => {
+        text: "Hủy đơn", style: "destructive", onPress: async () => {
           try {
-            await cancelOrder(live.id, "Đối tác từ chối đơn sau khi đã nhận");
+            await cancelOrder(live.id, "Đối tác hủy đơn");
             setActiveOrder(null);
             void refreshPartner();
             router.replace("/(mechanic)/dashboard");
           } catch (e: any) {
-            setError(e.message ?? "Không thể từ chối đơn.");
+            setError(e.message ?? "Không thể hủy đơn.");
           }
         },
       },
@@ -376,7 +376,7 @@ export default function QuoteCreateScreen() {
             </TouchableOpacity>
             {canCancel && (
               <TouchableOpacity style={s.cancelBtn} onPress={handleCancel}>
-                <Text style={s.cancelBtnText}>TỪ CHỐI ĐƠN</Text>
+                <Text style={s.cancelBtnText}>HỦY ĐƠN</Text>
               </TouchableOpacity>
             )}
           </View>

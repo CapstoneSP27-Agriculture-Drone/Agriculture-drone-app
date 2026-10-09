@@ -17,6 +17,7 @@ import { getOrder, Order } from "../../api/orders";
 import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
+import { currentPartnerPosition, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
 import { usePartnerPolling } from "../../hooks/use-partner-polling";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 
@@ -32,6 +33,7 @@ export default function MechanicDashboardScreen() {
   const [now, setNow] = useState(() => Date.now());
 
   usePartnerPolling();
+  usePartnerLocationPing(profile?.availability === "ONLINE" && profile.verificationStatus === "APPROVED");
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -44,7 +46,9 @@ export default function MechanicDashboardScreen() {
     getPartnerMe()
       .then(async (p) => {
         if (!cancelled && p.verificationStatus === "APPROVED" && p.availability === "OFFLINE") {
-          await updatePresence("ONLINE");
+          // GPS that neu co (EXPO_PUBLIC_PARTNER_GPS=off de test 1 may); khong co thi giu vi tri da luu.
+          const pos = await currentPartnerPosition();
+          await updatePresence("ONLINE", pos?.lat, pos?.lng);
           await refreshPartner();
         }
       })
@@ -78,7 +82,9 @@ export default function MechanicDashboardScreen() {
     setLiveError(null);
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     try {
-      const accepted = await acceptOffer(offer.assignmentId);
+      // Moc tinh phi di chuyen = vi tri tho luc bam nhan: GPS that neu co, neu khong BE dung vi tri da luu.
+      const pos = await currentPartnerPosition();
+      const accepted = await acceptOffer(offer.assignmentId, pos ?? undefined);
       await openOrder(await getOrder(accepted.orderId));
       void refreshPartner();
     } catch (e: unknown) {
@@ -111,8 +117,12 @@ export default function MechanicDashboardScreen() {
     setTogglingReady(true);
     setLiveError(null);
     try {
-      await updatePresence(isReady ? "OFFLINE" : "ONLINE");
+      const pos = isReady ? null : await currentPartnerPosition();
+      await updatePresence(isReady ? "OFFLINE" : "ONLINE", pos?.lat, pos?.lng);
       await refreshPartner();
+      if (!isReady && PARTNER_GPS_ENABLED && !pos) {
+        Toast.show({ type: "info", text1: "Chưa lấy được vị trí", text2: "Hãy bật định vị để nhận đơn gần bạn." });
+      }
       Toast.show({ type: "info", text1: isReady ? "Tạm nghỉ — không nhận đơn mới" : "Bạn đang sẵn sàng nhận đơn" });
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không đổi được trạng thái.");
@@ -122,6 +132,8 @@ export default function MechanicDashboardScreen() {
   };
 
   const errorMessage = liveError ?? partnerError;
+  // Chua du giay to (tho vua vao tiem qua loi moi) hoac ho so bi tu choi: cho nop / nop lai.
+  const needsDocuments = !!profile && profile.verificationStatus !== "APPROVED" && (profile.verificationStatus === "REJECTED" || (profile.documents?.length ?? 0) < 3);
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -148,6 +160,12 @@ export default function MechanicDashboardScreen() {
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!!errorMessage && (
           <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#E53935" /><Text style={s.errorText}>{errorMessage}</Text></View>
+        )}
+        {needsDocuments && (
+          <TouchableOpacity style={s.docsBtn} onPress={() => router.push("/(mechanic)/documents")} accessibilityRole="button" activeOpacity={0.85}>
+            <Ionicons name="cloud-upload-outline" size={20} color="#FFF" />
+            <Text style={s.docsBtnText}>{profile?.verificationStatus === "REJECTED" ? "Gửi lại giấy tờ" : "Bổ sung giấy tờ"}</Text>
+          </TouchableOpacity>
         )}
 
         {/* Đơn đang thực hiện */}
@@ -263,6 +281,8 @@ export default function MechanicDashboardScreen() {
 }
 
 const s = StyleSheet.create({
+  docsBtn: { minHeight: 48, borderRadius: 14, backgroundColor: partnerPalette.accent, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  docsBtnText: { color: "#FFF", fontSize: 14, fontWeight: "800" },
   safe: { flex: 1, backgroundColor: "#F8FAFC" },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#FFF", borderBottomWidth: 1, borderBottomColor: "#F0F0F0" },
   headerLeft: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 10 },

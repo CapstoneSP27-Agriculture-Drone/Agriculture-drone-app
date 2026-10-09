@@ -12,6 +12,8 @@ export interface PartnerProfile {
   verificationStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
   availability: 'ONLINE' | 'BUSY' | 'OFFLINE';
   serviceCodes: string[];
+  /** Giay to KYC da nop (loai + trang thai doi chieu); khong co anh. */
+  documents?: { id: string; documentType: string; reviewStatus: string }[];
 }
 export interface RegisterPartnerInput {
   fullName: string;
@@ -96,3 +98,15 @@ export const completeOrder = (orderId: string) => api<Order>(`/orders/${orderId}
 export const listStaff = () => api<Staff[]>('/partner/shop/staff');
 export const inviteStaff = (phone: string, fullName: string) =>
   api<Staff[]>('/partner/shop/staff', { method: 'POST', body: { phone, fullName } });
+
+/** Nop / nop lai bo giay to KYC cho ho so doi tac da co (tho vao tiem qua loi moi, hoac tho bi tu choi) -> ho so ve PENDING. */
+export const submitPartnerDocuments = (documents: RegisterPartnerInput['documents']) =>
+  api<PartnerProfile>('/partner/me/documents', { method: 'PUT', body: { documents } });
+
+/** Tho rut khoi don da nhan truoc khi toi noi: don duoc phat lai cho tho khac, khach khong bi huy. */
+export const withdrawOrder = (orderId: string, reason?: string) =>
+  api<void>(`/orders/${orderId}/withdraw`, { method: 'POST', body: reason ? { reason } : undefined });
+
+/** Gui vi tri dinh ky khi dang truc. Chi doi vi tri, khong doi ONLINE/BUSY (khac updatePresence). */
+export const updateLocation = (lat: number, lng: number) =>
+  api<void>('/partner/me/location', { method: 'PUT', body: { lat, lng } });

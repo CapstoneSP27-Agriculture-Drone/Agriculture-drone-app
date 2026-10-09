@@ -7,12 +7,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
+import { InvitationsCard } from '../../components/InvitationsCard';
 
 const customer = AuthPalettes.customer;
 
 export default function ProfileScreen() {
   const layout = useResponsiveLayout();
-  const { user, handleLogout: logout } = useAuth();
+  const { user, handleLogout: logout, refreshAccount } = useAuth();
 
   const handleLogout = () => {
     Alert.alert('Đăng xuất?', 'Bạn có chắc muốn thoát tài khoản?', [
@@ -59,6 +60,8 @@ export default function ProfileScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color="#98A2B3" />
         </TouchableOpacity>
+
+        <InvitationsCard onJoined={() => void refreshAccount()} />
 
         <View style={styles.sectionTitleRow}>
           <Text style={styles.sectionTitle}>Thiết lập & hỗ trợ</Text>

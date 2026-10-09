@@ -6,15 +6,23 @@ import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
+import { InvitationsCard } from '../../components/InvitationsCard';
+import { leaveShop } from '../../api/invitations';
 
 const partnerPalette = AuthPalettes.partner;
 
 export default function PartnerProfileScreen() {
   const layout = useResponsiveLayout();
-  const { profile, user, stats, handleLogout } = useAuth();
+  const { profile, user, stats, handleLogout, refreshAccount, refreshPartner } = useAuth();
   const isShop = profile?.partnerType === 'SHOP';
   const roleLabel = isShop ? 'Chủ tiệm sửa xe' : profile?.partnerType === 'SHOP_STAFF' ? 'Nhân viên tiệm' : 'Thợ cá nhân';
   const verification = profile?.verificationStatus === 'APPROVED' ? 'Hồ sơ đã được duyệt' : 'Hồ sơ đang chờ duyệt';
+
+  const leave = () =>
+    Alert.alert('Rời khỏi tiệm?', 'Bạn vẫn giữ tài khoản và có thể nhận đơn độc lập.', [
+      { text: 'Ở lại', style: 'cancel' },
+      { text: 'Rời khỏi tiệm', style: 'destructive', onPress: async () => { try { await leaveShop(); await refreshPartner(); await refreshAccount(); } catch (e: unknown) { Alert.alert('Không rời được tiệm', e instanceof Error ? e.message : ''); } } },
+    ]);
 
   const logout = () => Alert.alert('Đăng xuất?', 'Bạn có chắc muốn thoát tài khoản đối tác?', [{ text: 'Hủy', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: handleLogout }]);
 
@@ -33,6 +41,11 @@ export default function PartnerProfileScreen() {
           { icon: 'briefcase-outline', label: 'Mô hình hợp tác', value: isShop ? 'Tiệm sửa xe' : 'Thợ cá nhân' },
           { icon: 'settings-outline', label: 'Dịch vụ nhận', value: `${profile?.serviceCodes?.length ?? 0} dịch vụ` },
         ].map((item, index, list) => <View key={item.label} style={[styles.menuItem, index < list.length - 1 && styles.menuDivider]}><View style={styles.menuIcon}><Ionicons name={item.icon as any} size={19} color={partnerPalette.accent} /></View><View style={styles.menuCopy}><Text style={styles.menuLabel}>{item.label}</Text><Text style={styles.menuValue}>{item.value}</Text></View></View>)}</View>
+
+        {profile?.partnerType === 'INDIVIDUAL' && <InvitationsCard onJoined={() => void refreshAccount()} />}
+        {profile?.partnerType === 'SHOP_STAFF' && (
+          <TouchableOpacity style={styles.leaveButton} onPress={leave} accessibilityRole="button"><Ionicons name="exit-outline" size={20} color="#172033" /><Text style={styles.leaveText}>Rời khỏi tiệm</Text></TouchableOpacity>
+        )}
 
         <TouchableOpacity style={styles.logoutButton} onPress={logout}><Ionicons name="log-out-outline" size={20} color="#D92D20" /><Text style={styles.logoutText}>Đăng xuất tài khoản</Text></TouchableOpacity>
       </ScrollView>
@@ -68,6 +81,8 @@ const styles = StyleSheet.create({
   menuCopy: { flex: 1, gap: 2 },
   menuLabel: { color: '#344054', fontSize: 13, fontWeight: '800' },
   menuValue: { flexShrink: 1, textAlign: 'right', color: '#98A2B3', fontSize: 11 },
+  leaveButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7EC' },
+  leaveText: { color: '#172033', fontSize: 14, fontWeight: '800' },
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
   logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
 });

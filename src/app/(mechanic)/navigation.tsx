@@ -13,8 +13,7 @@ import Toast from "react-native-toast-message";
 import { useAuth } from "../../stores/AuthContext";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
-import { arriveAtOrder, startChecking } from "../../api/partner";
-import { cancelOrder } from "../../api/orders";
+import { arriveAtOrder, startChecking, withdrawOrder } from "../../api/partner";
 
 const partnerPalette = AuthPalettes.partner;
 
@@ -51,21 +50,22 @@ export default function MechanicNavigationScreen() {
     }
   };
 
-  const handleCancel = () => {
+  // Truoc khi toi noi: tho RUT khoi don, don duoc phat lai cho tho khac va khach khong bi huy.
+  const handleWithdraw = () => {
     Alert.alert(
-      `Từ chối đơn ${live.orderCode}?`,
-      "Đơn sẽ được hủy và trả khách về trạng thái chưa hoàn tất.",
+      `Rút khỏi đơn ${live.orderCode}?`,
+      "Đơn sẽ được chuyển cho thợ khác, khách không bị huỷ và bạn sẽ không được mời lại đơn này.",
       [
         { text: "Giữ đơn", style: "cancel" },
         {
-          text: "Từ chối đơn", style: "destructive", onPress: async () => {
+          text: "Rút khỏi đơn", style: "destructive", onPress: async () => {
             try {
-              await cancelOrder(live.id, "Đối tác từ chối đơn sau khi đã nhận");
+              await withdrawOrder(live.id, "Đối tác rút khỏi đơn");
               setActiveOrder(null);
               void refreshPartner();
               router.replace("/(mechanic)/dashboard");
             } catch (e: any) {
-              Toast.show({ type: "error", text1: "Lỗi", text2: e.message ?? "Không thể từ chối đơn." });
+              Toast.show({ type: "error", text1: "Lỗi", text2: e.message ?? "Không thể rút khỏi đơn." });
             }
           },
         },
@@ -151,9 +151,9 @@ export default function MechanicNavigationScreen() {
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity style={s.cancelBtn} onPress={handleCancel}>
+        <TouchableOpacity style={s.cancelBtn} onPress={handleWithdraw} accessibilityRole="button">
           <Ionicons name="close-circle-outline" size={19} color="#D92D20" />
-          <Text style={s.cancelBtnText}>TỪ CHỐI ĐƠN</Text>
+          <Text style={s.cancelBtnText}>RÚT KHỎI ĐƠN</Text>
         </TouchableOpacity>
       </View>
       </ScrollView>

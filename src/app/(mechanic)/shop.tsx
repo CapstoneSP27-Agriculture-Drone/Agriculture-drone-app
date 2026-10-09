@@ -9,6 +9,7 @@ import { usePartnerPolling } from '../../hooks/use-partner-polling';
 import { formatVND } from '../../domain/money';
 import { PARTNER_ORDER_STATUS_LABEL } from '../../domain/status';
 import { useAuth } from '../../stores/AuthContext';
+import { ShopStaffSection } from '../../components/ShopStaffSection';
 
 const partnerPalette = AuthPalettes.partner;
 
@@ -33,6 +34,8 @@ export default function ShopOwnerScreen() {
           <View style={styles.statCard}><View style={styles.statIcon}><Ionicons name="cash-outline" size={18} color={partnerPalette.accent} /></View><Text style={styles.statLabel}>DOANH THU</Text><Text style={styles.statValue}>{formatVND(stats?.earnedToday ?? 0)}</Text></View>
           <View style={styles.statCard}><View style={styles.statIcon}><Ionicons name="construct-outline" size={18} color={partnerPalette.accent} /></View><Text style={styles.statLabel}>ĐƠN HOÀN TẤT</Text><Text style={styles.statValue}>{stats?.completedToday ?? 0}</Text><Text style={styles.statSub}>{stats?.activeJobs ?? 0} đơn đang xử lý</Text></View>
         </View>
+
+        <View style={{ marginHorizontal: layout.gutter }}><ShopStaffSection approved={profile?.verificationStatus === 'APPROVED'} /></View>
 
         <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}><Text style={styles.sectionTitle}>Đơn đang xử lý</Text></View>
         {jobs.length === 0 ? (
