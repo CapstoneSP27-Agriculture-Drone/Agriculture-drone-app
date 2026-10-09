@@ -14,6 +14,7 @@ import { DEFAULT_MECHANIC } from "../../constants/data";
 import { confirmOrder, cancelOrder } from "../../api/orders";
 import { formatVND } from "../../domain/money";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const customerPalette = AuthPalettes.customer;
 
@@ -27,6 +28,7 @@ const DEMO_LINES: LineItem[] = [
 ];
 
 export default function QuoteReviewScreen() {
+  const layout = useResponsiveLayout();
   const { currentOrder, setCurrentOrder } = useAuth();
   const live = currentOrder;
   const quote = live?.quote;
@@ -73,7 +75,7 @@ export default function QuoteReviewScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Status chip */}
         <View style={s.chipRow}>
           <View style={s.chip}><View style={s.chipDot} /><Text style={s.chipText}>Đã hoàn tất giám định tại chỗ</Text></View>
@@ -99,7 +101,7 @@ export default function QuoteReviewScreen() {
           </View>
           <View style={s.diagRow}>
             <Ionicons name="build" size={18} color={customerPalette.accent} />
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={s.diagLabel}>Chẩn đoán sự cố:</Text>
               <Text style={s.diagText}>Thủng lốp do đinh tán • Cần vá nấm chịu lực chuyên dụng</Text>
             </View>
@@ -108,7 +110,7 @@ export default function QuoteReviewScreen() {
 
         {/* Breakdown */}
         <View style={s.card}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#E0E0E0", marginBottom: 12 }}>
+          <View style={{ flexDirection: "row", flexWrap: 'wrap', gap: 8, justifyContent: "space-between", paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#E0E0E0", marginBottom: 12 }}>
             <Text style={s.breakdownTitle}>Bảng kê chi tiết</Text>
             <Text style={s.orderCode}>{live?.orderCode ?? "Mã: #FG-8821"}</Text>
           </View>
@@ -116,7 +118,7 @@ export default function QuoteReviewScreen() {
             <View key={i} style={[s.lineRow, item.isDiscount && s.lineDiscount]}>
               <View style={s.lineLeft}>
                 <View style={s.lineNum}><Text style={s.lineNumText}>{item.num}</Text></View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={s.lineName}>{item.name}</Text>
                   <Text style={s.lineSub}>{item.sub}</Text>
                 </View>
@@ -148,8 +150,8 @@ export default function QuoteReviewScreen() {
 
         {/* Actions */}
         {error && <Text style={s.errorText}>{error}</Text>}
-        <View style={s.actionsRow}>
-          <TouchableOpacity style={s.declineBtn} onPress={handleDecline}>
+        <View style={[s.actionsRow, layout.isCompact && { flexDirection: 'column' }]}>
+          <TouchableOpacity style={[s.declineBtn, layout.isCompact && { width: '100%' }]} onPress={handleDecline}>
             <Text style={s.declineBtnTitle}>Từ chối</Text>
             <Text style={s.declineBtnSub}>Phí: {formatVND(callOutFee)}</Text>
           </TouchableOpacity>
@@ -169,10 +171,10 @@ export default function QuoteReviewScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#FFF7ED" },
   scroll: { padding: 16, gap: 14 },
-  chipRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(46,125,50,0.1)", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  chipRow: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  chip: { maxWidth: '100%', flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(46,125,50,0.1)", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
   chipDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#2E7D32" },
-  chipText: { fontSize: 11, color: "#2E7D32", fontWeight: "700", textTransform: "uppercase" },
+  chipText: { flexShrink: 1, fontSize: 11, color: "#2E7D32", fontWeight: "700", textTransform: "uppercase" },
   protectRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   protectText: { fontSize: 12, color: "#2E7D32", fontWeight: "600" },
   title: { fontSize: 26, fontWeight: "800", color: "#212121" },
@@ -180,7 +182,7 @@ const s = StyleSheet.create({
   card: { backgroundColor: "#FFF", borderRadius: 16, padding: 14, gap: 10, shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 6, elevation: 2, borderWidth: 1, borderColor: "#E0E0E0" },
   mechRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: { width: 56, height: 56, borderRadius: 28 },
-  mechName: { fontSize: 16, fontWeight: "700", color: "#212121" },
+  mechName: { flexShrink: 1, fontSize: 16, fontWeight: "700", color: "#212121" },
   starBadge: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: customerPalette.soft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   starText: { fontSize: 13, fontWeight: "700", color: customerPalette.accent },
   teamText: { fontSize: 12, color: "#757575" },
@@ -196,9 +198,9 @@ const s = StyleSheet.create({
   lineNumText: { fontSize: 11, fontWeight: "700", color: "#757575" },
   lineName: { fontSize: 13, color: "#212121", fontWeight: "500" },
   lineSub: { fontSize: 11, color: "#9E9E9E" },
-  lineAmount: { fontSize: 14, fontWeight: "700", color: "#212121" },
+  lineAmount: { flexShrink: 1, maxWidth: '40%', textAlign: 'right', fontSize: 14, fontWeight: "700", color: "#212121" },
   lineAmountDiscount: { color: "#2E7D32" },
-  totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14 },
+  totalBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 12, color: "#9E9E9E", marginTop: 2 },
   totalAmount: { fontSize: 26, fontWeight: "800", color: customerPalette.accent },
@@ -208,11 +210,11 @@ const s = StyleSheet.create({
   warrantyBody: { fontSize: 12, color: "#424242", lineHeight: 18 },
   errorText: { fontSize: 13, color: "#E53935", textAlign: "center", fontWeight: "600" },
   actionsRow: { flexDirection: "row", gap: 10 },
-  declineBtn: { width: "32%", height: 56, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
+  declineBtn: { width: "32%", minHeight: 56, padding: 10, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
   declineBtnTitle: { fontSize: 14, fontWeight: "700", color: "#212121" },
   declineBtnSub: { fontSize: 11, color: "#9E9E9E" },
-  acceptBtn: { flex: 1, height: 56, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, shadowColor: customerPalette.accent, shadowOpacity: 0.35, shadowRadius: 10, elevation: 5 },
+  acceptBtn: { flex: 1, minHeight: 56, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, shadowColor: customerPalette.accent, shadowOpacity: 0.35, shadowRadius: 10, elevation: 5 },
   acceptBtnDone: { backgroundColor: "#2E7D32" },
-  acceptBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
+  acceptBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: "700", color: "#FFF" },
   safetyNote: { fontSize: 11, color: "#9E9E9E", textAlign: "center" },
 });

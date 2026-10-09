@@ -6,11 +6,13 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 
 const customer = AuthPalettes.customer;
 
 export default function ProfileScreen() {
+  const layout = useResponsiveLayout();
   const { user, handleLogout: logout } = useAuth();
 
   const handleLogout = () => {
@@ -30,7 +32,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
+      <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View style={styles.header}>
           <View>
             <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
@@ -113,17 +115,17 @@ const styles = StyleSheet.create({
   avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   avatarImage: { width: '100%', height: '100%' },
   verifiedDot: { position: 'absolute', bottom: -2, right: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: '#198754', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
-  userCopy: { flex: 1, gap: 4 },
+  userCopy: { flex: 1, minWidth: 0, gap: 4 },
   userName: { color: '#172033', fontSize: 18, fontWeight: '900' },
   verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  userSub: { color: '#198754', fontSize: 11, fontWeight: '700' },
+  userSub: { flexShrink: 1, color: '#198754', fontSize: 11, fontWeight: '700' },
   tierBadge: { alignSelf: 'flex-start', backgroundColor: '#FFF7ED', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   tierText: { color: '#B54708', fontSize: 10, fontWeight: '800' },
   statsCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 15, borderWidth: 1, borderColor: '#EEF2F6' },
   statItem: { flex: 1, alignItems: 'center', gap: 3, borderRightWidth: 1, borderRightColor: '#F1F5F9' },
   statValue: { color: customer.accent, fontSize: 20, fontWeight: '900' },
   statLabel: { color: '#98A2B3', fontSize: 10, textAlign: 'center', fontWeight: '700' },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
+  sectionTitleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
   sectionHint: { color: '#98A2B3', fontSize: 11 },
   menuCard: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', overflow: 'hidden' },

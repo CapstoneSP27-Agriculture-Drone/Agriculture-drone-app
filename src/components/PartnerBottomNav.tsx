@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { AuthPalettes } from '../constants/theme';
+import { useResponsiveLayout } from '../hooks/use-responsive-layout';
 
 export type PartnerTab = 'home' | 'income' | 'reviews' | 'profile';
 
@@ -15,11 +16,13 @@ const TABS: Array<{ key: PartnerTab; label: string; icon: keyof typeof Ionicons.
 ];
 
 export default function PartnerBottomNav({ active, homeRoute }: { active: PartnerTab; homeRoute?: string }) {
+  const layout = useResponsiveLayout();
   const insets = useSafeAreaInsets();
   const accent = AuthPalettes.partner.accent;
 
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={[styles.row, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
       {TABS.map((tab) => {
         const selected = tab.key === active;
         return (
@@ -34,25 +37,24 @@ export default function PartnerBottomNav({ active, homeRoute }: { active: Partne
             <View style={[styles.iconWrap, selected && { backgroundColor: AuthPalettes.partner.soft }]}>
               <Ionicons name={tab.icon} size={21} color={selected ? accent : '#98A2B3'} />
             </View>
-            <Text style={[styles.label, selected && { color: accent, fontWeight: '800' }]}>{tab.label}</Text>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.label, selected && { color: accent, fontWeight: '800' }]}>{tab.label}</Text>
           </TouchableOpacity>
         );
       })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-around',
     borderTopWidth: 1,
     borderTopColor: '#EAECF0',
     backgroundColor: '#FFFFFF',
     paddingTop: 8,
   },
-  item: { flex: 1, alignItems: 'center', gap: 2 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-around' },
+  item: { flex: 1, minHeight: 44, alignItems: 'center', gap: 2 },
   iconWrap: { minWidth: 42, minHeight: 30, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 11, color: '#98A2B3', fontWeight: '600' },
+  label: { fontSize: 11, color: '#98A2B3', fontWeight: '600', textAlign: 'center' },
 });

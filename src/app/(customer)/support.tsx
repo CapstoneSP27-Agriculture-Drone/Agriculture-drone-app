@@ -4,18 +4,20 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 const customer = AuthPalettes.customer;
 
 export default function SupportScreen() {
+  const layout = useResponsiveLayout();
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton} accessibilityLabel="Quay lại">
             <Ionicons name="arrow-back" size={22} color="#172033" />
           </TouchableOpacity>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.eyebrow}>FIX&GO</Text>
             <Text style={styles.title}>Hỗ trợ khách hàng</Text>
           </View>
@@ -63,7 +65,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: '#172033', fontSize: 19, fontWeight: '900', textAlign: 'center' },
   cardBody: { color: '#667085', fontSize: 13, lineHeight: 19, textAlign: 'center' },
   callButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', width: '100%', marginTop: 8, paddingVertical: 14, gap: 8, backgroundColor: customer.accent, borderRadius: 14 },
-  callButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  callButtonText: { flexShrink: 1, textAlign: 'center', color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
   infoCard: { flexDirection: 'row', alignItems: 'flex-start', padding: 16, gap: 11, backgroundColor: '#ECFDF3', borderRadius: 16 },
   infoCopy: { flex: 1, gap: 3 },
   infoTitle: { color: '#087443', fontSize: 14, fontWeight: '900' },

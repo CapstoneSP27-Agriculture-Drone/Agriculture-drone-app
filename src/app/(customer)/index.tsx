@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { PILOT_LOCATION, SERVICES } from '../../constants/data';
 import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
@@ -43,6 +44,7 @@ const DEFAULT_MAP_REGION = {
 };
 
 export default function HomeScreen() {
+  const layout = useResponsiveLayout();
   const { currentOrder } = useAuth();
   const mapRef = useRef<MapView | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
@@ -115,12 +117,12 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, layout.contentStyle]}
         showsVerticalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
         nestedScrollEnabled
       >
-        <View style={styles.hero}>
+        <View style={[styles.hero, { paddingHorizontal: layout.gutter }]}>
           <View style={styles.heroHeader}>
             <View style={styles.brandRow}>
               <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
@@ -136,7 +138,7 @@ export default function HomeScreen() {
 
         </View>
 
-        <TouchableOpacity style={styles.locationCard} onPress={handleEditAddress} activeOpacity={0.85}>
+        <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
           <View style={styles.locationIcon}>
             <Ionicons name="navigate" size={19} color={customer.accent} />
           </View>
@@ -168,7 +170,7 @@ export default function HomeScreen() {
           </View>
         </TouchableOpacity>
 
-        <View style={styles.mapCard}>
+        <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
           <MapView
             ref={mapRef}
             style={StyleSheet.absoluteFill}
@@ -209,7 +211,7 @@ export default function HomeScreen() {
         </View>
 
         {currentOrder && (
-          <TouchableOpacity style={styles.activeOrderCard} onPress={openCurrentOrder} activeOpacity={0.85}>
+          <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={openCurrentOrder} activeOpacity={0.85}>
             <View style={styles.activeOrderIcon}><Ionicons name="time" size={20} color={customer.accent} /></View>
             <View style={styles.activeOrderCopy}>
               <Text style={styles.eyebrow}>YÊU CẦU ĐANG XỬ LÝ</Text>
@@ -220,19 +222,19 @@ export default function HomeScreen() {
           </TouchableOpacity>
         )}
 
-        <View style={styles.sectionHeader}>
-          <View>
+        <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
+          <View style={{ flex: 1 }}>
             <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
             <Text style={styles.sectionSubtitle}>Chạm để gọi thợ gần bạn</Text>
           </View>
           <Ionicons name="arrow-down" size={18} color="#98A2B3" />
         </View>
 
-        <View style={styles.serviceGrid}>
+        <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
           {SERVICES.map((service) => (
             <TouchableOpacity
               key={service.id}
-              style={styles.serviceCard}
+              style={[styles.serviceCard, { width: layout.cardWidth, padding: layout.isCompact ? 10 : 13 }]}
               onPress={() => handleSelectService(service)}
               activeOpacity={0.82}
             >
@@ -240,8 +242,8 @@ export default function HomeScreen() {
                 <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
                 {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
               </View>
-              <Text style={styles.serviceName} numberOfLines={2}>{service.name}</Text>
-              <Text style={styles.serviceDesc} numberOfLines={1}>{service.desc}</Text>
+              <Text style={styles.serviceName}>{service.name}</Text>
+              <Text style={styles.serviceDesc}>{service.desc}</Text>
               <View style={styles.serviceFooter}>
                 <Text style={styles.fromText}>Giá từ</Text>
                 <Text style={styles.servicePrice}>{service.priceDisplay}<Text style={styles.currency}> ₫</Text></Text>
@@ -294,7 +296,7 @@ const styles = StyleSheet.create({
   serviceBadgeText: { color: '#087443', fontSize: 9, fontWeight: '900', textAlign: 'center' },
   serviceName: { color: '#172033', fontSize: 14, lineHeight: 18, fontWeight: '800' },
   serviceDesc: { color: '#98A2B3', fontSize: 11, marginTop: 3 },
-  serviceFooter: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  serviceFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
   fromText: { color: '#98A2B3', fontSize: 10, fontWeight: '700' },
   servicePrice: { color: customer.accent, fontSize: 16, fontWeight: '900' },
   currency: { fontSize: 10 },

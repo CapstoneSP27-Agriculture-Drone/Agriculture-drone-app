@@ -7,7 +7,7 @@
 import { useRef, useState } from "react";
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, ActivityIndicator, Alert, Image,
+  ScrollView, ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -22,6 +22,7 @@ import { createOrder } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const MAX_PHOTOS = 6;
 const customerPalette = AuthPalettes.customer;
@@ -30,6 +31,7 @@ const FALLBACK_COORDINATE = { latitude: 10.87, longitude: 106.803 };
 type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
 
 export default function ConfirmScreen() {
+  const layout = useResponsiveLayout();
   const { serviceId, address, lat, lng, gpsAccuracy } = useLocalSearchParams<{
     serviceId: string; address: string; lat: string; lng: string; gpsAccuracy: string;
   }>();
@@ -142,9 +144,10 @@ export default function ConfirmScreen() {
         <Text style={s.topTitle}>Cứu hộ khẩn cấp</Text>
         <View style={s.topSpacer} />
       </View>
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={[s.scroll, layout.contentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} nestedScrollEnabled>
         {/* Bản đồ vị trí sự cố */}
-        <View style={s.mapPlaceholder}>
+        <View style={[s.mapPlaceholder, { height: layout.mapHeight }]}>
           <MapView
             ref={mapRef}
             style={StyleSheet.absoluteFill}
@@ -176,7 +179,7 @@ export default function ConfirmScreen() {
         </View>
 
         {/* Sheet content */}
-        <View style={s.sheet}>
+        <View style={[s.sheet, { paddingHorizontal: layout.gutter }]}>
           {/* Service chính */}
           <View style={s.card}>
             <View style={s.row}><Text style={s.sectionLabel}>Dịch vụ cần hỗ trợ</Text><Text style={s.count}>{1 + extra.length} dịch vụ</Text></View>
@@ -274,7 +277,7 @@ export default function ConfirmScreen() {
           </View>
 
           {/* CTA */}
-          <TouchableOpacity style={[s.cta, submitting && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting} activeOpacity={0.85}>
+          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, submitting && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting} activeOpacity={0.85}>
             {submitting ? <ActivityIndicator color="#FFF" /> : (
               <>
                 <Ionicons name="radio-outline" size={22} color="#FFF" />
@@ -286,6 +289,7 @@ export default function ConfirmScreen() {
           <Text style={s.trust}>🛡️ Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -344,7 +348,7 @@ const s = StyleSheet.create({
   feeAmount: { fontSize: 20, fontWeight: "800", color: customerPalette.accent },
   feeDesc: { fontSize: 12, color: "#757575", lineHeight: 18 },
   cta: {
-    flexDirection: "row", alignItems: "center", height: 56, backgroundColor: customerPalette.accent,
+    flexDirection: "row", alignItems: "center", minHeight: 56, paddingVertical: 12, backgroundColor: customerPalette.accent,
     borderRadius: 14, paddingHorizontal: 16, justifyContent: "space-between",
     shadowColor: customerPalette.accent, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
   },

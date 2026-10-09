@@ -32,6 +32,7 @@ import Toast from 'react-native-toast-message';
 import { useAuth, EntryDestination } from '../../stores/AuthContext';
 import { ApiError } from '../../api/client';
 import { AuthNeutralColors, AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 // Logo cục bộ — giống PhoneScreen
 const LOGO = require('../../../assets/logo/logo-transparent.png');
@@ -48,6 +49,7 @@ function formatPhone(raw: string): string {
 }
 
 export default function OtpScreen() {
+  const layout = useResponsiveLayout();
   const { phone, dest } = useLocalSearchParams<{ phone: string; dest?: EntryDestination }>();
   const resolvedDest: EntryDestination = dest ?? 'customer';
 
@@ -137,10 +139,11 @@ export default function OtpScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.kav}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
+        keyboardVerticalOffset={0}
       >
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, layout.paddedContentStyle]}
+          contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -162,7 +165,7 @@ export default function OtpScreen() {
             </View>
 
             {/* ── Section trên: logo + tiêu đề + số điện thoại ─────────────── */}
-            <View style={styles.heroSection}>
+            <View style={[styles.heroSection, { marginTop: layout.isShort ? 16 : 32 }]}>
               <View style={styles.logoWrap}>
                 <Image
                   source={LOGO}
@@ -195,7 +198,7 @@ export default function OtpScreen() {
             </View>
 
             {/* ── Form nhập mã ───────────────────────────────────────────────── */}
-            <View style={styles.form}>
+            <View style={[styles.form, { marginTop: layout.sectionGap * 2 }]}>
               {/* <label> */}
               <Text style={styles.label}>Mã xác thực</Text>
 
@@ -334,10 +337,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 32,
   },
-  // Thay: w-full max-w-[420px] flex-1 flex-col
+  // Follow the padded viewport width instead of a fixed phone width.
   inner: {
-    flex: 1,
-    maxWidth: 420,
     width: '100%',
     alignSelf: 'center',
   },
@@ -345,7 +346,7 @@ const styles = StyleSheet.create({
   // ── Header (back button) ────────────────────────────────────────────────────
   // Thay: pt-safe pt-6 flex items-center justify-between
   header: {
-    marginTop: 24,
+    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -479,7 +480,8 @@ const styles = StyleSheet.create({
   // Thay: mt-2 h-[58px] rounded-2xl font-label-lg text-white shadow-md bg-primary/tertiary
   submitBtn: {
     marginTop: 8,
-    height: 58,
+    minHeight: 58,
+    paddingVertical: 14,
     borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -538,8 +540,8 @@ const styles = StyleSheet.create({
   // ── Footer ─────────────────────────────────────────────────────────────────
   // Thay: mt-auto pt-10 text-center font-body-sm text-on-surface-variant/70
   footerNote: {
-    marginTop: 'auto',
-    paddingTop: 40,
+    marginTop: 24,
+    paddingTop: 0,
     textAlign: 'center',
     fontSize: 12,
     color: 'rgba(73, 69, 79, 0.70)',

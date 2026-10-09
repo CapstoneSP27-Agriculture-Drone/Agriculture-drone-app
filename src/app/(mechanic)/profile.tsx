@@ -5,11 +5,13 @@ import Toast from 'react-native-toast-message';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 
 const partnerPalette = AuthPalettes.partner;
 
 export default function PartnerProfileScreen() {
+  const layout = useResponsiveLayout();
   const { profile, user, stats, handleLogout } = useAuth();
   const isShop = profile?.partnerType === 'SHOP';
   const roleLabel = isShop ? 'Chủ tiệm sửa xe' : profile?.partnerType === 'SHOP_STAFF' ? 'Nhân viên tiệm' : 'Thợ cá nhân';
@@ -20,8 +22,8 @@ export default function PartnerProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
-        <View style={styles.header}><View><Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text><Text style={styles.title}>Hồ sơ của tôi</Text></View><TouchableOpacity style={styles.editButton} onPress={() => showSoon('Chỉnh sửa hồ sơ')}><Ionicons name="create-outline" size={20} color={partnerPalette.accent} /></TouchableOpacity></View>
+      <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
+        <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text><Text style={styles.title}>Hồ sơ của tôi</Text></View><TouchableOpacity style={styles.editButton} onPress={() => showSoon('Chỉnh sửa hồ sơ')}><Ionicons name="create-outline" size={20} color={partnerPalette.accent} /></TouchableOpacity></View>
 
         <View style={styles.profileCard}><View style={styles.avatar}><Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} /><View style={styles.onlineDot} /></View><View style={styles.profileCopy}><Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text><Text style={styles.role}>{roleLabel}</Text><View style={styles.verifiedLine}><Ionicons name="shield-checkmark" size={14} color="#198754" /><Text style={styles.verified}>{verification}</Text></View></View><Ionicons name="chevron-forward" size={18} color="#98A2B3" /></View>
 
@@ -56,7 +58,7 @@ const styles = StyleSheet.create({
   name: { color: '#172033', fontSize: 18, fontWeight: '900' },
   role: { color: partnerPalette.accent, fontSize: 12, fontWeight: '800' },
   verifiedLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  verified: { color: '#198754', fontSize: 10, fontWeight: '700' },
+  verified: { flexShrink: 1, color: '#198754', fontSize: 10, fontWeight: '700' },
   statsCard: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 15, borderWidth: 1, borderColor: '#EEF2F6' },
   statItem: { flex: 1, alignItems: 'center', gap: 3, borderRightWidth: 1, borderRightColor: '#F1F5F9' },
   statValue: { color: partnerPalette.accent, fontSize: 20, fontWeight: '900' },
@@ -68,7 +70,7 @@ const styles = StyleSheet.create({
   menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: partnerPalette.soft, alignItems: 'center', justifyContent: 'center' },
   menuCopy: { flex: 1, gap: 2 },
   menuLabel: { color: '#344054', fontSize: 13, fontWeight: '800' },
-  menuValue: { color: '#98A2B3', fontSize: 11 },
+  menuValue: { flexShrink: 1, textAlign: 'right', color: '#98A2B3', fontSize: 11 },
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
   logoutText: { color: '#D92D20', fontSize: 14, fontWeight: '800' },
 });

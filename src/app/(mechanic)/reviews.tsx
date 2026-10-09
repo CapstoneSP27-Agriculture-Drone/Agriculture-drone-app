@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 
 const partnerPalette = AuthPalettes.partner;
@@ -14,20 +15,21 @@ const REVIEW_ROWS = [
 ];
 
 export default function PartnerReviewsScreen() {
+  const layout = useResponsiveLayout();
   const { stats } = useAuth();
   const rating = stats?.averageRating ?? 4.9;
   const reviewCount = stats?.reviewCount ?? 52;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
+      <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View>
           <Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text>
           <Text style={styles.title}>Đánh giá</Text>
           <Text style={styles.subtitle}>Uy tín của bạn sau mỗi lần cứu hộ</Text>
         </View>
 
-        <View style={styles.ratingCard}>
+        <View style={[styles.ratingCard, layout.isCompact && { flexDirection: 'column' }]}>
           <View style={styles.ratingMain}><Text style={styles.ratingValue}>{rating.toFixed(1)}</Text><View style={styles.stars}>{Array.from({ length: 5 }).map((_, index) => <Ionicons key={index} name="star" size={17} color="#F59E0B" />)}</View><Text style={styles.ratingCount}>{reviewCount} đánh giá từ khách hàng</Text></View>
           <View style={styles.distribution}>
             {[5, 4, 3, 2, 1].map((star, index) => <View key={star} style={styles.distributionRow}><Text style={styles.distributionLabel}>{star}</Text><Ionicons name="star" size={12} color="#F59E0B" /><View style={styles.distributionTrack}><View style={[styles.distributionFill, { width: `${[88, 9, 3, 0, 0][index]}%` }]} /></View></View>)}
@@ -53,7 +55,7 @@ const styles = StyleSheet.create({
   title: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
   subtitle: { color: '#667085', fontSize: 12, marginTop: 4 },
   ratingCard: { flexDirection: 'row', gap: 16, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: '#EEF2F6' },
-  ratingMain: { width: 105, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  ratingMain: { minWidth: 105, alignItems: 'center', justifyContent: 'center', gap: 5 },
   ratingValue: { color: '#172033', fontSize: 40, fontWeight: '900', letterSpacing: -1 },
   stars: { flexDirection: 'row', gap: 2 },
   ratingCount: { color: '#98A2B3', fontSize: 10, textAlign: 'center', lineHeight: 14 },

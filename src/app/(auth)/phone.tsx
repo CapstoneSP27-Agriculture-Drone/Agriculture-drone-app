@@ -41,6 +41,7 @@ import Toast from 'react-native-toast-message';
 import { useAuth, EntryDestination } from '../../stores/AuthContext';
 import { ApiError } from '../../api/client';
 import { AuthNeutralColors, AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 // Logo cục bộ — tương đương ASSETS.logo trên web
 const CUSTOMER_LOGO = require('../../../assets/logo/logo-customer-transparent.png');
@@ -48,6 +49,7 @@ const PARTNER_LOGO = require('../../../assets/logo/logo-partner-transparent.png'
 type PartnerType = 'individual' | 'shop';
 
 export default function PhoneScreen() {
+  const layout = useResponsiveLayout();
   const { dest } = useLocalSearchParams<{ dest?: EntryDestination }>();
   const resolvedDest: EntryDestination = dest ?? 'customer';
 
@@ -174,17 +176,17 @@ export default function PhoneScreen() {
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.kav}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
+          keyboardVerticalOffset={0}
         >
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scroll}
-            contentInsetAdjustmentBehavior="automatic"
+            contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.inner}>
-            <View style={[styles.hero, { backgroundColor: palette.accent }]}>
+            <View style={[styles.inner, layout.contentStyle]}>
+            <View style={[styles.hero, { backgroundColor: palette.accent, paddingTop: layout.heroPadding, paddingHorizontal: layout.gutter }]}>
               <View style={[styles.heroOrb, { backgroundColor: palette.soft }]} />
               <View style={styles.logoPlate}>
                 <Image
@@ -202,7 +204,7 @@ export default function PhoneScreen() {
               </Text>
             </View>
 
-            <View style={styles.sheet}>
+            <View style={[styles.sheet, { paddingHorizontal: layout.gutter + 4, paddingBottom: layout.bottomSpace + layout.insets.bottom }]}>
               <View style={styles.sheetHandle} />
               <Text style={styles.title}>{title}</Text>
               <Text style={styles.subtitle}>{subtitle}</Text>
@@ -272,7 +274,7 @@ export default function PhoneScreen() {
                 </View>
               ) : null}
 
-              <View style={styles.form}>
+              <View style={[styles.form, { marginTop: layout.sectionGap * 2 }]}>
                 <View
                   style={[
                     styles.inputWrapper,
@@ -391,6 +393,7 @@ const styles = StyleSheet.create({
     backgroundColor: AuthNeutralColors.white,
   },
   scrollView: {
+    flex: 1,
     backgroundColor: AuthNeutralColors.white,
   },
   // ScrollView content — thay px-6 pb-8
@@ -399,10 +402,9 @@ const styles = StyleSheet.create({
     backgroundColor: AuthNeutralColors.white,
     paddingBottom: 0,
   },
-  // Thay w-full max-w-[420px] flex-1 flex-col
+  // Width comes from the live viewport; grow without shrinking form content.
   inner: {
-    flex: 1,
-    maxWidth: 420,
+    flexGrow: 1,
     width: '100%',
     alignSelf: 'center',
     backgroundColor: AuthNeutralColors.white,
@@ -411,7 +413,6 @@ const styles = StyleSheet.create({
   // ── Hero phía trên ────────────────────────────────────────────────────────
   hero: {
     alignItems: 'center',
-    minHeight: 270,
     overflow: 'hidden',
     paddingBottom: 62,
     paddingHorizontal: 24,
@@ -449,6 +450,7 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.82)',
     fontSize: 14,
     marginTop: 8,
+    textAlign: 'center',
   },
   sheet: {
     backgroundColor: AuthNeutralColors.white,
@@ -458,7 +460,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignSelf: 'stretch',
     marginTop: -32,
-    minHeight: 500,
     paddingBottom: 28,
     paddingHorizontal: 24,
     paddingTop: 12,
@@ -525,11 +526,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 68,
     paddingHorizontal: 8,
+    paddingVertical: 12,
   },
   partnerOptionSelected: {
     backgroundColor: AuthNeutralColors.white,
   },
   partnerOptionText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: AuthNeutralColors.textSecondary,
     fontSize: 14,
     fontWeight: '700',
@@ -618,7 +622,8 @@ const styles = StyleSheet.create({
   // Thay: mt-2 h-[58px] rounded-2xl font-label-lg text-white shadow-md bg-primary/bg-tertiary
   submitBtn: {
     marginTop: 8,
-    height: 58,
+    minHeight: 58,
+    paddingVertical: 14,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',

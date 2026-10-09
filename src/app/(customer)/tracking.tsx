@@ -7,7 +7,7 @@
 import { useState } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, Modal, TextInput, FlatList, Linking, Image,
+  ScrollView, Alert, Modal, TextInput, FlatList, Linking, Image, KeyboardAvoidingView, Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -19,6 +19,7 @@ import { useAuth } from "../../stores/AuthContext";
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { confirmOrder, cancelOrder } from "../../api/orders";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const customerPalette = AuthPalettes.customer;
 
@@ -32,6 +33,7 @@ const STEPS = [
 type ChatMsg = { sender: "mechanic" | "customer"; text: string };
 
 export default function TrackingScreen() {
+  const layout = useResponsiveLayout();
   const { currentOrder, setCurrentOrder } = useAuth();
   const live = currentOrder;
   const mechanicName = live?.partner?.fullName ?? DEFAULT_MECHANIC.name;
@@ -87,9 +89,9 @@ export default function TrackingScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[layout.contentStyle, { paddingBottom: layout.bottomSpace }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Map placeholder */}
-        <View style={s.mapBox}>
+        <View style={[s.mapBox, { height: layout.mapHeight }]}>
           <View style={s.etaPill}>
             <View style={s.liveDot} />
             <Text style={s.etaText}>{arrived ? (live?.status ?? "Đang xử lý") : "Đến trong 6 - 8 phút"}</Text>
@@ -105,7 +107,7 @@ export default function TrackingScreen() {
           </View>
         </View>
 
-        <View style={s.sheet}>
+        <View style={[s.sheet, { paddingHorizontal: layout.gutter }]}>
           {/* Demo: thợ tới */}
           <TouchableOpacity style={s.arrivedBtn} onPress={handleArrivedDemo}>
             <Ionicons name="build" size={20} color="#FFF" />
@@ -168,7 +170,7 @@ export default function TrackingScreen() {
           </View>
 
           {/* Action buttons */}
-          <View style={s.actions}>
+          <View style={[s.actions, layout.isCompact && { flexDirection: 'column' }]}>
             <TouchableOpacity style={s.callBtn} onPress={() => Linking.openURL(`tel:${mechanicPhone}`)}>
               <Ionicons name="call" size={22} color="#FFF" />
               <Text style={s.callBtnText}>Gọi cho thợ</Text>
@@ -201,7 +203,7 @@ export default function TrackingScreen() {
           </View>
 
           {/* Cancel link */}
-          <View style={s.footRow}>
+          <View style={[s.footRow, layout.isCompact && { flexDirection: 'column', alignItems: 'flex-start', gap: 12 }]}>
             <TouchableOpacity onPress={handleCancel}><Text style={s.cancelText}>Hủy yêu cầu cứu hộ</Text></TouchableOpacity>
             <View style={s.row}><Ionicons name="shield-checkmark" size={14} color="#2E7D32" /><Text style={s.warrantyText}>Bảo hiểm 30 ngày</Text></View>
           </View>
@@ -210,8 +212,8 @@ export default function TrackingScreen() {
 
       {/* Chat Modal */}
       <Modal visible={chatOpen} animationType="slide" transparent onRequestClose={() => setChatOpen(false)}>
-        <View style={s.chatOverlay}>
-          <View style={s.chatSheet}>
+        <KeyboardAvoidingView style={s.chatOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <View style={[s.chatSheet, layout.contentStyle, { paddingBottom: Math.max(layout.insets.bottom, 16) }]}>
             <View style={s.chatHeader}>
               <View style={s.liveDot} /><Text style={s.chatTitle}>Chat trực tiếp với {mechanicName}</Text>
               <TouchableOpacity onPress={() => setChatOpen(false)}><Ionicons name="close" size={20} color="#212121" /></TouchableOpacity>
@@ -237,7 +239,7 @@ export default function TrackingScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -255,8 +257,8 @@ const s = StyleSheet.create({
   addrPill: { position: "absolute", bottom: 12, left: 12, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "80%" },
   addrPillText: { fontSize: 12, color: "#424242", fontWeight: "500" },
   sheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -16, padding: 16, gap: 14, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 12, elevation: 6 },
-  arrivedBtn: { backgroundColor: "#F9A825", borderRadius: 14, height: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  arrivedBtnText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
+  arrivedBtn: { padding: 12, backgroundColor: "#F9A825", borderRadius: 14, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  arrivedBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: "700", color: "#FFF" },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   subLabel: { fontSize: 11, color: customerPalette.accent, fontWeight: "700", textTransform: "uppercase" },
   etaBig: { fontSize: 24, fontWeight: "800", color: "#212121" },
@@ -265,7 +267,7 @@ const s = StyleSheet.create({
   statusBadgeText: { fontSize: 11, fontWeight: "700", color: "#FFF" },
   progressCard: { backgroundColor: "#F5F5F5", borderRadius: 14, padding: 12, gap: 8 },
   stepsRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  stepItem: { alignItems: "center" },
+  stepItem: { flex: 1, alignItems: "center" },
   stepDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#E0E0E0", alignItems: "center", justifyContent: "center" },
   stepDone: { backgroundColor: customerPalette.accent },
   stepActive: { backgroundColor: customerPalette.accentPressed, borderWidth: 3, borderColor: customerPalette.border },
@@ -277,17 +279,17 @@ const s = StyleSheet.create({
   mechAvatar: { width: "100%", height: "100%" },
   topBadge: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "rgba(21,101,192,0.9)", paddingVertical: 2, alignItems: "center" },
   topBadgeText: { fontSize: 8, fontWeight: "700", color: "#FFF" },
-  mechName: { fontSize: 17, fontWeight: "700", color: "#212121" },
+  mechName: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: "#212121" },
   mechRating: { fontSize: 14, fontWeight: "700", color: "#212121" },
   mechRatingCount: { fontSize: 12, color: "#757575", fontWeight: "400" },
   vehicleBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#E0E0E0", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, alignSelf: "flex-start" },
-  vehicleText: { fontSize: 12, color: "#424242" },
+  vehicleText: { flexShrink: 1, fontSize: 12, color: "#424242" },
   plate: { fontWeight: "700", color: customerPalette.accent },
   actions: { flexDirection: "row", gap: 10 },
-  callBtn: { flex: 1, height: 52, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  callBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
-  chatBtn: { flex: 1, height: 52, backgroundColor: "#F5F5F5", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
-  chatBtnText: { fontSize: 15, fontWeight: "700", color: "#212121" },
+  callBtn: { flex: 1, minHeight: 52, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  callBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: "700", color: "#FFF" },
+  chatBtn: { flex: 1, minHeight: 52, padding: 12, backgroundColor: "#F5F5F5", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
+  chatBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: "700", color: "#212121" },
   quickLabel: { fontSize: 11, color: "#9E9E9E" },
   quickPill: { backgroundColor: "#F5F5F5", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
   quickPillText: { fontSize: 12, color: "#424242" },

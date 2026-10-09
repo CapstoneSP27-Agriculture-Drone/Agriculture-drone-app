@@ -16,11 +16,13 @@ import { formatVND } from "../../domain/money";
 import { ORDER_STATUS_LABEL } from "../../domain/status";
 import { acceptOffer, declineOffer, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 
 const partnerPalette = AuthPalettes.partner;
 
 export default function MechanicDashboardScreen() {
+  const layout = useResponsiveLayout();
   const { profile: partner, stats, handleLogout: logout } = useAuth();
   const [isReady, setIsReady] = useState(true);
   const [offer, setOffer] = useState<any>(null);
@@ -89,9 +91,9 @@ export default function MechanicDashboardScreen() {
   const progressPercent = Math.min(100, (secsLeft / 15) * 100);
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       {/* Header */}
-      <View style={s.header}>
+      <View style={[s.header, layout.contentStyle, { paddingHorizontal: layout.gutter }, layout.isCompact && { flexWrap: 'wrap', gap: 12 }]}>
         <View style={s.headerLeft}>
           <View style={s.logoBox}><Ionicons name="construct" size={18} color={partnerPalette.accent} /></View>
           <View>
@@ -110,13 +112,13 @@ export default function MechanicDashboardScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {liveError && (
           <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#E53935" /><Text style={s.errorText}>{liveError}</Text></View>
         )}
 
         {/* Stats */}
-        <View style={s.statsRow}>
+        <View style={[s.statsRow, layout.isCompact && { flexDirection: 'column' }]}>
           <View style={s.statCard}>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <Text style={s.statLabel}>Hôm nay</Text>
@@ -231,7 +233,7 @@ export default function MechanicDashboardScreen() {
               { name: "Bộ kích ắc quy", sub: "12.6V chuẩn" },
               { name: "Áo phản quang", sub: "Cứu hộ đêm" },
             ].map((t) => (
-              <View key={t.name} style={s.toolItem}>
+              <View key={t.name} style={[s.toolItem, { width: layout.isCompact ? '100%' : '48%' }]}>
                 <View style={s.toolCheck}><Ionicons name="checkmark" size={14} color="#FFF" /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.toolName} numberOfLines={1}>{t.name}</Text>
@@ -252,7 +254,7 @@ export default function MechanicDashboardScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#F8FAFC" },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#FFF", borderBottomWidth: 1, borderBottomColor: "#F0F0F0" },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  headerLeft: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 10 },
   logoBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: partnerPalette.soft, alignItems: "center", justifyContent: "center" },
   name: { fontSize: 15, fontWeight: "700", color: "#212121" },
   role: { fontSize: 11, color: "#757575" },
@@ -264,7 +266,7 @@ const s = StyleSheet.create({
   readyText: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   readyTextOn: { color: "#2E7D32" },
   logoutBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
-  scroll: { padding: 16, paddingBottom: 80, gap: 14 },
+  scroll: { padding: 16, paddingBottom: 24, gap: 14 },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFEBEE", borderRadius: 10, padding: 10 },
   errorText: { fontSize: 13, color: "#E53935" },
   statsRow: { flexDirection: "row", gap: 10 },
@@ -287,7 +289,7 @@ const s = StyleSheet.create({
   timerBox: { backgroundColor: "#F5F5F5", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, alignItems: "center" },
   timerSub: { fontSize: 9, color: "#9E9E9E", textTransform: "uppercase" },
   timerVal: { fontSize: 22, fontWeight: "800", color: partnerPalette.accent },
-  earningsBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
+  earningsBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   earningsLabel: { fontSize: 12, color: "#757575" },
   earningsAmount: { fontSize: 20, fontWeight: "800", color: partnerPalette.accent },
   earningsSub: { fontSize: 11, color: "#2E7D32", fontWeight: "600" },
@@ -318,6 +320,6 @@ const s = StyleSheet.create({
   toolGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   toolItem: { width: "47%", flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 10, padding: 10 },
   toolCheck: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#2E7D32", alignItems: "center", justifyContent: "center" },
-  toolName: { fontSize: 13, fontWeight: "700", color: "#212121" },
+  toolName: { flexShrink: 1, fontSize: 13, fontWeight: "700", color: "#212121" },
   toolSub: { fontSize: 11, color: "#757575" },
 });

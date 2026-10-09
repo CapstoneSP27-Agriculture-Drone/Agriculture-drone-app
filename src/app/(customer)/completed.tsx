@@ -3,7 +3,7 @@
  * Port: textarea → TextInput multiline; button PDF → Toast thay thu vien PDF.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Image, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Image, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,6 +13,7 @@ import { useAuth } from "../../stores/AuthContext";
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { formatVND } from "../../domain/money";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const customerPalette = AuthPalettes.customer;
 
@@ -24,6 +25,7 @@ const TAGS = [
 ] as const;
 
 export default function CompletedScreen() {
+  const layout = useResponsiveLayout();
   const { currentOrder, setCurrentOrder } = useAuth();
   const order = currentOrder;
   const total = order?.quote?.totalAmount ?? order?.payment?.amount ?? 120000;
@@ -49,7 +51,8 @@ export default function CompletedScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Success banner */}
         <View style={s.successCard}>
           <View style={s.checkBadge}><Ionicons name="checkmark-circle" size={36} color="#FFF" /></View>
@@ -171,6 +174,7 @@ export default function CompletedScreen() {
           <Text style={s.pdfBtnText}>Tải hóa đơn VAT (PDF)</Text>
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -200,9 +204,9 @@ const s = StyleSheet.create({
   plate: { fontSize: 11, fontWeight: "700", color: "#FFF", backgroundColor: customerPalette.accent, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 4 },
   divider: { height: 1, backgroundColor: "#F0F0F0" },
   receiptRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  receiptLabel: { fontSize: 13, color: "#757575" },
+  receiptLabel: { flexShrink: 1, fontSize: 13, color: "#757575" },
   receiptValue: { fontSize: 13, color: "#212121", fontWeight: "500", textAlign: "right", flex: 1, paddingLeft: 8 },
-  totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 10, padding: 12 },
+  totalBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 10, padding: 12 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 11, color: "#2E7D32" },
   totalAmount: { fontSize: 24, fontWeight: "800", color: customerPalette.accent },
@@ -211,14 +215,14 @@ const s = StyleSheet.create({
   starsRow: { flexDirection: "row", justifyContent: "center", gap: 6 },
   tagsLabel: { fontSize: 12, color: "#757575", fontWeight: "600", textAlign: "center" },
   tagsRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
-  tagChip: { flexDirection: "row", alignItems: "center", gap: 4, height: 36, paddingHorizontal: 12, backgroundColor: "#F5F5F5", borderRadius: 18 },
+  tagChip: { paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 4, minHeight: 36, paddingHorizontal: 12, backgroundColor: "#F5F5F5", borderRadius: 18 },
   tagChipOn: { backgroundColor: customerPalette.accent },
   tagText: { fontSize: 12, color: "#757575" },
   tagTextOn: { color: "#FFF", fontWeight: "700" },
   feedbackBox: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   feedbackInput: { fontSize: 13, color: "#212121", minHeight: 72, textAlignVertical: "top" },
-  submitBtn: { height: 56, backgroundColor: customerPalette.accent, borderRadius: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: customerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
-  submitBtnText: { fontSize: 16, fontWeight: "700", color: "#FFF" },
+  submitBtn: { minHeight: 56, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: customerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  submitBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 16, fontWeight: "700", color: "#FFF" },
   pdfBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
   pdfBtnText: { fontSize: 13, color: customerPalette.accent, fontWeight: "600" },
 });

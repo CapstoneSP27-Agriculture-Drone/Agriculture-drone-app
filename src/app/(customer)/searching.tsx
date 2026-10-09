@@ -3,13 +3,14 @@
  * Port: animate-ping → Animated API vòng lặp, div→View, interval giữ nguyên.
  */
 import { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Alert, Linking } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Alert, Linking, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const customerPalette = AuthPalettes.customer;
 
@@ -21,6 +22,7 @@ const MESSAGES = [
 ];
 
 export default function SearchingScreen() {
+  const layout = useResponsiveLayout();
   const { currentOrder, setCurrentOrder } = useAuth();
   const [seconds, setSeconds] = useState(0);
   const [tickerIdx, setTickerIdx] = useState(0);
@@ -74,15 +76,16 @@ export default function SearchingScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
+      <ScrollView style={s.scroll} contentContainerStyle={[layout.contentStyle, { flexGrow: 1 }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {/* Power saving banner */}
-      <View style={s.banner}>
+      <View style={[s.banner, { paddingHorizontal: layout.gutter }]}>
         <Ionicons name="flash" size={16} color="#FFD600" />
         <Text style={s.bannerText}>Chế độ tiết kiệm pin tự động bật</Text>
         <Text style={s.bannerRight}>Màn hình tối ưu</Text>
       </View>
 
       {/* Radar canvas */}
-      <View style={s.radarBg}>
+      <View style={[s.radarBg, { height: layout.radarHeight }]}>
         {/* Animated rings */}
         <Animated.View style={[s.ring, { transform: [{ scale: ring1Scale }], opacity: ring1Opacity }]} />
         <Animated.View style={[s.ring2, { transform: [{ scale: ring2Scale }], opacity: ring2Opacity }]} />
@@ -124,7 +127,7 @@ export default function SearchingScreen() {
       </View>
 
       {/* Content deck */}
-      <View style={s.deck}>
+      <View style={[s.deck, { paddingHorizontal: layout.gutter, gap: layout.sectionGap }]}>
         {/* Status bar */}
         <View style={s.statusBar}>
           <Ionicons name="cellular" size={18} color={customerPalette.accent} />
@@ -165,6 +168,7 @@ export default function SearchingScreen() {
         </TouchableOpacity>
       </View>
 
+      </ScrollView>
       {/* Cancel modal */}
       {showCancel && (
         <View style={s.overlay}>
@@ -188,10 +192,11 @@ export default function SearchingScreen() {
 const RADAR_SIZE = 260;
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#1A2130" },
+  scroll: { flex: 1, backgroundColor: '#F8F9FA' },
   banner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#263041" },
   bannerText: { flex: 1, fontSize: 12, color: "#E0E0E0" },
   bannerRight: { fontSize: 11, color: "#9E9E9E" },
-  radarBg: { backgroundColor: "#1A2130", alignItems: "center", justifyContent: "center", height: 300, position: "relative" },
+  radarBg: { backgroundColor: "#1A2130", alignItems: "center", justifyContent: "center", height: 300, position: "relative", overflow: 'hidden' },
   ring: { position: "absolute", width: RADAR_SIZE, height: RADAR_SIZE, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
   ring2: { position: "absolute", width: RADAR_SIZE * 0.78, height: RADAR_SIZE * 0.78, borderRadius: RADAR_SIZE / 2, backgroundColor: customerPalette.accent },
   circleOuter: { position: "absolute", width: 240, height: 240, borderRadius: 120, borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" },
@@ -207,10 +212,10 @@ const s = StyleSheet.create({
   connectBadge: { position: "absolute", bottom: 16, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
   connectDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#69F0AE" },
   connectText: { fontSize: 12, color: "#E0E0E0" },
-  deck: { flex: 1, backgroundColor: "#F8F9FA", borderTopLeftRadius: 20, borderTopRightRadius: 20, marginTop: -16, padding: 16, gap: 12 },
+  deck: { flexGrow: 1, backgroundColor: "#F8F9FA", borderTopLeftRadius: 20, borderTopRightRadius: 20, marginTop: -16, padding: 16, paddingBottom: 24, gap: 12 },
   statusBar: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#FFF", borderRadius: 12, padding: 12, shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 4, elevation: 2 },
   statusText: { flex: 1, fontSize: 13, color: "#424242" },
-  timerCard: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FFF", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
+  timerCard: { flexDirection: "row", flexWrap: 'wrap', gap: 12, justifyContent: "space-between", alignItems: "center", backgroundColor: "#FFF", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#E0E0E0" },
   timerLabel: { fontSize: 11, color: "#9E9E9E", textTransform: "uppercase", fontWeight: "700" },
   timerValue: { fontSize: 28, fontWeight: "800", color: customerPalette.accent, marginTop: 2 },
   timerEta: { fontSize: 20, fontWeight: "700", color: "#2E7D32", marginTop: 2 },

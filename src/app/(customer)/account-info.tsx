@@ -19,11 +19,13 @@ import Toast from 'react-native-toast-message';
 
 import { uploadPhoto } from '../../api/uploads';
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 
 const customer = AuthPalettes.customer;
 
 export default function AccountInfoScreen() {
+  const layout = useResponsiveLayout();
   const { user, updateUserProfile } = useAuth();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(user?.fullName ?? '');
@@ -127,15 +129,15 @@ export default function AccountInfoScreen() {
   const avatarSource = draftAvatarUri ?? user?.avatarUrl ?? null;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, layout.paddedContentStyle]}
           showsVerticalScrollIndicator={false}
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior="never"
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.header}>

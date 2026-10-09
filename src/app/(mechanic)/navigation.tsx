@@ -12,12 +12,14 @@ import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const partnerPalette = AuthPalettes.partner;
 import { DEFAULT_MECHANIC } from "../../constants/data";
 import { arriveAtOrder } from "../../api/partner";
 
 export default function MechanicNavigationScreen() {
+  const layout = useResponsiveLayout();
   const { activeOrder: currentJob } = useAuth();
   const live = currentJob;
   const [speed, setSpeed] = useState(32);
@@ -37,8 +39,9 @@ export default function MechanicNavigationScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
+      <ScrollView style={s.scroll} contentContainerStyle={[layout.contentStyle, { flexGrow: 1 }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {/* Turn-by-turn banner */}
-      <View style={s.turnBanner}>
+      <View style={[s.turnBanner, { paddingHorizontal: layout.gutter }]}>
         <View style={s.turnIconBox}><Ionicons name="return-up-forward" size={28} color="#FFF" /></View>
         <View style={{ flex: 1 }}>
           <Text style={s.turnSub}>Sau 150m nữa</Text>
@@ -51,7 +54,7 @@ export default function MechanicNavigationScreen() {
       </View>
 
       {/* Map placeholder */}
-      <View style={s.mapBox}>
+      <View style={[s.mapBox, { height: layout.mapHeight }]}>
         {/* Route info pill */}
         <View style={s.routePill}>
           <View style={s.routeDot} />
@@ -79,11 +82,11 @@ export default function MechanicNavigationScreen() {
       </View>
 
       {/* Bottom deck */}
-      <View style={s.deck}>
+      <View style={[s.deck, { paddingHorizontal: layout.gutter, gap: layout.sectionGap }]}>
         <View style={s.handle} />
 
         {/* Customer info */}
-        <View style={s.custRow}>
+        <View style={[s.custRow, layout.isCompact && { flexWrap: 'wrap' }]}>
           <View style={s.avatarBox}><Ionicons name="person" size={28} color={partnerPalette.accent} /></View>
           <View style={{ flex: 1, gap: 2 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -124,12 +127,14 @@ export default function MechanicNavigationScreen() {
           </TouchableOpacity>
         </View>
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#1A2130" },
+  scroll: { flex: 1, backgroundColor: '#FFFFFF' },
   turnBanner: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#1A2130", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.1)" },
   turnIconBox: { width: 48, height: 48, borderRadius: 14, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" },
   turnSub: { fontSize: 11, color: "#DBEAFE", fontWeight: "700", textTransform: "uppercase" },
@@ -149,11 +154,11 @@ const s = StyleSheet.create({
   markerBox: { position: "absolute", bottom: 20, alignItems: "center" },
   marker: { width: 48, height: 48, borderRadius: 24, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center", shadowColor: partnerPalette.accent, shadowOpacity: 0.5, shadowRadius: 8, elevation: 6 },
   markerLabel: { marginTop: 4, fontSize: 11, fontWeight: "700", backgroundColor: "rgba(0,0,0,0.7)", color: "#FFF", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
-  deck: { flex: 1, backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -20, padding: 16, gap: 14 },
+  deck: { flexGrow: 1, backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -20, padding: 16, paddingBottom: 24, gap: 14 },
   handle: { width: 36, height: 4, backgroundColor: "#E0E0E0", borderRadius: 2, alignSelf: "center" },
   custRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatarBox: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#E3F2FD", alignItems: "center", justifyContent: "center" },
-  custName: { fontSize: 17, fontWeight: "700", color: "#212121" },
+  custName: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: "#212121" },
   vipBadge: { backgroundColor: "#E3F2FD", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   vipText: { fontSize: 10, color: partnerPalette.accent, fontWeight: "700" },
   custSvc: { fontSize: 12, color: "#757575" },
@@ -165,6 +170,6 @@ const s = StyleSheet.create({
   destNote: { fontSize: 12, color: partnerPalette.accent, marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
   backBtn: { width: 56, height: 56, backgroundColor: "#F5F5F5", borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  arrivedBtn: { flex: 1, height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
-  arrivedBtnText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
+  arrivedBtn: { flex: 1, minHeight: 56, padding: 12, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  arrivedBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: "700", color: "#FFF" },
 });

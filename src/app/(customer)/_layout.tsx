@@ -14,6 +14,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 function openRescueRequest() {
   // Đi qua route trung gian để lấy lại GPS trước khi mở màn hình xác nhận.
@@ -33,6 +34,7 @@ function CustomerTabBar({
   navigation: { navigate: (route: string) => void };
   insets: { bottom: number };
 }) {
+  const layout = useResponsiveLayout();
   const pathname = usePathname();
   const [primaryWidth, setPrimaryWidth] = useState(0);
   const indicatorX = useSharedValue(0);
@@ -62,9 +64,9 @@ function CustomerTabBar({
 
   return (
     <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <View style={styles.tabBarRow}>
+      <View style={[styles.tabBarRow, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
         <View
-          style={styles.primaryNav}
+          style={[styles.primaryNav, { height: layout.isCompact ? 72 : 66 }]}
           onLayout={(event) => setPrimaryWidth(event.nativeEvent.layout.width)}
         >
           <Animated.View
@@ -90,7 +92,7 @@ function CustomerTabBar({
                     color={active ? '#FFFFFF' : '#667085'}
                   />
                 </View>
-                <Text style={[styles.primaryLabel, active && styles.primaryLabelActive]}>{tab.label}</Text>
+                <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={[styles.primaryLabel, active && styles.primaryLabelActive]}>{tab.label}</Text>
               </TouchableOpacity>
             );
           })}
@@ -165,12 +167,7 @@ export default function CustomerLayout() {
 const styles = StyleSheet.create({
   tabBarOuter: {
     backgroundColor: 'transparent',
-    bottom: 0,
-    left: 0,
-    paddingHorizontal: 12,
     paddingTop: 8,
-    position: 'absolute',
-    right: 0,
     zIndex: 10,
   },
   tabBarRow: {
@@ -225,7 +222,7 @@ const styles = StyleSheet.create({
     color: '#667085',
     fontSize: 10,
     fontWeight: '700',
-    lineHeight: 12,
+    textAlign: 'center',
   },
   primaryLabelActive: {
     color: AuthPalettes.customer.accent,

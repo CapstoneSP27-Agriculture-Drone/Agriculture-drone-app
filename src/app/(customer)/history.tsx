@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { formatVND } from '../../domain/money';
 import { ORDER_STATUS_LABEL } from '../../domain/status';
 
@@ -20,6 +21,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 export default function HistoryScreen() {
+  const layout = useResponsiveLayout();
   const [filter, setFilter] = useState<'ALL' | 'COMPLETED' | 'CANCELLED'>('ALL');
   const orders = DEMO_ORDERS.filter((order) => filter === 'ALL' || order.orderStatus === filter);
 
@@ -28,9 +30,9 @@ export default function HistoryScreen() {
       <FlatList
         data={orders}
         keyExtractor={(order) => order.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, layout.paddedContentStyle]}
         showsVerticalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
         ListHeaderComponent={
           <>
             <View style={styles.header}>
@@ -77,7 +79,7 @@ export default function HistoryScreen() {
                 <Ionicons name="location-outline" size={15} color="#98A2B3" />
                 <Text style={styles.address} numberOfLines={1}>{item.addressText}</Text>
               </View>
-              <View style={styles.cardBottom}>
+              <View style={[styles.cardBottom, layout.isCompact && { flexWrap: 'wrap' }]}>
                 <Text style={styles.partnerName}>{item.partnerName ? `Thợ: ${item.partnerName}` : 'Không có thợ nhận đơn'}</Text>
                 {item.rating ? <View style={styles.ratingRow}>{Array.from({ length: item.rating }).map((_, index) => <Ionicons key={index} name="star" size={12} color="#F59E0B" />)}</View> : null}
                 <View style={styles.amountBox}>
@@ -98,7 +100,7 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 28, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 },
   headerTitle: { color: '#172033', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 3 },
-  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 2 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 2 },
   filterChip: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#EAECF0' },
   filterChipOn: { backgroundColor: customer.accent, borderColor: customer.accent },
   filterText: { color: '#667085', fontSize: 12, fontWeight: '700' },
@@ -106,7 +108,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, gap: 11, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 7, elevation: 2 },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   serviceIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
-  cardCopy: { flex: 1, gap: 2 },
+  cardCopy: { flex: 1, minWidth: 0, gap: 2 },
   serviceName: { color: '#172033', fontSize: 14, fontWeight: '800' },
   code: { color: '#98A2B3', fontSize: 11, fontWeight: '700' },
   statusChip: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5 },
@@ -114,7 +116,7 @@ const styles = StyleSheet.create({
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   address: { flex: 1, color: '#667085', fontSize: 12 },
   cardBottom: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  partnerName: { flex: 1, color: '#344054', fontSize: 11, fontWeight: '600' },
+  partnerName: { flexGrow: 1, flexShrink: 1, flexBasis: '50%', color: '#344054', fontSize: 11, fontWeight: '600' },
   ratingRow: { flexDirection: 'row', gap: 1 },
   amountBox: { alignItems: 'flex-end' },
   amount: { color: customer.accent, fontSize: 14, fontWeight: '900' },

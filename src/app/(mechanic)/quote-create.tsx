@@ -4,7 +4,7 @@
  *       <input> → TextInput, Alert.alert thay confirmDialog.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,6 +16,7 @@ import { sendQuote, completeOrder } from "../../api/partner";
 import { SERVICES } from "../../constants/data";
 import { QuoteLineInput } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
+import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 
 const partnerPalette = AuthPalettes.partner;
 
@@ -37,6 +38,7 @@ const GROUP_META = {
 } as const;
 
 export default function QuoteCreateScreen() {
+  const layout = useResponsiveLayout();
   const { activeOrder: currentJob } = useAuth();
   const live = currentJob;
   const [items, setItems] = useState<Line[]>(DEMO_LINES);
@@ -129,7 +131,8 @@ export default function QuoteCreateScreen() {
         <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Customer */}
         <View style={s.custCard}>
           <View style={{ flex: 1 }}>
@@ -209,6 +212,7 @@ export default function QuoteCreateScreen() {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -217,7 +221,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#F8F9FA" },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#FFF", borderBottomWidth: 1, borderBottomColor: "#F0F0F0" },
   backBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#F5F5F5", alignItems: "center", justifyContent: "center" },
-  headerCenter: { alignItems: "center" },
+  headerCenter: { flex: 1, paddingHorizontal: 8, alignItems: "center" },
   headerSub: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   headerTitle: { fontSize: 16, fontWeight: "700", color: "#212121" },
   scroll: { padding: 16, gap: 14, paddingBottom: 24 },
@@ -246,7 +250,7 @@ const s = StyleSheet.create({
   lineName: { flex: 1, fontSize: 13, color: "#212121" },
   linePrice: { fontSize: 13, fontWeight: "700", color: "#212121" },
   linePriceDiscount: { color: "#2E7D32" },
-  totalBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, marginTop: 8 },
+  totalBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, marginTop: 8 },
   totalLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
   totalSub: { fontSize: 11, color: "#2E7D32" },
   totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
@@ -259,7 +263,7 @@ const s = StyleSheet.create({
   approvedText: { flex: 1, fontSize: 13, color: "#2E7D32", fontWeight: "600" },
   waitingBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
   waitingText: { flex: 1, fontSize: 13, color: "#424242" },
-  completeBtn: { height: 56, backgroundColor: "#2E7D32", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#2E7D32", shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  completeBtn: { minHeight: 56, padding: 12, backgroundColor: "#2E7D32", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#2E7D32", shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   completeBtnDisabled: { backgroundColor: "#BDBDBD", shadowOpacity: 0, elevation: 0 },
-  completeBtnText: { fontSize: 14, fontWeight: "700", color: "#FFF" },
+  completeBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: "700", color: "#FFF" },
 });

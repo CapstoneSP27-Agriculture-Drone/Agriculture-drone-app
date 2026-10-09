@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { formatVND } from '../../domain/money';
 import { useAuth } from '../../stores/AuthContext';
 
@@ -16,13 +17,14 @@ const DEMO_TRANSACTIONS = [
 ];
 
 export default function PartnerIncomeScreen() {
+  const layout = useResponsiveLayout();
   const { stats } = useAuth();
   const earnedToday = stats?.earnedToday ?? 480000;
   const completedToday = stats?.completedToday ?? 6;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
+      <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View style={styles.header}>
           <View>
             <Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text>
@@ -44,7 +46,7 @@ export default function PartnerIncomeScreen() {
           </View>
         </View>
 
-        <View style={styles.statsRow}>
+        <View style={[styles.statsRow, layout.isCompact && { flexDirection: 'column' }]}>
           <View style={styles.statCard}><Text style={styles.statLabel}>TỔNG CUỐC</Text><Text style={styles.statValue}>{stats?.completedTotal ?? 98}</Text><Text style={styles.statSub}>từ trước đến nay</Text></View>
           <View style={styles.statCard}><Text style={styles.statLabel}>TRUNG BÌNH/CUỐC</Text><Text style={styles.statValue}>{formatVND(Math.round(earnedToday / Math.max(completedToday, 1)))}</Text><Text style={styles.statSub}>chưa gồm tiền công thêm</Text></View>
         </View>
@@ -92,7 +94,7 @@ const styles = StyleSheet.create({
   balanceLabel: { color: '#DBEAFE', fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   balanceDate: { color: 'rgba(255,255,255,0.72)', fontSize: 11, marginTop: 2 },
   balanceValue: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', letterSpacing: -0.6 },
-  balanceFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  balanceFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
   balanceMeta: { color: '#DBEAFE', fontSize: 12, fontWeight: '700' },
   upPill: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#D1FAE5', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 5 },
   upText: { color: '#067647', fontSize: 10, fontWeight: '800' },
@@ -101,7 +103,7 @@ const styles = StyleSheet.create({
   statLabel: { color: '#98A2B3', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   statValue: { color: '#172033', fontSize: 19, fontWeight: '900' },
   statSub: { color: '#98A2B3', fontSize: 10 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
+  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
   sectionHint: { color: '#98A2B3', fontSize: 11, fontWeight: '700' },
   chartCard: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 16, borderWidth: 1, borderColor: '#EEF2F6', gap: 13 },
