@@ -16,7 +16,7 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  
   StyleSheet,
   ScrollView,
   KeyboardAvoidingView,
@@ -24,6 +24,7 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
+import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { setStatusBarStyle, StatusBar } from 'expo-status-bar';

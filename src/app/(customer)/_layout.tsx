@@ -3,7 +3,8 @@
  * Dung expo-router Tabs thay vi custom bottom nav.
  */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { Tabs, router, usePathname } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {

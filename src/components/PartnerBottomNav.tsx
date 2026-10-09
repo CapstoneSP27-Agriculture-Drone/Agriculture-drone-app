@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Tap as TouchableOpacity } from '../ui/Tap';
 
 import { AuthPalettes } from '../constants/theme';
 import { useResponsiveLayout } from '../hooks/use-responsive-layout';

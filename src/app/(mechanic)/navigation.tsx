@@ -3,7 +3,8 @@
  * Đơn thật thợ vừa nhận: bản đồ điểm đến, liên hệ khách, "Đã tới nơi" → bắt đầu kiểm tra xe.
  */
 import { useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator, Image } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator, Image } from "react-native";
+import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import MapView, { Marker } from "react-native-maps";
 import { router } from "expo-router";

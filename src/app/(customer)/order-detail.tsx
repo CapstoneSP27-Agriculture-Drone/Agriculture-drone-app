@@ -3,7 +3,8 @@
  * Chi tiết một đơn đã kết thúc trong lịch sử: trạng thái, bảng kê phí, thanh toán, dòng thời gian.
  */
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';

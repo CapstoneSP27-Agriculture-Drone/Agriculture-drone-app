@@ -3,7 +3,8 @@
  * Dữ liệu thật từ /partner/dashboard (hồ sơ, lời mời, đơn đang làm, thống kê), tự làm mới mỗi 3 giây.
  */
 import { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Alert } from "react-native";
+import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";

@@ -3,7 +3,8 @@
  * Port: animate-ping → Animated API vòng lặp, div→View, interval giữ nguyên.
  */
 import { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Linking, ScrollView } from "react-native";
+import { View, Text, StyleSheet, Animated, Linking, ScrollView } from "react-native";
+import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";

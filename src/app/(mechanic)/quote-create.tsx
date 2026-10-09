@@ -4,7 +4,8 @@
  * Phí gọi thợ và phí di chuyển do backend tự cộng. Sau khi khách duyệt có thể gửi báo giá bổ sung (RB-42).
  */
 import { useEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, Alert } from "react-native";
+import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
