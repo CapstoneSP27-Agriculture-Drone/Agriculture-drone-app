@@ -6,9 +6,10 @@
  */
 import { useRef, useState } from "react";
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, StyleSheet,
   ScrollView, ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform,
 } from "react-native";
+import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -17,8 +18,9 @@ import MapView, { Marker } from "react-native-maps";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
-import { SERVICES } from "../../constants/data";
-import { createOrder } from "../../api/orders";
+import { useCatalog } from "../../stores/CatalogContext";
+import { formatVND } from "../../domain/money";
+import { confirmOrder, createOrder } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
@@ -48,10 +50,13 @@ export default function ConfirmScreen() {
     latitudeDelta: 0.012,
     longitudeDelta: 0.012,
   };
-  const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
-  const addable = SERVICES.filter((s) => s.id !== service.id);
+  const { services, pricing } = useCatalog();
+  const service = services.find((s) => s.id === serviceId) ?? services[0];
+  const addable = services.filter((s) => s.id !== service?.id);
+  const callOutFee = pricing?.callOutFee ?? null;
 
-  const [note, setNote] = useState("Xe Honda Vision đỏ dựng trước cổng Circle K");
+  const [addressText, setAddressText] = useState(address ?? "");
+  const [note, setNote] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -98,6 +103,7 @@ export default function ConfirmScreen() {
   };
 
   const handleConfirm = async () => {
+    if (!service) return;
     setSubmitting(true);
     try {
       // Upload tất cả ảnh chưa upload
@@ -110,15 +116,17 @@ export default function ConfirmScreen() {
           uploadedUrls.push(url);
         } catch { /* bo qua neu upload anh that bai */ }
       }
-      const order = await createOrder({
+      const created = await createOrder({
         serviceId: service.id,
         extraServiceIds: extra,
-        addressText: address ?? "Vị trí GPS",
-        lat: parseFloat(lat ?? "10.87"),
-        lng: parseFloat(lng ?? "106.803"),
+        addressText: addressText.trim(),
+        lat: mapCoordinate.latitude,
+        lng: mapCoordinate.longitude,
         note,
         photoUrls: uploadedUrls,
       });
+      // BR01: khách xác nhận phí gọi thợ thì đơn mới được điều phối tới thợ.
+      const order = await confirmOrder(created.id);
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {
@@ -169,11 +177,11 @@ export default function ConfirmScreen() {
           <View pointerEvents="none" style={s.addrPill}>
             <Ionicons name="location" size={14} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
-              <Text style={s.mapAddr} numberOfLines={1}>{address}</Text>
-              {!!gpsAccuracy && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
+              <Text style={s.mapAddr} numberOfLines={1}>{addressText || "Chưa có địa chỉ"}</Text>
+              {Number.parseFloat(String(gpsAccuracy ?? 0)) > 0 && <Text style={s.mapAcc}>±{Math.round(Number.parseFloat(String(gpsAccuracy)))}m GPS</Text>}
             </View>
           </View>
-          <TouchableOpacity style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
+          <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={s.mapCenterBtn} onPress={centerMap} activeOpacity={0.8}>
             <Ionicons name="locate-outline" size={18} color={customerPalette.accent} />
           </TouchableOpacity>
         </View>
@@ -186,8 +194,8 @@ export default function ConfirmScreen() {
             <View style={s.serviceRow}>
               <View style={s.iconBox}><Ionicons name="construct-outline" size={20} color={customerPalette.accent} /></View>
               <View style={{ flex: 1 }}>
-                <Text style={s.svcName}>{service.name}</Text>
-                <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>
+                <Text style={s.svcName}>{service?.name ?? "Đang tải dịch vụ…"}</Text>
+                {!!service && <Text style={s.svcPrice}>Từ {service.priceDisplay}đ · dịch vụ chính</Text>}
               </View>
               <TouchableOpacity style={s.changeBtn} onPress={() => router.back()}>
                 <Text style={s.changeBtnText}>Đổi</Text>
@@ -197,7 +205,7 @@ export default function ConfirmScreen() {
             {extra.length > 0 && (
               <View style={s.extraChips}>
                 {extra.map((id) => {
-                  const svc = SERVICES.find((x) => x.id === id);
+                  const svc = services.find((x) => x.id === id);
                   return svc ? (
                     <TouchableOpacity key={id} style={s.chip} onPress={() => toggleExtra(id)}>
                       <Text style={s.chipText}>{svc.name}</Text>
@@ -228,16 +236,23 @@ export default function ConfirmScreen() {
             <Ionicons name="location" size={20} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
               <Text style={s.addrLabel}>Địa chỉ gặp sự cố</Text>
-              <Text style={s.addrText} numberOfLines={2}>{address}</Text>
+              <TextInput
+                style={s.addrText}
+                value={addressText}
+                onChangeText={setAddressText}
+                placeholder="Nhập địa chỉ / mốc dễ nhận biết"
+                placeholderTextColor="#9E9E9E"
+                multiline
+              />
             </View>
           </View>
 
           {/* Ghi chú */}
           <View style={s.noteBox}>
-            <Ionicons name="create-outline" size={20} color="#757575" />
+            <Ionicons name="create-outline" size={20} color="#5F6B7A" />
             <TextInput
               style={s.noteInput}
-              placeholder="Ghi chú cho thợ (Vd: Xe Vision đỏ trước Circle K...)"
+              placeholder="Ghi chú cho thợ (loại xe, màu xe, mốc dễ nhận…)"
               placeholderTextColor="#9E9E9E"
               value={note}
               onChangeText={setNote}
@@ -247,7 +262,7 @@ export default function ConfirmScreen() {
           {/* Ảnh hiện trường */}
           <View style={s.card}>
             <View style={s.row}>
-              <Text style={s.sectionLabel}>📷 Ảnh hiện trường</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Ionicons name="camera-outline" size={16} color="#5F6B7A" accessible={false} /><Text style={s.sectionLabel}>Ảnh hiện trường</Text></View>
               <Text style={s.count}>{photos.length}/{MAX_PHOTOS}</Text>
             </View>
             <Text style={s.photoHint}>Chụp lỗi xe để thợ chuẩn bị đúng đồ nghề</Text>
@@ -255,7 +270,7 @@ export default function ConfirmScreen() {
               {photos.map((p) => (
                 <View key={p.id} style={s.photoThumb}>
                   <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                  <TouchableOpacity style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
+                  <TouchableOpacity accessibilityLabel="Xóa ảnh" style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
                     <Ionicons name="close" size={14} color="#FFF" />
                   </TouchableOpacity>
                 </View>
@@ -272,21 +287,21 @@ export default function ConfirmScreen() {
           {/* Phí call-out */}
           <View style={s.feeCard}>
             <Text style={s.feeTitle}>Phí xuất phát (Call-out fee)</Text>
-            <Text style={s.feeAmount}>30.000 đ</Text>
+            <Text style={s.feeAmount}>{callOutFee != null ? formatVND(callOutFee) : "—"}</Text>
             <Text style={s.feeDesc}>Bao gồm toàn bộ chi phí thợ mang đồ nghề di chuyển tận nơi.</Text>
           </View>
 
           {/* CTA */}
-          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, submitting && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting} activeOpacity={0.85}>
+          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, (submitting || !service || callOutFee == null || !addressText.trim()) && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting || !service || callOutFee == null || !addressText.trim()} activeOpacity={0.85}>
             {submitting ? <ActivityIndicator color="#FFF" /> : (
               <>
                 <Ionicons name="radio-outline" size={22} color="#FFF" />
                 <Text style={s.ctaText}>Xác nhận & Tìm thợ ngay</Text>
-                <View style={s.ctaFee}><Text style={s.ctaFeeText}>30.000 đ</Text></View>
+                <View style={s.ctaFee}><Text style={s.ctaFeeText}>{callOutFee != null ? formatVND(callOutFee) : "—"}</Text></View>
               </>
             )}
           </TouchableOpacity>
-          <Text style={s.trust}>🛡️ Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}><Ionicons name="shield-checkmark-outline" size={16} color="#5F6B7A" accessible={false} /><Text style={s.trust}>Cam kết minh bạch • Chỉ trả khi đồng ý báo giá</Text></View>
         </View>
       </ScrollView>
       </KeyboardAvoidingView>
@@ -306,7 +321,7 @@ const s = StyleSheet.create({
   },
   mapPin: { width: 42, height: 42, borderRadius: 21, backgroundColor: customerPalette.accent, alignItems: "center", justifyContent: "center", borderWidth: 4, borderColor: "rgba(255,255,255,0.82)", shadowColor: customerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
   mapAddr: { fontSize: 12, color: "#424242", fontWeight: "600" },
-  mapAcc: { fontSize: 10, color: customerPalette.accent, fontWeight: "700", marginTop: 2 },
+  mapAcc: { fontSize: 12, color: customerPalette.accent, fontWeight: "700", marginTop: 2 },
   addrPill: { position: "absolute", bottom: 12, left: 12, right: 58, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.94)", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
   mapCenterBtn: { position: "absolute", top: 12, right: 12, width: 36, height: 36, borderRadius: 11, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", shadowColor: "#0F172A", shadowOpacity: 0.14, shadowRadius: 5, elevation: 3 },
   sheet: {
@@ -316,37 +331,37 @@ const s = StyleSheet.create({
   },
   card: { backgroundColor: "#F5F5F5", borderRadius: 14, padding: 14, gap: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  sectionLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
-  count: { fontSize: 11, color: customerPalette.accent, fontWeight: "700" },
+  sectionLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 },
+  count: { fontSize: 12, color: customerPalette.accent, fontWeight: "700" },
   serviceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   iconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: customerPalette.soft, alignItems: "center", justifyContent: "center" },
   svcName: { fontSize: 14, fontWeight: "700", color: "#212121" },
-  svcPrice: { fontSize: 12, color: "#757575" },
+  svcPrice: { fontSize: 12, color: "#5F6B7A" },
   changeBtn: { backgroundColor: "#E0E0E0", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
   changeBtnText: { fontSize: 12, fontWeight: "700", color: "#212121" },
   extraChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: customerPalette.soft, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontSize: 12, fontWeight: "700", color: customerPalette.accent },
-  addLabel: { fontSize: 11, color: "#667085", fontWeight: "600" },
+  addLabel: { fontSize: 12, color: "#667085", fontWeight: "600" },
   addChip: { borderWidth: 1.5, borderColor: "#E0E0E0", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5 },
   addChipOn: { backgroundColor: customerPalette.accent, borderColor: customerPalette.accent },
   addChipText: { fontSize: 12, fontWeight: "500", color: "#424242" },
   addChipTextOn: { color: "#FFF", fontWeight: "700" },
   addrCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#FFF", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: customerPalette.border },
-  addrLabel: { fontSize: 11, color: "#757575", fontWeight: "700", textTransform: "uppercase" },
+  addrLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase" },
   addrText: { fontSize: 13, color: "#212121", fontWeight: "500", marginTop: 2 },
   noteBox: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#E0E0E0" },
   noteInput: { flex: 1, fontSize: 13, color: "#212121" },
-  photoHint: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  photoHint: { fontSize: 12, color: "#5F6B7A", lineHeight: 18 },
   photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   photoThumb: { width: 64, height: 64, borderRadius: 10, overflow: "hidden", backgroundColor: "#E0E0E0" },
   photoRemove: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
   addPhoto: { width: 64, height: 64, borderRadius: 10, borderWidth: 1.5, borderColor: customerPalette.accent, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 2 },
-  addPhotoText: { fontSize: 10, fontWeight: "700", color: customerPalette.accent },
+  addPhotoText: { fontSize: 12, fontWeight: "700", color: customerPalette.accent },
   feeCard: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, gap: 4 },
   feeTitle: { fontSize: 13, fontWeight: "700", color: "#212121" },
   feeAmount: { fontSize: 20, fontWeight: "800", color: customerPalette.accent },
-  feeDesc: { fontSize: 12, color: "#757575", lineHeight: 18 },
+  feeDesc: { fontSize: 12, color: "#5F6B7A", lineHeight: 18 },
   cta: {
     flexDirection: "row", alignItems: "center", minHeight: 56, paddingVertical: 12, backgroundColor: customerPalette.accent,
     borderRadius: 14, paddingHorizontal: 16, justifyContent: "space-between",
@@ -356,5 +371,5 @@ const s = StyleSheet.create({
   ctaText: { flex: 1, fontSize: 15, fontWeight: "700", color: "#FFF", marginLeft: 8 },
   ctaFee: { backgroundColor: "rgba(255,255,255,0.2)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   ctaFeeText: { fontSize: 13, fontWeight: "700", color: "#FFF" },
-  trust: { fontSize: 11, color: "#757575", textAlign: "center" },
+  trust: { fontSize: 12, color: "#5F6B7A", textAlign: "center" },
 });

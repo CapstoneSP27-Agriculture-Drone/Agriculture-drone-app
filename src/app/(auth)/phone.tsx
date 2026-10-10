@@ -16,7 +16,7 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
+  
   StyleSheet,
   ScrollView,
   KeyboardAvoidingView,
@@ -24,6 +24,7 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
+import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { setStatusBarStyle, StatusBar } from 'expo-status-bar';
@@ -64,8 +65,9 @@ export default function PhoneScreen() {
     resolvedDest === 'shop' || resolvedDest === 'staff' ? 'shop' : 'individual';
   const [partnerType, setPartnerType] = useState<PartnerType>(initialPartnerType);
 
-  // Regex chuẩn VN: 10 chữ số, bắt đầu bằng 0[3-9]
-  const isValid = /^(0[3-9]\d{8})$/.test(phone.replace(/\s/g, ''));
+  // Ô nhập đã có tiền tố +84 nên chấp nhận cả 0933… lẫn 933…; BE nhận dạng nội địa 10 chữ số bắt đầu bằng 0[3-9].
+  const localPhone = toLocalPhone(phone);
+  const isValid = /^0[3-9]\d{8}$/.test(localPhone);
 
   const title = isPartner ? 'Đăng nhập đối tác' : 'Đăng nhập khách hàng';
   const subtitle = isPartner
@@ -137,7 +139,7 @@ export default function PhoneScreen() {
             : 'mechanic';
     setSending(true);
     try {
-      const result = await handlePhoneSubmit(phone.replace(/\s/g, ''));
+      const result = await handlePhoneSubmit(localPhone);
       setPendingOtp(result);
       // Dev mode: hiển thị OTP bằng Toast (tương đương ServerMessage trên web)
       if (result.devCode) {
@@ -150,7 +152,7 @@ export default function PhoneScreen() {
       }
       router.push({
         pathname: '/(auth)/otp',
-        params: { phone: phone.replace(/\s/g, ''), dest: nextDest },
+        params: { phone: localPhone, dest: nextDest },
       });
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'Không gửi được mã OTP.';
@@ -606,7 +608,7 @@ const styles = StyleSheet.create({
     width: 44,
   },
   clearText: {
-    color: '#8A8F99',
+    color: '#5F6B7A',
     fontSize: 28,
     fontWeight: '300',
     lineHeight: 30,
@@ -681,3 +683,10 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
 });
+
+/** "933000170" | "0933000170" | "84933000170" -> "0933000170" (digits only). */
+function toLocalPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('84') && digits.length === 11) return `0${digits.slice(2)}`;
+  return digits.startsWith('0') ? digits : `0${digits}`;
+}

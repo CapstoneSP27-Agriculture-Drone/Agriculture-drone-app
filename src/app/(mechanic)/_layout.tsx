@@ -5,11 +5,11 @@ export default function MechanicLayout() {
     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="navigation" />
-      <Stack.Screen name="quote" />
       <Stack.Screen name="income" />
       <Stack.Screen name="reviews" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="register" />
+      <Stack.Screen name="documents" />
       <Stack.Screen name="shop" />
     </Stack>
   );

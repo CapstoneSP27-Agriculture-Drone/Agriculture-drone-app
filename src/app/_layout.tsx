@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import { AuthProvider } from '../stores/AuthContext';
+import { CatalogProvider } from '../stores/CatalogContext';
 
 // Giu splash screen den khi AuthProvider da restore xong session
 SplashScreen.preventAutoHideAsync();
@@ -19,11 +20,13 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <AuthProvider>
-          <RootNavigator />
-          <Toast />
-          <StatusBar style="auto" />
-        </AuthProvider>
+        <CatalogProvider>
+          <AuthProvider>
+            <RootNavigator />
+            <Toast />
+            <StatusBar style="auto" />
+          </AuthProvider>
+        </CatalogProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

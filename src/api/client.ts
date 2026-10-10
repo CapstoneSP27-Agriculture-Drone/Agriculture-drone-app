@@ -67,19 +67,21 @@ export const setOnUnauthorized = (fn: () => void): void => { onUnauthorized = fn
 // ── Fetch helpers ────────────────────────────────────────────────────────────
 export interface ApiOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
+  /** Tai file (multipart). Khong dat Content-Type de RN tu them boundary. */
+  form?: FormData;
   auth?: boolean; // mac dinh true
 }
 
 async function rawFetch(path: string, options: ApiOptions): Promise<Response> {
-  const { body, auth = true, headers, ...rest } = options;
+  const { body, form, auth = true, headers, ...rest } = options;
   return fetch(`${BASE_URL}${path}`, {
     ...rest,
     headers: {
-      'Content-Type': 'application/json',
+      ...(form ? {} : { 'Content-Type': 'application/json' }),
       ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
 }
 

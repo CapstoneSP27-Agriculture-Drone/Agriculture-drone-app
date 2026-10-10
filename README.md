@@ -1,56 +1,51 @@
-# Welcome to your Expo app 👋
+# Fix&Go — app Mobile (khách + đối tác)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Ứng dụng Expo (React Native, Expo Router) cho cả hai vai trò: **khách** gọi thợ cứu hộ xe máy và **đối tác** (thợ độc lập,
+chủ tiệm, thợ thuộc tiệm) nhận đơn. Backend: repo `BE` (Spring Boot). Trang quản trị chạy trên web (repo `FE`).
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Chạy thử
 
 ```bash
-npm run reset-project
+npm install
+npx expo start          # Expo Go / emulator / development build
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+| Biến môi trường (tiền tố `EXPO_PUBLIC_`) | Ý nghĩa |
+|---|---|
+| `EXPO_PUBLIC_API_BASE_URL` | Địa chỉ backend, vd `https://<tên-dịch-vụ>.onrender.com/api/v1`. Trống: `http://10.0.2.2:8080/api/v1` (Android emulator) |
+| `EXPO_PUBLIC_SUPPORT_PHONE` | Hotline hỗ trợ. Trống thì ẩn nút gọi |
+| `EXPO_PUBLIC_PARTNER_GPS` | `off` = app thợ **không** gửi GPS thật (chỉ để test hai app trên một máy). Để trống ở bản phát hành |
 
-### Other setup steps
+Backend thật ở máy bạn: chạy `BE/run-dev.ps1`, rồi đặt `EXPO_PUBLIC_API_BASE_URL` trỏ tới IP LAN của máy đó.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Kiểm tra
 
-## Learn more
+```bash
+npm run typecheck       # tsc --noEmit
+npm run test:layout     # bố cục theo kích thước màn hình
+npm run test:flow       # đơn nào chuyển sang màn nào
+npm run test:kyc        # tải bộ ảnh KYC (thứ tự, thử lại không tải lại ảnh đã lên)
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+CI (`.github/workflows/ci.yml`) chạy cả bốn trên mỗi pull request. `.expo/types` do `expo start` sinh ra (typed routes); sau khi thêm
+màn hình mới hãy chạy `npx expo start` một lần để `tsc` biết tuyến mới.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Phát hành (EAS Build)
 
-## Join the community
+`eas.json` có ba profile. Đặt địa chỉ backend bằng biến môi trường EAS thay vì sửa file:
 
-Join our community of developers creating universal apps.
+```bash
+npm i -g eas-cli
+eas login
+eas env:create --environment production --name EXPO_PUBLIC_API_BASE_URL --value https://<backend>/api/v1 --visibility plaintext
+eas build --profile preview --platform android      # APK nội bộ để thử trên máy thật
+eas build --profile production --platform all       # bản gửi cửa hàng (cần tài khoản Apple/Google Play)
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+`bundleIdentifier` / `package` hiện là `com.fixngo.app`; đổi trước khi tạo ứng dụng trên App Store Connect / Google Play nếu cần.
+
+## Quy ước
+
+- Ảnh giấy tờ KYC chỉ đi qua `POST /uploads/kyc` (kho riêng tư); app chỉ giữ `storageKey` trả về, không có URL công khai.
+- Không có mật khẩu: đăng nhập OTP, access token giữ trong RAM, refresh token trong `expo-secure-store`.
+- Giá, phí, danh mục dịch vụ luôn lấy từ backend (`/services`, `/pricing`); không hard-code ở client.

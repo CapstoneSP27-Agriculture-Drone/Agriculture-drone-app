@@ -10,6 +10,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
+import Toast from 'react-native-toast-message';
 
 import { initTokens, hasStoredSession, setOnUnauthorized } from '../api/client';
 import {
@@ -43,6 +44,7 @@ import {
   acceptOffer,
   declineOffer,
 } from '../api/partner';
+import { listMyInvitations } from '../api/invitations';
 import { isTerminal } from '../domain/status';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -72,6 +74,8 @@ interface AuthContextValue {
   handlePhoneSubmit: (phone: string) => Promise<OtpRequestResult>;
   handleVerify: (otpId: string, code: string, dest: EntryDestination) => Promise<void>;
   handleLogout: () => Promise<void>;
+  /** Sau khi vao/roi tiem: vai tro tai khoan da doi -> tai lai va chuyen sang dung app. */
+  refreshAccount: () => Promise<void>;
   pendingOtp: OtpRequestResult | null;
   setPendingOtp: (v: OtpRequestResult | null) => void;
 }
@@ -173,7 +177,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setRole('customer');
     }
     router.replace(routeForRole(res.role, dest) as Parameters<typeof router.replace>[0]);
+    if (res.role !== 'ADMIN') {
+      // Loi moi vao tiem gui toi SDT nay: nhac vao Ho so de tra loi (khong chan dang nhap neu loi).
+      listMyInvitations()
+        .then((l) => { if (l.length > 0) Toast.show({ type: 'info', text1: 'Bạn có lời mời vào tiệm', text2: 'Mở Hồ sơ để tham gia hoặc từ chối.' }); })
+        .catch(() => {});
+    }
   };
+
+  const refreshAccount = useCallback(async (): Promise<void> => {
+    try {
+      const u = await me();
+      setUser(u);
+      const partner = u.appRole === 'P_IND' || u.appRole === 'P_STAFF' || u.appRole === 'P_SHOP';
+      setRole(partner ? 'mechanic' : 'customer');
+      router.replace(routeForRole(u.appRole, partner ? 'mechanic' : 'customer') as Parameters<typeof router.replace>[0]);
+    } catch {
+      /* giu nguyen man hinh; lan poll/dang nhap sau se dong bo lai */
+    }
+  }, []);
 
   const handleLogout = async (): Promise<void> => {
     await logout().catch(() => {});
@@ -198,9 +220,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setJobs(d.jobs);
       setStats(d.stats);
       setPartnerError(
-        d.profile.verificationStatus !== 'APPROVED'
-          ? 'Ho so KYC dang cho Fix&Go duyet - ban chua nhan duoc don.'
-          : null,
+        d.profile.verificationStatus === 'APPROVED'
+          ? null
+          : d.profile.verificationStatus === 'REJECTED'
+            ? 'Hồ sơ KYC chưa được duyệt. Hãy gửi lại giấy tờ hoặc liên hệ Fix&Go để được hỗ trợ.'
+            : 'Hồ sơ KYC đang chờ Fix&Go duyệt (trong vòng 24 giờ). Bạn sẽ nhận được đơn sau khi được duyệt.',
       );
     } catch (e: unknown) {
       setPartnerError(e instanceof Error ? e.message : 'Khong tai duoc du lieu doi tac.');
@@ -245,7 +269,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     updateUserProfile,
     currentOrder, setCurrentOrder,
     profile, stats, offers, jobs, activeOrder, setActiveOrder, partnerError, refreshPartner,
-    handlePhoneSubmit, handleVerify, handleLogout,
+    handlePhoneSubmit, handleVerify, handleLogout, refreshAccount,
     pendingOtp, setPendingOtp,
   };
 

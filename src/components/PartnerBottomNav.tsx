@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Tap as TouchableOpacity } from '../ui/Tap';
 
 import { AuthPalettes } from '../constants/theme';
 import { useResponsiveLayout } from '../hooks/use-responsive-layout';
@@ -56,5 +57,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-around' },
   item: { flex: 1, minHeight: 44, alignItems: 'center', gap: 2 },
   iconWrap: { minWidth: 42, minHeight: 30, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 11, color: '#98A2B3', fontWeight: '600', textAlign: 'center' },
+  label: { fontSize: 12, color: '#5F6B7A', fontWeight: '600', textAlign: 'center' },
 });
