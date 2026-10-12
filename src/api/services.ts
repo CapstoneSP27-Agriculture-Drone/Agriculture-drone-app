@@ -11,8 +11,9 @@ import { ServiceItem } from '../types';
 export interface ServiceDto {
   id: string;
   name: string;
-  description: string;
-  basePrice: number;
+  description?: string | null;
+  basePrice?: number;
+  price?: number;
   /** Badge text tuỳ chọn, ví dụ "10 phút", "Phổ biến" */
   badge?: string | null;
   badgeColor?: 'primary' | 'secondary' | 'tertiary' | null;
@@ -22,20 +23,31 @@ export interface ServiceDto {
 
 /** Chuyển DTO từ BE → ServiceItem dùng trong UI. */
 export function toServiceItem(dto: ServiceDto): ServiceItem {
+  const priceVal = Number(dto.basePrice ?? dto.price ?? 0);
   return {
     id: dto.id,
     name: dto.name,
-    desc: dto.description,
-    price: dto.basePrice,
-    priceDisplay: dto.basePrice.toLocaleString('vi-VN').replace(/\./g, '.'),
+    desc: dto.description ?? '',
+    price: priceVal,
+    priceDisplay: new Intl.NumberFormat('vi-VN').format(Math.round(priceVal)),
     badge: dto.badge ?? undefined,
     badgeColor: dto.badgeColor ?? undefined,
     icon: dto.iconKey ?? 'construct-outline',
   };
 }
 
-/** Lấy toàn bộ danh sách dịch vụ từ backend. */
-export async function fetchServices(): Promise<ServiceItem[]> {
-  const dtos = await api<ServiceDto[]>('/services', { auth: false });
-  return dtos.map(toServiceItem);
+/** Lấy toàn bộ danh sách dịch vụ từ backend (có timeout phòng hờ BE treo). */
+export async function fetchServices(timeoutMs = 4000): Promise<ServiceItem[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const dtos = await api<ServiceDto[]>('/services', {
+      auth: false,
+      signal: controller.signal,
+    });
+    return dtos.map(toServiceItem);
+  } finally {
+    clearTimeout(timer);
+  }
 }
+

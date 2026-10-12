@@ -19,8 +19,8 @@ import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { PILOT_LOCATION, SERVICES } from '../../constants/data';
 import { customerRouteFor } from '../../domain/order-route';
 import { Skeleton } from '../../ui/states';
-import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
+import { ServiceItem } from '../../types';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
 import { fetchServices } from '../../api/services';
 
@@ -54,7 +54,7 @@ export default function HomeScreen() {
     const [coords, setCoords] = useState<Coords | null>(null);
     const [address, setAddress] = useState('');
 
-    // ── Services (fetch từ API, fallback về SERVICES tĩnh) ────────────────────
+    // ── Services (fetch từ API, fallback về data tĩnh có dấu tiếng Việt) ──────
     const [services, setServices] = useState<ServiceItem[]>(SERVICES);
     const [servicesLoading, setServicesLoading] = useState(true);
 
@@ -63,14 +63,20 @@ export default function HomeScreen() {
         (async () => {
             try {
                 const remote = await fetchServices();
-                if (!cancelled && remote.length > 0) setServices(remote);
-            } catch {
-                // Lỗi mạng hoặc JSON BE mất dấu → tự động giữ fallback SERVICES tĩnh
+                if (!cancelled && remote && remote.length > 0) {
+                    setServices(remote);
+                }
+            } catch (err) {
+                // Lỗi mạng, BE chưa chạy hoặc timeout → giữ nguyên SERVICES tĩnh (có dấu)
             } finally {
-                if (!cancelled) setServicesLoading(false);
+                if (!cancelled) {
+                    setServicesLoading(false);
+                }
             }
         })();
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const locate = useCallback(async () => {
@@ -258,7 +264,7 @@ export default function HomeScreen() {
                     </View>
                 ) : (
                     <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
-                        {services.map((service) => (
+                        {(services.length > 0 ? services : SERVICES).map((service) => (
                             <TouchableOpacity
                                 key={service.id}
                                 style={[styles.serviceCard, { width: layout.cardWidth, padding: layout.isCompact ? 10 : 13 }]}

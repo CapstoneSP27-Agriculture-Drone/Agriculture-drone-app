@@ -2,6 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { ApiService, Pricing, getPricing, listServices } from '../api/catalog';
 import { ServiceItem } from '../types';
+import { SERVICES as STATIC_SERVICES, DEFAULT_CALL_OUT_FEE } from '../constants/data';
+
+const FALLBACK_PRICING: Pricing = {
+  callOutFee: DEFAULT_CALL_OUT_FEE,
+  travelPerKm: 12000,
+  travelFreeKm: 3,
+};
 
 /** Biểu tượng chỉ là trang trí theo mã dịch vụ; tên, mô tả, giá luôn lấy từ BE. */
 const SERVICE_ICONS: Record<string, string> = {
@@ -38,8 +45,8 @@ interface CatalogState {
 const CatalogContext = createContext<CatalogState | null>(null);
 
 export function CatalogProvider({ children }: { children: React.ReactNode }) {
-  const [services, setServices] = useState<ServiceItem[]>([]);
-  const [pricing, setPricing] = useState<Pricing | null>(null);
+  const [services, setServices] = useState<ServiceItem[]>(STATIC_SERVICES);
+  const [pricing, setPricing] = useState<Pricing | null>(FALLBACK_PRICING);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -47,19 +54,33 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([listServices(), getPricing()])
-      .then(([list, price]) => {
+
+    // Tách riêng 2 fetch: pricing failure không được kéo services xuống theo.
+    // getPricing có thể 404 nếu backend chưa expose endpoint — fallback về FALLBACK_PRICING.
+    getPricing()
+      .then((price) => { if (!cancelled && price) setPricing(price); })
+      .catch(() => {
+        if (!cancelled) setPricing(FALLBACK_PRICING);
+      });
+
+    listServices()
+      .then((list) => {
         if (cancelled) return;
-        setServices(list.map(toServiceItem));
-        setPricing(price);
+        const mapped = list.map(toServiceItem);
+        // Fallback: nếu BE trả về mảng rỗng hoặc lỗi → dùng SERVICES tĩnh có dấu
+        setServices(mapped.length > 0 ? mapped : STATIC_SERVICES);
         setError(null);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Không tải được danh mục dịch vụ.');
+        if (cancelled) return;
+        // API lỗi mạng / BE chưa chạy → hiện SERVICES tĩnh thay vì màn trắng
+        setServices(STATIC_SERVICES);
+        setError(e instanceof Error ? e.message : 'Không tải được danh mục dịch vụ.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };

@@ -25,6 +25,7 @@ import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
+import { SERVICES, DEFAULT_CALL_OUT_FEE } from "../../constants/data";
 
 const MAX_PHOTOS = 6;
 const customerPalette = AuthPalettes.customer;
@@ -51,11 +52,12 @@ export default function ConfirmScreen() {
     longitudeDelta: 0.012,
   };
   const { services, pricing } = useCatalog();
-  const service = services.find((s) => s.id === serviceId) ?? services[0];
-  const addable = services.filter((s) => s.id !== service?.id);
-  const callOutFee = pricing?.callOutFee ?? null;
+  const availableServices = services.length > 0 ? services : SERVICES;
+  const service = availableServices.find((s) => s.id === serviceId) ?? availableServices[0];
+  const addable = availableServices.filter((s) => s.id !== service?.id);
+  const callOutFee = pricing?.callOutFee ?? DEFAULT_CALL_OUT_FEE;
 
-  const [addressText, setAddressText] = useState(address ?? "");
+  const [addressText, setAddressText] = useState(address || "Cổng KTX khu B, Làng Đại học, TP. Thủ Đức");
   const [note, setNote] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
@@ -292,12 +294,12 @@ export default function ConfirmScreen() {
           </View>
 
           {/* CTA */}
-          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, (submitting || !service || callOutFee == null || !addressText.trim()) && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting || !service || callOutFee == null || !addressText.trim()} activeOpacity={0.85}>
+          <TouchableOpacity style={[s.cta, layout.isCompact && { flexWrap: 'wrap', gap: 8 }, (submitting || !service || !addressText.trim()) && s.ctaDisabled]} onPress={handleConfirm} disabled={submitting || !service || !addressText.trim()} activeOpacity={0.85}>
             {submitting ? <ActivityIndicator color="#FFF" /> : (
               <>
                 <Ionicons name="radio-outline" size={22} color="#FFF" />
                 <Text style={s.ctaText}>Xác nhận & Tìm thợ ngay</Text>
-                <View style={s.ctaFee}><Text style={s.ctaFeeText}>{callOutFee != null ? formatVND(callOutFee) : "—"}</Text></View>
+                <View style={s.ctaFee}><Text style={s.ctaFeeText}>{formatVND(callOutFee)}</Text></View>
               </>
             )}
           </TouchableOpacity>
