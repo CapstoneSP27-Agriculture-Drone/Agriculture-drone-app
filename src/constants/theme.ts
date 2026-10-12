@@ -31,11 +31,17 @@ export const Colors = {
  */
 export const AuthPalettes = {
   customer: {
+    /** Brand orange: hero block, borders, decoration. White text on it is only 2.8:1, so never put text on it. */
     accent: '#F97316',
     accentPressed: '#EA580C',
     soft: '#FFF7ED',
     border: 'rgba(249, 115, 22, 0.32)',
     muted: 'rgba(249, 115, 22, 0.12)',
+    /** Button fill (white label 4.6:1). */
+    cta: '#D2450B',
+    ctaPressed: '#B93A08',
+    /** Orange used as text or an icon on white / `soft` (>= 4.8:1). */
+    ink: '#C2410C',
   },
   partner: {
     accent: '#2563EB',
@@ -43,8 +49,13 @@ export const AuthPalettes = {
     soft: '#EFF6FF',
     border: 'rgba(37, 99, 235, 0.32)',
     muted: 'rgba(37, 99, 235, 0.12)',
+    cta: '#2563EB',
+    ctaPressed: '#1D4ED8',
+    ink: '#1D4ED8',
   },
 } as const;
+
+export type AuthPalette = (typeof AuthPalettes)[keyof typeof AuthPalettes];
 
 export const AuthNeutralColors = {
   white: '#FFFFFF',

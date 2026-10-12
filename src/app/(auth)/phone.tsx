@@ -1,34 +1,16 @@
 /**
- * PhoneScreen — Màn hình nhập số điện thoại.
- * Port từ AuthPhoneScreen.tsx (web/Tailwind) sang React Native (StyleSheet).
+ * PhoneScreen: step 1 of sign-in (phone number). One screen for both journeys: customers are orange, partners blue.
  *
- * Thay đổi chính so với web:
- *  - Loại bỏ hoàn toàn khối chọn Role (fieldset partner login).
- *  - div/main/section → View; h1/p/span → Text; input → TextInput; a/button → TouchableOpacity.
- *  - onChange → onChangeText; onSubmit form → onPress.
- *  - SafeAreaView (react-native-safe-area-context) tránh notch.
- *  - KeyboardAvoidingView + ScrollView để bàn phím không che input.
- *  - Điều hướng bằng expo-router (router.push / router.replace).
- *  - Màu sắc thay đổi theo luồng: khách hàng cam, đối tác xanh.
+ * Layout and motion live in `src/ui/auth/*` so the OTP step and the role screens look and move the same:
+ *  - AuthShell: role-coloured hero with the logo + white sheet, keyboard handling, status bar, Android fade-in;
+ *  - FieldMessage: hint / error next to the field (an error is never only a toast);
+ *  - PrimaryButton: grey until the number is valid, then fades to the role colour;
+ *  - TrustRow: the three promises of the product under the form.
  */
-import { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  
-  StyleSheet,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
-  Image,
-} from 'react-native';
-import { Tap as TouchableOpacity } from '../../ui/Tap';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
-import { setStatusBarStyle, StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
@@ -39,18 +21,34 @@ import Animated, {
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 
-import { useAuth, EntryDestination } from '../../stores/AuthContext';
 import { ApiError } from '../../api/client';
 import { AuthNeutralColors, AuthPalettes } from '../../constants/theme';
-import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
+import { EntryDestination, useAuth } from '../../stores/AuthContext';
+import { Reveal } from '../../ui/auth/Reveal';
+import { Tap } from '../../ui/Tap';
+import { UI } from '../../ui/tokens';
+import { AuthShell } from '../../ui/auth/AuthShell';
+import { FieldMessage } from '../../ui/auth/FieldMessage';
+import { PrimaryButton } from '../../ui/auth/PrimaryButton';
+import { TrustRow, type TrustItem } from '../../ui/auth/TrustRow';
 
-// Logo cục bộ — tương đương ASSETS.logo trên web
 const CUSTOMER_LOGO = require('../../../assets/logo/logo-customer-transparent.png');
 const PARTNER_LOGO = require('../../../assets/logo/logo-partner-transparent.png');
+
 type PartnerType = 'individual' | 'shop';
 
+const CUSTOMER_TRUST: readonly TrustItem[] = [
+  { icon: 'shield-checkmark-outline', label: 'Thợ đã xác minh' },
+  { icon: 'receipt-outline', label: 'Báo giá trước khi sửa' },
+  { icon: 'flash-outline', label: 'Ghép thợ nhanh' },
+];
+const PARTNER_TRUST: readonly TrustItem[] = [
+  { icon: 'navigate-outline', label: 'Đơn gần vị trí bạn' },
+  { icon: 'checkmark-done-outline', label: 'Khách duyệt giá trước' },
+  { icon: 'cash-outline', label: 'Thu tiền mặt tại chỗ' },
+];
+
 export default function PhoneScreen() {
-  const layout = useResponsiveLayout();
   const { dest } = useLocalSearchParams<{ dest?: EntryDestination }>();
   const resolvedDest: EntryDestination = dest ?? 'customer';
 
@@ -59,34 +57,27 @@ export default function PhoneScreen() {
   const [phone, setPhone] = useState('');
   const [sending, setSending] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  const [touched, setTouched] = useState(false);
 
   const isPartner = resolvedDest !== 'customer';
   const initialPartnerType: PartnerType =
     resolvedDest === 'shop' || resolvedDest === 'staff' ? 'shop' : 'individual';
   const [partnerType, setPartnerType] = useState<PartnerType>(initialPartnerType);
 
-  // Ô nhập đã có tiền tố +84 nên chấp nhận cả 0933… lẫn 933…; BE nhận dạng nội địa 10 chữ số bắt đầu bằng 0[3-9].
+  // The field already shows +84, so both 0933… and 933… are accepted; the BE wants 10 digits starting 0[3-9].
   const localPhone = toLocalPhone(phone);
   const isValid = /^0[3-9]\d{8}$/.test(localPhone);
+  const showError = touched && phone.length > 0 && !isValid;
 
+  const palette = isPartner ? AuthPalettes.partner : AuthPalettes.customer;
   const title = isPartner ? 'Đăng nhập đối tác' : 'Đăng nhập khách hàng';
   const subtitle = isPartner
-    ? 'Nhận đơn cứu hộ và quản lý công việc của bạn trên Fix&Go.'
-    : 'Gọi thợ cứu hộ gần bạn nhanh chóng khi xe gặp sự cố.';
+    ? 'Nhận đơn cứu hộ gần bạn ngay trên Fix&Go.'
+    : 'Xe gặp sự cố? Gọi thợ cứu hộ gần bạn ngay.';
 
-  // Màu nhấn phụ thuộc vào vai trò: partner xanh, customer cam.
-  const palette = isPartner ? AuthPalettes.partner : AuthPalettes.customer;
-  const accentColor = palette.accent;
-  const logoSource = isPartner ? PARTNER_LOGO : CUSTOMER_LOGO;
+  // Floating label: rises when the field has text. Entering/state change, so 180 ms with the shared strong ease-out.
   const labelActive = phone.length > 0;
   const labelProgress = useSharedValue(labelActive ? 1 : 0);
-  const screenOpacity = useSharedValue(Platform.OS === 'android' ? 0 : 1);
-
-  useEffect(() => {
-    setStatusBarStyle('light');
-    return () => setStatusBarStyle('auto');
-  }, []);
-
   useEffect(() => {
     labelProgress.set(
       withTiming(labelActive ? 1 : 0, {
@@ -96,20 +87,6 @@ export default function PhoneScreen() {
       }),
     );
   }, [labelActive, labelProgress]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-
-    screenOpacity.set(0);
-    screenOpacity.set(
-      withTiming(1, {
-        duration: 560,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-  }, [resolvedDest, screenOpacity]);
-
   const floatingLabelStyle = useAnimatedStyle(() => {
     const progress = labelProgress.get();
     return {
@@ -118,14 +95,7 @@ export default function PhoneScreen() {
     };
   });
 
-  const screenAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: screenOpacity.get(),
-  }));
-
-  const handleChangeText = (text: string) => {
-    // Chỉ giữ chữ số, tối đa 11 ký tự — giống .replace(/\D/g, '').slice(0, 11) trên web
-    setPhone(text.replace(/\D/g, '').slice(0, 11));
-  };
+  const handleChangeText = (text: string) => setPhone(text.replace(/\D/g, '').slice(0, 11));
 
   const handleSubmit = async () => {
     if (!isValid || sending) return;
@@ -141,19 +111,10 @@ export default function PhoneScreen() {
     try {
       const result = await handlePhoneSubmit(localPhone);
       setPendingOtp(result);
-      // Dev mode: hiển thị OTP bằng Toast (tương đương ServerMessage trên web)
       if (result.devCode) {
-        Toast.show({
-          type: 'info',
-          text1: 'Dev mode',
-          text2: `Mã OTP: ${result.devCode}`,
-          visibilityTime: 8000,
-        });
+        Toast.show({ type: 'info', text1: 'Dev mode', text2: `Mã OTP: ${result.devCode}`, visibilityTime: 8000 });
       }
-      router.push({
-        pathname: '/(auth)/otp',
-        params: { phone: localPhone, dest: nextDest },
-      });
+      router.push({ pathname: '/(auth)/otp', params: { phone: localPhone, dest: nextDest } });
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'Không gửi được mã OTP.';
       Toast.show({ type: 'error', text1: 'Lỗi', text2: msg });
@@ -162,422 +123,239 @@ export default function PhoneScreen() {
     }
   };
 
-  // Thay thế thẻ <a href={authPath(...)}> trên web
   const handleSwitchRole = () => {
-    if (isPartner) {
-      router.replace({ pathname: '/(auth)/phone', params: { dest: 'customer' } });
-    } else {
-      router.replace({ pathname: '/(auth)/phone', params: { dest: 'mechanic' } });
-    }
+    router.replace({ pathname: '/(auth)/phone', params: { dest: isPartner ? 'customer' : 'mechanic' } });
   };
 
+  const borderColor = showError ? UI.color.dangerText : isFocused ? palette.cta : palette.border;
+
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: palette.accent }]}>
-      <Animated.View style={[styles.screenContent, screenAnimatedStyle]}>
-        <StatusBar style="light" />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.kav}
-          keyboardVerticalOffset={0}
-        >
-          <ScrollView
-            style={styles.scrollView}
-            contentContainerStyle={styles.scroll}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={[styles.inner, layout.contentStyle]}>
-            <View style={[styles.hero, { backgroundColor: palette.accent, paddingTop: layout.heroPadding, paddingHorizontal: layout.gutter }]}>
-              <View style={[styles.heroOrb, { backgroundColor: palette.soft }]} />
-              <View style={styles.logoPlate}>
-                <Image
-                  source={logoSource}
-                  style={styles.heroLogo}
-                  resizeMode="contain"
-                  accessibilityLabel="Logo Fix&Go"
-                />
-              </View>
-              <Text style={styles.heroEyebrow}>
-                {isPartner ? 'FIX&GO · ĐỐI TÁC' : 'FIX&GO · KHÁCH HÀNG'}
-              </Text>
-              <Text style={styles.heroCaption}>
-                {isPartner ? 'Nhận đơn cứu hộ nhanh chóng' : 'Cứu hộ xe máy khi bạn cần'}
-              </Text>
-            </View>
+    <AuthShell palette={palette} logo={isPartner ? PARTNER_LOGO : CUSTOMER_LOGO} fadeIn>
+      <Reveal>
+        <View style={[styles.roleChip, { backgroundColor: palette.soft }]}>
+          <Ionicons
+            name={isPartner ? 'construct' : 'person'}
+            size={UI.icon.sm}
+            color={palette.ink}
+            accessible={false}
+          />
+          <Text style={[styles.roleChipText, { color: palette.ink }]} maxFontSizeMultiplier={1.3}>
+            {isPartner ? 'Đối tác Fix&Go' : 'Khách hàng'}
+          </Text>
+        </View>
+        <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.3}>
+          {title}
+        </Text>
+        <Text style={styles.subtitle} maxFontSizeMultiplier={1.4}>
+          {subtitle}
+        </Text>
+      </Reveal>
 
-            <View style={[styles.sheet, { paddingHorizontal: layout.gutter + 4, paddingBottom: layout.bottomSpace + layout.insets.bottom }]}>
-              <View style={styles.sheetHandle} />
-              <Text style={styles.title}>{title}</Text>
-              <Text style={styles.subtitle}>{subtitle}</Text>
-
-              {isPartner ? (
-                <View style={styles.partnerPicker}>
-                  <Text style={styles.partnerPickerLabel}>Bạn đăng nhập với tư cách</Text>
-                  <View style={[styles.partnerOptions, { backgroundColor: palette.soft }]}>
-                    <TouchableOpacity
-                      style={[
-                        styles.partnerOption,
-                        partnerType === 'individual' && [
-                          styles.partnerOptionSelected,
-                          { borderColor: palette.accent },
-                        ],
-                      ]}
-                      onPress={() => setPartnerType('individual')}
-                      activeOpacity={0.8}
-                      accessibilityRole="radio"
-                      accessibilityLabel="Thợ cá nhân"
-                      accessibilityState={{ selected: partnerType === 'individual' }}
-                    >
-                      <Ionicons
-                        name="construct-outline"
-                        size={22}
-                        color={partnerType === 'individual' ? palette.accent : AuthNeutralColors.textSecondary}
-                      />
-                      <Text
-                        style={[
-                          styles.partnerOptionText,
-                          partnerType === 'individual' && { color: palette.accent },
-                        ]}
-                      >
-                        Thợ cá nhân
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.partnerOption,
-                        partnerType === 'shop' && [
-                          styles.partnerOptionSelected,
-                          { borderColor: palette.accent },
-                        ],
-                      ]}
-                      onPress={() => setPartnerType('shop')}
-                      activeOpacity={0.8}
-                      accessibilityRole="radio"
-                      accessibilityLabel="Tiệm sửa xe"
-                      accessibilityState={{ selected: partnerType === 'shop' }}
-                    >
-                      <Ionicons
-                        name="storefront-outline"
-                        size={22}
-                        color={partnerType === 'shop' ? palette.accent : AuthNeutralColors.textSecondary}
-                      />
-                      <Text
-                        style={[
-                          styles.partnerOptionText,
-                          partnerType === 'shop' && { color: palette.accent },
-                        ]}
-                      >
-                        Tiệm sửa xe
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ) : null}
-
-              <View style={[styles.form, { marginTop: layout.sectionGap * 2 }]}>
-                <View
-                  style={[
-                    styles.inputWrapper,
-                    {
-                      borderColor: isFocused ? accentColor : palette.border,
-                      borderWidth: isFocused ? 2 : 1.5,
-                    },
-                  ]}
+      {isPartner ? (
+        <View style={styles.partnerPicker} accessibilityRole="radiogroup">
+          <Text style={styles.partnerPickerLabel} maxFontSizeMultiplier={1.3}>
+            Bạn đăng nhập với tư cách
+          </Text>
+          <View style={[styles.partnerOptions, { backgroundColor: palette.soft }]}>
+            {(
+              [
+                { type: 'individual', label: 'Thợ cá nhân', icon: 'construct-outline' },
+                { type: 'shop', label: 'Tiệm sửa xe', icon: 'storefront-outline' },
+              ] as const
+            ).map((opt) => {
+              const selected = partnerType === opt.type;
+              return (
+                <Tap
+                  key={opt.type}
+                  style={[styles.partnerOption, selected && [styles.partnerOptionSelected, { borderColor: palette.cta }]]}
+                  onPress={() => setPartnerType(opt.type)}
+                  pressScale={0.98}
+                  accessibilityRole="radio"
+                  accessibilityLabel={opt.label}
+                  accessibilityState={{ selected }}
                 >
-                  <View style={styles.prefixWrap}>
-                    <Text style={styles.prefix}>+84</Text>
-                  </View>
-
-                  <View style={styles.inputField}>
-                    <Animated.Text
-                      pointerEvents="none"
-                      style={[
-                        styles.floatingLabel,
-                        { color: isFocused ? accentColor : AuthNeutralColors.textSecondary },
-                        floatingLabelStyle,
-                      ]}
-                    >
-                      Số điện thoại
-                    </Animated.Text>
-                    <TextInput
-                      style={styles.textInput}
-                      keyboardType="phone-pad"
-                      value={phone}
-                      onChangeText={handleChangeText}
-                      onFocus={() => setIsFocused(true)}
-                      onBlur={() => setIsFocused(false)}
-                      maxLength={11}
-                      autoFocus
-                      returnKeyType="done"
-                      onSubmitEditing={handleSubmit}
-                      textContentType="telephoneNumber"
-                      autoComplete="tel"
-                      selectionColor={accentColor}
-                      accessibilityLabel="Số điện thoại"
-                    />
-                  </View>
-
-                  {phone.length > 0 ? (
-                    <TouchableOpacity
-                      style={styles.clearBtn}
-                      onPress={() => setPhone('')}
-                      accessibilityRole="button"
-                      accessibilityLabel="Xóa số điện thoại"
-                      hitSlop={8}
-                    >
-                      <Text style={styles.clearText}>×</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-
-                <Text style={styles.hint}>Mã xác thực sẽ được gửi qua SMS hoặc Zalo.</Text>
-
-                <TouchableOpacity
-                  style={[
-                    styles.submitBtn,
-                    { shadowColor: accentColor },
-                    isValid ? { backgroundColor: accentColor } : styles.submitBtnDisabled,
-                  ]}
-                  onPress={handleSubmit}
-                  disabled={!isValid || sending}
-                  activeOpacity={0.88}
-                  accessibilityRole="button"
-                  accessibilityLabel="Tiếp tục"
-                  accessibilityState={{ disabled: !isValid || sending }}
-                >
-                  {sending ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <Text style={[styles.submitText, !isValid && styles.submitTextDisabled]}>
-                      Tiếp tục
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.switchRoleRow}>
-                <Text style={styles.switchRoleLabel}>
-                  {isPartner ? 'Bạn là khách hàng? ' : 'Bạn là thợ hoặc đối tác? '}
-                </Text>
-                <TouchableOpacity onPress={handleSwitchRole} accessibilityRole="link">
-                  <Text style={[styles.switchRoleLink, { color: accentColor }]}>
-                    {isPartner ? 'Đăng nhập khách hàng' : 'Đăng nhập đối tác'}
+                  <Ionicons
+                    name={opt.icon}
+                    size={UI.icon.lg - 2}
+                    color={selected ? palette.ink : UI.color.textMuted}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[styles.partnerOptionText, selected && { color: palette.ink }]}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    {opt.label}
                   </Text>
-                </TouchableOpacity>
-              </View>
+                </Tap>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
-              <Text style={styles.terms}>
-                Bằng cách tiếp tục, bạn đồng ý với điều khoản sử dụng của Fix&Go.
-              </Text>
-            </View>
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Animated.View>
-    </SafeAreaView>
+      <View style={styles.form}>
+        <View style={[styles.inputWrapper, { borderColor, borderWidth: isFocused || showError ? 2 : 1.5 }]}>
+          <View style={styles.prefixWrap}>
+            <Text style={styles.prefix}>+84</Text>
+          </View>
+
+          <View style={styles.inputField}>
+            <Animated.Text
+              pointerEvents="none"
+              style={[
+                styles.floatingLabel,
+                { color: showError ? UI.color.dangerText : isFocused ? palette.ink : UI.color.textMuted },
+                floatingLabelStyle,
+              ]}
+            >
+              Số điện thoại
+            </Animated.Text>
+            <TextInput
+              style={styles.textInput}
+              keyboardType="phone-pad"
+              value={phone}
+              onChangeText={handleChangeText}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => {
+                setIsFocused(false);
+                setTouched(true);
+              }}
+              maxLength={11}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+              textContentType="telephoneNumber"
+              autoComplete="tel"
+              selectionColor={palette.cta}
+              accessibilityLabel="Số điện thoại"
+              accessibilityHint="Nhập 10 số, ô đã có sẵn đầu số +84"
+            />
+          </View>
+
+          {isValid ? (
+            <Ionicons name="checkmark-circle" size={UI.icon.lg} color={UI.color.success} accessible={false} />
+          ) : null}
+          {phone.length > 0 ? (
+            <Tap
+              style={styles.clearBtn}
+              onPress={() => setPhone('')}
+              accessibilityLabel="Xóa số điện thoại"
+              pressScale={0.9}
+            >
+              <Ionicons name="close-circle" size={UI.icon.lg} color={UI.color.textSubtle} accessible={false} />
+            </Tap>
+          ) : (
+            <View style={styles.clearSpacer} />
+          )}
+        </View>
+
+        {showError ? (
+          <FieldMessage kind="error">Số điện thoại gồm 10 chữ số, ví dụ 0933 000 170.</FieldMessage>
+        ) : (
+          <FieldMessage>Mã xác thực sẽ được gửi qua SMS hoặc Zalo.</FieldMessage>
+        )}
+
+        <PrimaryButton
+          label="Tiếp tục"
+          loadingLabel="Đang gửi mã…"
+          palette={palette}
+          enabled={isValid}
+          loading={sending}
+          onPress={handleSubmit}
+        />
+      </View>
+
+      <View style={styles.switchRoleRow}>
+        <Text style={styles.switchRoleLabel} maxFontSizeMultiplier={1.3}>
+          {isPartner ? 'Bạn là khách hàng?' : 'Bạn là thợ hoặc đối tác?'}
+        </Text>
+        <Tap onPress={handleSwitchRole} accessibilityRole="link" style={styles.switchRoleTap}>
+          <Text style={[styles.switchRoleLink, { color: palette.ink }]} maxFontSizeMultiplier={1.3}>
+            {isPartner ? 'Đăng nhập khách hàng' : 'Đăng nhập đối tác'}
+          </Text>
+        </Tap>
+      </View>
+
+      <Reveal index={1} style={styles.footer}>
+        <TrustRow items={isPartner ? PARTNER_TRUST : CUSTOMER_TRUST} palette={palette} />
+        <Text style={styles.terms} maxFontSizeMultiplier={1.3}>
+          Bằng cách tiếp tục, bạn đồng ý với điều khoản sử dụng của Fix&Go.
+        </Text>
+      </Reveal>
+    </AuthShell>
   );
 }
 
-// ── StyleSheet ────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  // Lớp ngoài cùng — thay bg-white min-h-screen
-  safe: {
-    flex: 1,
-    backgroundColor: AuthNeutralColors.white,
-  },
-  screenContent: {
-    flex: 1,
-  },
-  kav: {
-    flex: 1,
-    backgroundColor: AuthNeutralColors.white,
-  },
-  scrollView: {
-    flex: 1,
-    backgroundColor: AuthNeutralColors.white,
-  },
-  // ScrollView content — thay px-6 pb-8
-  scroll: {
-    flexGrow: 1,
-    backgroundColor: AuthNeutralColors.white,
-    paddingBottom: 0,
-  },
-  // Width comes from the live viewport; grow without shrinking form content.
-  inner: {
-    flexGrow: 1,
-    width: '100%',
-    alignSelf: 'center',
-    backgroundColor: AuthNeutralColors.white,
-  },
-
-  // ── Hero phía trên ────────────────────────────────────────────────────────
-  hero: {
+  roleChip: {
     alignItems: 'center',
-    overflow: 'hidden',
-    paddingBottom: 62,
-    paddingHorizontal: 24,
-    paddingTop: 34,
-    position: 'relative',
-  },
-  heroOrb: {
-    borderRadius: 999,
-    height: 250,
-    opacity: 0.12,
-    position: 'absolute',
-    right: -92,
-    top: -102,
-    width: 250,
-  },
-  logoPlate: {
-    alignItems: 'center',
-    height: 82,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    width: 220,
-  },
-  heroLogo: {
-    height: 68,
-    width: 192,
-  },
-  heroEyebrow: {
-    color: 'rgba(255, 255, 255, 0.92)',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-    marginTop: 22,
-  },
-  heroCaption: {
-    color: 'rgba(255, 255, 255, 0.82)',
-    fontSize: 14,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  sheet: {
-    backgroundColor: AuthNeutralColors.white,
-    borderCurve: 'continuous',
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    flexGrow: 1,
-    alignSelf: 'stretch',
-    marginTop: -32,
-    paddingBottom: 28,
-    paddingHorizontal: 24,
-    paddingTop: 12,
-  },
-  sheetHandle: {
     alignSelf: 'center',
-    backgroundColor: '#D7D9DE',
-    borderRadius: 999,
-    height: 4,
-    marginBottom: 20,
-    width: 42,
+    borderRadius: UI.radius.pill,
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-
-  // Thay: mt-3 font-headline-xl text-on-surface
+  roleChipText: { fontSize: 13, fontWeight: '700' },
   title: {
     alignSelf: 'center',
-    marginTop: 0,
-    fontSize: 24,
-    fontWeight: '700',
-    color: AuthNeutralColors.text,
+    color: UI.color.text,
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: 0.1,
+    marginTop: 14,
     textAlign: 'center',
-    width: '100%',
-    letterSpacing: 0.15,
   },
-  // Thay: mt-3 font-body-md text-on-surface-variant max-w-[340px] mx-auto
   subtitle: {
     alignSelf: 'center',
-    marginTop: 12,
-    fontSize: 14,
-    lineHeight: 20,
-    color: AuthNeutralColors.textSecondary,
+    color: UI.color.textMuted,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 8,
+    maxWidth: 340,
     textAlign: 'center',
-    maxWidth: 320,
-    width: '100%',
   },
 
-  // ── Lựa chọn loại đối tác ────────────────────────────────────────────────
-  partnerPicker: {
-    gap: 10,
-    marginTop: 24,
-  },
-  partnerPickerLabel: {
-    color: AuthNeutralColors.text,
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  partnerOptions: {
-    borderCurve: 'continuous',
-    borderRadius: 18,
-    flexDirection: 'row',
-    gap: 8,
-    padding: 4,
-  },
+  partnerPicker: { gap: 10, marginTop: 24 },
+  partnerPickerLabel: { color: UI.color.text, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  partnerOptions: { borderCurve: 'continuous', borderRadius: 18, flexDirection: 'row', gap: 6, padding: 4 },
   partnerOption: {
     alignItems: 'center',
-    borderCurve: 'continuous',
     borderColor: 'transparent',
+    borderCurve: 'continuous',
     borderRadius: 14,
     borderWidth: 1.5,
     flex: 1,
     flexDirection: 'row',
     gap: 8,
     justifyContent: 'center',
-    minHeight: 68,
+    minHeight: 56,
     paddingHorizontal: 8,
-    paddingVertical: 12,
   },
-  partnerOptionSelected: {
-    backgroundColor: AuthNeutralColors.white,
-  },
-  partnerOptionText: {
-    flexShrink: 1,
-    textAlign: 'center',
-    color: AuthNeutralColors.textSecondary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  partnerOptionSelected: { backgroundColor: '#FFFFFF' },
+  partnerOptionText: { color: UI.color.textMuted, flexShrink: 1, fontSize: 14, fontWeight: '700', textAlign: 'center' },
 
-  // ── Form ───────────────────────────────────────────────────────────────────
-  // Thay: mt-10 flex flex-col gap-4
-  form: {
-    marginTop: 36,
-    gap: 12,
-  },
-  // Thay: flex items-center h-[68px] rounded-2xl border-2 bg-white
+  form: { gap: 12, marginTop: 24 },
   inputWrapper: {
-    borderCurve: 'continuous',
-    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderCurve: 'continuous',
+    borderRadius: UI.radius.lg,
+    flexDirection: 'row',
     height: 68,
-    borderRadius: 16,
-    backgroundColor: AuthNeutralColors.white,
     overflow: 'hidden',
   },
-  // Thay: pl-5 pr-4 font-label-lg text-on-surface border-r border-outline-variant/50
   prefixWrap: {
-    paddingHorizontal: 20,
-    borderRightWidth: 1,
     borderRightColor: AuthNeutralColors.outline,
-    height: '60%',
+    borderRightWidth: 1,
+    height: '58%',
     justifyContent: 'center',
+    paddingHorizontal: 18,
   },
-  prefix: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: AuthNeutralColors.text,
-  },
-  inputField: {
-    flex: 1,
-    height: '100%',
-    justifyContent: 'center',
-    position: 'relative',
-  },
+  prefix: { color: UI.color.text, fontSize: 16, fontWeight: '700' },
+  inputField: { flex: 1, height: '100%', justifyContent: 'center', position: 'relative' },
   floatingLabel: {
-    backgroundColor: AuthNeutralColors.white,
+    backgroundColor: '#FFFFFF',
     fontSize: 17,
     left: 14,
     lineHeight: 22,
@@ -586,102 +364,38 @@ const styles = StyleSheet.create({
     transformOrigin: 'left center',
     zIndex: 2,
   },
-  // h-full min-w-0 flex-1 px-4 rounded-r-2xl bg-transparent font-body-lg
   textInput: {
     backgroundColor: 'transparent',
     borderWidth: 0,
+    color: UI.color.text,
     flex: 1,
+    fontSize: 18,
+    fontVariant: ['tabular-nums'],
     height: '100%',
+    letterSpacing: 0.4,
     outlineColor: 'transparent',
     outlineStyle: 'solid',
     outlineWidth: 0,
     paddingHorizontal: 18,
     paddingTop: 13,
-    fontSize: 17,
-    color: AuthNeutralColors.text,
   },
-  clearBtn: {
-    alignItems: 'center',
-    height: 44,
-    justifyContent: 'center',
-    marginRight: 6,
-    width: 44,
-  },
-  clearText: {
-    color: '#5F6B7A',
-    fontSize: 28,
-    fontWeight: '300',
-    lineHeight: 30,
-  },
-  // Thay: font-body-sm text-on-surface-variant (hint)
-  hint: {
-    fontSize: 13,
-    color: AuthNeutralColors.textSecondary,
-    lineHeight: 18,
-  },
+  clearBtn: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: 4, width: 44 },
+  clearSpacer: { width: 12 },
 
-  // ── Nút submit ─────────────────────────────────────────────────────────────
-  // Thay: mt-2 h-[58px] rounded-2xl font-label-lg text-white shadow-md bg-primary/bg-tertiary
-  submitBtn: {
-    marginTop: 8,
-    minHeight: 58,
-    paddingVertical: 14,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  // Thay: bg-outline-variant/60 cursor-not-allowed shadow-none
-  submitBtnDisabled: {
-    backgroundColor: AuthNeutralColors.disabledBackground,
-    shadowOpacity: 0,
-    elevation: 0,
-  },
-  submitText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: AuthNeutralColors.white,
-    letterSpacing: 0.5,
-  },
-  submitTextDisabled: {
-    color: AuthNeutralColors.disabledText,
-  },
-
-  // ── Switch role ─────────────────────────────────────────────────────────────
-  // Thay: mt-auto pt-10 text-center font-body-sm text-on-surface-variant
   switchRoleRow: {
-    marginTop: 28,
-    paddingTop: 0,
+    alignItems: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: 6,
     justifyContent: 'center',
-    alignItems: 'center',
-    gap: 2,
+    marginTop: 22,
   },
-  switchRoleLabel: {
-    fontSize: 13,
-    color: AuthNeutralColors.textSecondary,
-  },
-  // Thay: font-label-md underline underline-offset-4
-  switchRoleLink: {
-    fontSize: 13,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
+  switchRoleLabel: { color: UI.color.textMuted, fontSize: 14 },
+  switchRoleTap: { paddingVertical: 6 },
+  switchRoleLink: { fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
 
-  // ── Terms ───────────────────────────────────────────────────────────────────
-  // Thay: mt-5 text-center font-body-sm text-on-surface-variant/70
-  terms: {
-    marginTop: 20,
-    textAlign: 'center',
-    fontSize: 12,
-    color: 'rgba(73, 69, 79, 0.70)',
-    lineHeight: 17,
-    paddingBottom: 8,
-  },
+  footer: { gap: 18, marginTop: 'auto', paddingTop: 28 },
+  terms: { color: UI.color.textSubtle, fontSize: 12, lineHeight: 17, paddingBottom: 4, textAlign: 'center' },
 });
 
 /** "933000170" | "0933000170" | "84933000170" -> "0933000170" (digits only). */
