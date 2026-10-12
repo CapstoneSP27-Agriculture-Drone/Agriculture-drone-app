@@ -19,20 +19,20 @@ export const ORDER_STATUS = {
 export type OrderStatus = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  PENDING_CONFIRMATION: 'Cho xac nhan',
-  REQUESTED: 'Dang tim tho',
-  ASSIGNED: 'Tho dang toi',
-  ARRIVED: 'Tho da toi noi',
-  CHECKING: 'Dang kiem tra xe',
-  WAITING_FOR_APPROVAL: 'Cho ban duyet gia',
-  APPROVED: 'Da duyet gia',
-  IN_PROGRESS: 'Dang sua',
-  ADDITIONAL_QUOTE: 'Co bao gia bo sung',
-  PAUSED: 'Tam dung',
-  COMPLETED: 'Hoan tat',
-  CANCELLED: 'Da huy',
-  NO_PARTNER_FOUND: 'Chua tim duoc tho',
-  EXPIRED: 'Da het han',
+  PENDING_CONFIRMATION: 'Chờ xác nhận',
+  REQUESTED: 'Đang tìm thợ',
+  ASSIGNED: 'Thợ đang tới',
+  ARRIVED: 'Thợ đã tới nơi',
+  CHECKING: 'Đang kiểm tra xe',
+  WAITING_FOR_APPROVAL: 'Chờ bạn duyệt giá',
+  APPROVED: 'Đang duyệt giá',
+  IN_PROGRESS: 'Đang sửa',
+  ADDITIONAL_QUOTE: 'Có báo giá bổ sung',
+  PAUSED: 'Tạm dừng',
+  COMPLETED: 'Hoàn tất',
+  CANCELLED: 'Đã hủy',
+  NO_PARTNER_FOUND: 'Chưa tìm được thợ',
+  EXPIRED: 'Đã hết hạn',
 };
 
 const TERMINAL_STATUSES: OrderStatus[] = [

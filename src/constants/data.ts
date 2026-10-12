@@ -1,4 +1,4 @@
-﻿// Du lieu tinh — bang gia dich vu MVP, thong tin tho mau.
+// Dữ liệu tĩnh — bảng giá dịch vụ MVP, thông tin thợ mẫu.
 import { ServiceItem, MechanicInfo } from '../types';
 
 export const ASSETS = {
@@ -8,29 +8,29 @@ export const ASSETS = {
 };
 
 export const SERVICES: ServiceItem[] = [
-  { id: 'tire-patch', name: 'Va xe luu dong', desc: 'Thung lop, can dinh', price: 80000, priceDisplay: '80.000', badge: '10 phut', badgeColor: 'tertiary', icon: 'album' },
-  { id: 'tire-pump', name: 'Bom lop tan noi', desc: 'Non hoi, xuong lop', price: 50000, priceDisplay: '50.000', badge: 'Nhanh', badgeColor: 'tertiary', icon: 'air' },
-  { id: 'tube-replace', name: 'Thay ruot xe', desc: 'Xe so 130k - tay ga 160k', price: 130000, priceDisplay: '130.000', badge: 'Pho bien', badgeColor: 'primary', icon: 'donut_large' },
-  { id: 'battery-jump', name: 'Kich binh ac quy', desc: 'Het dien, khong de duoc', price: 80000, priceDisplay: '80.000', icon: 'battery_charging_full' },
-  { id: 'chain-fix', name: 'Tang sen', desc: 'Tuot xich, ket sen may', price: 60000, priceDisplay: '60.000', icon: 'settings' },
-  { id: 'chain-clean', name: 'Ve sinh / boi tron sen', desc: 'Sen kho, keu rit khi chay', price: 90000, priceDisplay: '90.000', icon: 'cleaning_services' },
-  { id: 'oil-change', name: 'Thay nhot tan noi', desc: 'Can nhot, bo may doc duong', price: 180000, priceDisplay: '180.000', icon: 'water_drop' },
-  { id: 'towing', name: 'Cho / keo xe ve tiem', desc: 'Hong nang - +10-12k/km', price: 60000, priceDisplay: '60.000', badge: 'Xe chuyen dung', badgeColor: 'secondary', icon: 'rv_hookup' },
+  { id: 'tire-patch',  name: 'Vá xe lưu động',          desc: 'Thủng lốp, cán đinh',           price: 80000,  priceDisplay: '80.000',  badge: '10 phút',       badgeColor: 'tertiary',  icon: 'album' },
+  { id: 'tire-pump',   name: 'Bơm lốp tận nơi',          desc: 'Non hơi, xuống lốp',             price: 50000,  priceDisplay: '50.000',  badge: 'Nhanh',         badgeColor: 'tertiary',  icon: 'air' },
+  { id: 'tube-replace',name: 'Thay ruột xe',              desc: 'Xe số 130k · tay ga 160k',       price: 130000, priceDisplay: '130.000', badge: 'Phổ biến',      badgeColor: 'primary',   icon: 'donut_large' },
+  { id: 'battery-jump',name: 'Kích bình ắc quy',          desc: 'Hết điện, không đề được',        price: 80000,  priceDisplay: '80.000',                                                    icon: 'battery_charging_full' },
+  { id: 'chain-fix',   name: 'Căng sên',                  desc: 'Tuột xích, kẹt sên máy',         price: 60000,  priceDisplay: '60.000',                                                    icon: 'settings' },
+  { id: 'chain-clean', name: 'Vệ sinh / bôi trơn sên',   desc: 'Sên khô, kêu rít khi chạy',      price: 90000,  priceDisplay: '90.000',                                                    icon: 'cleaning_services' },
+  { id: 'oil-change',  name: 'Thay nhớt tận nơi',         desc: 'Cần nhớt, bỏ máy dọc đường',    price: 180000, priceDisplay: '180.000',                                                   icon: 'water_drop' },
+  { id: 'towing',      name: 'Chở / kéo xe về tiệm',      desc: 'Hỏng nặng · +10–12k/km',        price: 60000,  priceDisplay: '60.000',  badge: 'Xe chuyên dụng', badgeColor: 'secondary', icon: 'rv_hookup' },
 ];
 
 export const DEFAULT_MECHANIC: MechanicInfo = {
-  name: 'Nguyen Van Tuan',
+  name: 'Nguyễn Văn Tuấn',
   rating: 4.9,
   ratingCount: 1420,
   completedJobs: 480,
   vehicle: 'Honda Wave Alpha',
   licensePlate: '59-V1 824.96',
-  team: 'Ky thuat vien bac 3 - Fix&Go Doi 4 (Q.1)',
+  team: 'Kỹ thuật viên bậc 3 · Fix&Go Đội 4 (Q.1)',
   phone: '0908 123 456',
   avatar: ASSETS.mechanicTuan,
   distance: '1.2 km',
-  eta: '6 - 8 phut',
+  eta: '6 – 8 phút',
 };
 
-/** Vi tri pilot (Lang DH Thu Duc) dung khi khach tu choi quyen GPS. */
+/** Vị trí pilot (Làng ĐH Thủ Đức) dùng khi khách từ chối quyền GPS. */
 export const PILOT_LOCATION = { lat: 10.87, lng: 106.803 };

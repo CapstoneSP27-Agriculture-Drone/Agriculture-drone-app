@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CustomerConfirmRequestScreen — Native
  * Port: div→View, button→TouchableOpacity, input→TextInput,
  *       <input type="file"> → expo-image-picker,
@@ -18,7 +18,7 @@ import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
 import { SERVICES } from "../../constants/data";
-import { createOrder } from "../../api/orders";
+import { createOrder, confirmOrder } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
@@ -117,6 +117,8 @@ export default function ConfirmScreen() {
         note,
         photoUrls: uploadedUrls,
       });
+      // Xác nhận phí call-out → chuyển đơn sang REQUESTED → kích hoạt dispatch.startRound()
+      await confirmOrder(order.id);
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {

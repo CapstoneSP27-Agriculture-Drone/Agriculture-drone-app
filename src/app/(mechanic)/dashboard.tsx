@@ -4,7 +4,7 @@
  *       heatmap div → ImageBackground, grid → flexWrap View.
  */
 import { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from "react-native";
+import { AppState, AppStateStatus, View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,7 +14,7 @@ import Toast from "react-native-toast-message";
 import { useAuth } from "../../stores/AuthContext";
 import { formatVND } from "../../domain/money";
 import { ORDER_STATUS_LABEL } from "../../domain/status";
-import { acceptOffer, declineOffer, updatePresence } from "../../api/partner";
+import { Offer, acceptOffer, declineOffer, updatePresence, listOffers } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 
@@ -23,51 +23,65 @@ const partnerPalette = AuthPalettes.partner;
 export default function MechanicDashboardScreen() {
   const { profile: partner, stats, handleLogout: logout } = useAuth();
   const [isReady, setIsReady] = useState(true);
-  const [offer, setOffer] = useState<any>(null);
-  const [secsLeft, setSecsLeft] = useState(15);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [secsLeft, setSecsLeft] = useState(60);
   const [accepting, setAccepting] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const appStateRef = useRef<AppStateStatus>('active');
+  const pollInFlight = useRef(false);
 
-  // Demo: timer countdown khi có offer
+  // Theo dõi AppState để không poll khi app vào background
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { appStateRef.current = s; });
+    return () => sub.remove();
+  }, []);
+
+  // ── Poll /partner/offers mỗi 4s (thay thế fake setTimeout demo) ─────────
+  useEffect(() => {
+    const poll = async () => {
+      if (!isReady || appStateRef.current !== 'active' || pollInFlight.current) return;
+      pollInFlight.current = true;
+      try {
+        const offers = await listOffers();
+        const top = offers[0] ?? null;
+        setOffer((prev) => {
+          // Đơn mới: rung + reset đồng hồ
+          if (top && prev?.assignmentId !== top.assignmentId) {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            setSecsLeft(top.expiresAt
+              ? Math.max(0, Math.round((new Date(top.expiresAt).getTime() - Date.now()) / 1000))
+              : 60);
+          }
+          return top;
+        });
+      } catch { /* bỏ qua lỗi mạng, thử lại lần sau */ } finally {
+        pollInFlight.current = false;
+      }
+    };
+    void poll(); // lần đầu ngay lập tức
+    const id = setInterval(poll, 4000);
+    return () => clearInterval(id);
+  }, [isReady]);
+
+  // Đồng hồ đếm ngược hiệu lực offer
   useEffect(() => {
     if (!offer || secsLeft <= 0) return;
     const t = setInterval(() => setSecsLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
   }, [offer, secsLeft]);
 
-  // Demo offer sau 2s
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setOffer({
-        assignmentId: "demo-1",
-        orderCode: "#HG-9021",
-        serviceName: "Vá lốp lưu động",
-        addressText: "242 Cống Quỳnh, P. Phạm Ngũ Lão, Q.1",
-        callOutFee: 95000,
-        note: "Bị cán đinh gần ngã tư",
-        roundNo: 1,
-      });
-      setSecsLeft(15);
-    }, 2000);
-    return () => clearTimeout(t);
-  }, []);
-
   const handleAccept = async () => {
+    if (!offer) return;
     setAccepting(true);
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    if (offer) {
-      try {
-        await acceptOffer(offer.assignmentId);
-        router.push("/(mechanic)/navigation");
-      } catch (e: any) {
-        setLiveError(e.message ?? "Không nhận được đơn.");
-      } finally {
-        setAccepting(false);
-      }
-      return;
+    try {
+      await acceptOffer(offer.assignmentId);
+      router.push("/(mechanic)/navigation");
+    } catch (e: any) {
+      setLiveError(e.message ?? "Không nhận được đơn.");
+    } finally {
+      setAccepting(false);
     }
-    // Demo
-    setTimeout(() => { setAccepting(false); router.push("/(mechanic)/navigation"); }, 800);
   };
 
   const handleDecline = () => {
@@ -86,7 +100,7 @@ export default function MechanicDashboardScreen() {
 
   const displayName = partner?.fullName ?? "Nguyễn Văn Tuấn";
   const partnerLabel = partner?.partnerType === "SHOP" ? "Chủ tiệm sửa xe" : partner?.partnerType === "SHOP_STAFF" ? "Nhân viên tiệm" : "Thợ cá nhân Fix&Go";
-  const progressPercent = Math.min(100, (secsLeft / 15) * 100);
+  const progressPercent = Math.min(100, (secsLeft / 60) * 100);
 
   return (
     <SafeAreaView style={s.safe}>

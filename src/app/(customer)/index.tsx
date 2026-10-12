@@ -19,6 +19,7 @@ import { PILOT_LOCATION, SERVICES } from '../../constants/data';
 import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
+import { fetchServices } from '../../api/services';
 
 type LocationStatus = 'idle' | 'locating' | 'ready' | 'denied' | 'unsupported';
 
@@ -48,6 +49,25 @@ export default function HomeScreen() {
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
   const [coords, setCoords] = useState<Coords | null>(null);
   const [address, setAddress] = useState('Cổng KTX khu B, Làng Đại học, TP. Thủ Đức');
+
+  // ── Services (fetch từ API, fallback về data tĩnh) ────────────────────────
+  const [services, setServices] = useState<ServiceItem[]>(SERVICES);
+  const [servicesLoading, setServicesLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const remote = await fetchServices();
+        if (!cancelled && remote.length > 0) setServices(remote);
+      } catch {
+        // Lỗi mạng hoặc BE chưa có endpoint → giữ fallback SERVICES tĩnh (có dấu)
+      } finally {
+        if (!cancelled) setServicesLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const locate = useCallback(async () => {
     setLocationStatus('locating');
@@ -229,25 +249,28 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.serviceGrid}>
-          {SERVICES.map((service) => (
-            <TouchableOpacity
-              key={service.id}
-              style={styles.serviceCard}
-              onPress={() => handleSelectService(service)}
-              activeOpacity={0.82}
-            >
-              <View style={styles.serviceTopRow}>
-                <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
-                {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
-              </View>
-              <Text style={styles.serviceName} numberOfLines={2}>{service.name}</Text>
-              <Text style={styles.serviceDesc} numberOfLines={1}>{service.desc}</Text>
-              <View style={styles.serviceFooter}>
-                <Text style={styles.fromText}>Giá từ</Text>
-                <Text style={styles.servicePrice}>{service.priceDisplay}<Text style={styles.currency}> ₫</Text></Text>
-              </View>
-            </TouchableOpacity>
-          ))}
+          {servicesLoading
+            ? <ActivityIndicator size="large" color={customer.accent} style={{ marginVertical: 24, width: '100%' }} />
+            : services.map((service) => (
+                <TouchableOpacity
+                  key={service.id}
+                  style={styles.serviceCard}
+                  onPress={() => handleSelectService(service)}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.serviceTopRow}>
+                    <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
+                    {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
+                  </View>
+                  <Text style={styles.serviceName} numberOfLines={2}>{service.name}</Text>
+                  <Text style={styles.serviceDesc} numberOfLines={1}>{service.desc}</Text>
+                  <View style={styles.serviceFooter}>
+                    <Text style={styles.fromText}>Giá từ</Text>
+                    <Text style={styles.servicePrice}>{service.priceDisplay}<Text style={styles.currency}> ₫</Text></Text>
+                  </View>
+                </TouchableOpacity>
+              ))
+          }
         </View>
       </ScrollView>
     </SafeAreaView>
