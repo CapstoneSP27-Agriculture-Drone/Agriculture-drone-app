@@ -81,7 +81,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
+const previousOffersLength = useRef(0);
 const POLL_MS = 4000;
 const DASHBOARD_POLL_MS = 3000;
 
@@ -215,6 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     partnerInFlight.current = true;
     try {
       const d = await getPartnerDashboard();
+        console.log(`[POLLING] Thợ quét đơn: Tìm thấy ${d.offers.length} đơn chờ.`);
       setProfile(d.profile);
       setOffers(d.offers);
       setJobs(d.jobs);
@@ -263,7 +264,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, POLL_MS);
     return () => clearInterval(id);
   }, [authed, currentOrder?.id, currentOrder?.status]);
+    useEffect(() => {
+        // Chỉ xử lý nếu là tài khoản thợ và có đơn mới
+        if (role === 'mechanic' && offers.length > previousOffersLength.current) {
+            // 1. Hiển thị thông báo bật lên trên đỉnh màn hình (Toast)
+            Toast.show({
+                type: 'info',
+                text1: '🚨 CÓ ĐƠN CỨU HỘ MỚI!',
+                text2: 'Chạm vào danh sách để xem chi tiết và nhận đơn.',
+                visibilityTime: 6000, // Hiện trong 6 giây
+            });
 
+            // 2. TÙY CHỌN: Nếu bạn muốn ép thợ chuyển sang hẳn màn hình chi tiết đơn
+            // (Bỏ comment dòng dưới nếu bạn đã tạo màn hình chi tiết offer)
+            // router.push({ pathname: '/(mechanic)/offer-detail', params: { offerId: offers[0].id } });
+        }
+
+        // Lưu lại số lượng đơn hiện tại để so sánh cho nhịp sau
+        previousOffersLength.current = offers.length;
+    }, [offers, role]);
   const value: AuthContextValue = {
     authed, user, role, restoring,
     updateUserProfile,
