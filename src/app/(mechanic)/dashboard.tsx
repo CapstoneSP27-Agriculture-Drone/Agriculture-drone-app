@@ -78,7 +78,6 @@ export default function MechanicDashboardScreen() {
   };
 
   const handleAccept = async () => {
-    if (!offer) return;
     setAccepting(true);
     setLiveError(null);
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -103,6 +102,8 @@ export default function MechanicDashboardScreen() {
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không từ chối được.");
     }
+    // Demo
+    setTimeout(() => { setAccepting(false); router.push("/(mechanic)/navigation"); }, 800);
   };
 
   const handleOpenJob = async (job: Offer) => {

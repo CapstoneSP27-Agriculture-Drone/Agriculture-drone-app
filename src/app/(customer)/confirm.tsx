@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CustomerConfirmRequestScreen — Native
  * Port: div→View, button→TouchableOpacity, input→TextInput,
  *       <input type="file"> → expo-image-picker,

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  
-  View,
+    ActivityIndicator,
+    Alert,
+    Image,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
 } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import MapView, { Marker } from 'react-native-maps';
@@ -17,307 +16,316 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
-import { PILOT_LOCATION } from '../../constants/data';
+import { PILOT_LOCATION, SERVICES } from '../../constants/data';
 import { customerRouteFor } from '../../domain/order-route';
-import { useCatalog } from '../../stores/CatalogContext';
 import { Skeleton } from '../../ui/states';
 import { ServiceItem } from '../../types';
 import { useAuth } from '../../stores/AuthContext';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
+import { fetchServices } from '../../api/services';
 
 type LocationStatus = 'idle' | 'locating' | 'ready' | 'denied' | 'unsupported';
 
 const customer = AuthPalettes.customer;
 const CUSTOMER_LOGO = require('../../../assets/logo/logo-customer-transparent.png');
 const serviceIcons: Record<string, keyof typeof Ionicons.glyphMap> = {
-  'tire-patch': 'disc-outline',
-  'tire-pump': 'speedometer-outline',
-  'tube-replace': 'settings-outline',
-  'battery-jump': 'battery-charging-outline',
-  'chain-fix': 'construct-outline',
-  'chain-clean': 'water-outline',
-  'oil-change': 'water-outline',
-  towing: 'car-outline',
+    'tire-patch': 'disc-outline',
+    'tire-pump': 'speedometer-outline',
+    'tube-replace': 'settings-outline',
+    'battery-jump': 'battery-charging-outline',
+    'chain-fix': 'construct-outline',
+    'chain-clean': 'water-outline',
+    'oil-change': 'water-outline',
+    towing: 'car-outline',
 };
 
 const DEFAULT_MAP_REGION = {
-  latitude: PILOT_LOCATION.lat,
-  longitude: PILOT_LOCATION.lng,
-  latitudeDelta: 0.012,
-  longitudeDelta: 0.012,
+    latitude: PILOT_LOCATION.lat,
+    longitude: PILOT_LOCATION.lng,
+    latitudeDelta: 0.012,
+    longitudeDelta: 0.012,
 };
 
 export default function HomeScreen() {
-  const layout = useResponsiveLayout();
-  const { currentOrder } = useAuth();
-  const { services, loading: servicesLoading, error: servicesError, reload: reloadServices } = useCatalog();
-  const mapRef = useRef<MapView | null>(null);
-  const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
-  const [coords, setCoords] = useState<Coords | null>(null);
-  const [address, setAddress] = useState('');
+    const layout = useResponsiveLayout();
+    const { currentOrder } = useAuth();
+    const mapRef = useRef<MapView | null>(null);
+    const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
+    const [coords, setCoords] = useState<Coords | null>(null);
+    const [address, setAddress] = useState('');
 
-  const locate = useCallback(async () => {
-    setLocationStatus('locating');
-    try {
-      const nextCoords = await getCurrentPosition();
-      setCoords(nextCoords);
-      setLocationStatus('ready');
-      const name = await reverseGeocode(nextCoords.lat, nextCoords.lng);
-      if (name) setAddress(name);
-    } catch (error) {
-      setLocationStatus(error instanceof GeoError && error.kind === 'unsupported' ? 'unsupported' : 'denied');
-    }
-  }, []);
+    // ── Services (fetch từ API, fallback về SERVICES tĩnh) ────────────────────
+    const [services, setServices] = useState<ServiceItem[]>(SERVICES);
+    const [servicesLoading, setServicesLoading] = useState(true);
 
-  useEffect(() => {
-    if (locationStatus === 'idle') void locate();
-  }, [locate, locationStatus]);
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const remote = await fetchServices();
+                if (!cancelled && remote.length > 0) setServices(remote);
+            } catch {
+                // Lỗi mạng hoặc JSON BE mất dấu → tự động giữ fallback SERVICES tĩnh
+            } finally {
+                if (!cancelled) setServicesLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []);
 
-  useEffect(() => {
-    if (!coords) return;
-    mapRef.current?.animateToRegion({
-      latitude: coords.lat,
-      longitude: coords.lng,
-      latitudeDelta: 0.012,
-      longitudeDelta: 0.012,
-    }, 650);
-  }, [coords]);
+    const locate = useCallback(async () => {
+        setLocationStatus('locating');
+        try {
+            const nextCoords = await getCurrentPosition();
+            setCoords(nextCoords);
+            setLocationStatus('ready');
+            const name = await reverseGeocode(nextCoords.lat, nextCoords.lng);
+            if (name) setAddress(name);
+        } catch (error) {
+            setLocationStatus(error instanceof GeoError && error.kind === 'unsupported' ? 'unsupported' : 'denied');
+        }
+    }, []);
 
-  const centerMap = () => {
-    const latitude = coords?.lat ?? PILOT_LOCATION.lat;
-    const longitude = coords?.lng ?? PILOT_LOCATION.lng;
-    mapRef.current?.animateToRegion({
-      latitude,
-      longitude,
-      latitudeDelta: 0.012,
-      longitudeDelta: 0.012,
-    }, 450);
-  };
+    useEffect(() => {
+        if (locationStatus === 'idle') void locate();
+    }, [locate, locationStatus]);
 
-  const handleEditAddress = () => {
-    Alert.alert(
-      'Đổi địa chỉ sự cố',
-      'Bạn có thể cập nhật địa chỉ chi tiết ở bước xác nhận yêu cầu. Hiện tại Fix&Go đang dùng vị trí GPS của bạn.',
-      [{ text: 'Đã hiểu' }],
+    useEffect(() => {
+        if (!coords) return;
+        mapRef.current?.animateToRegion({
+            latitude: coords.lat,
+            longitude: coords.lng,
+            latitudeDelta: 0.012,
+            longitudeDelta: 0.012,
+        }, 650);
+    }, [coords]);
+
+    const centerMap = () => {
+        const latitude = coords?.lat ?? PILOT_LOCATION.lat;
+        const longitude = coords?.lng ?? PILOT_LOCATION.lng;
+        mapRef.current?.animateToRegion({
+            latitude,
+            longitude,
+            latitudeDelta: 0.012,
+            longitudeDelta: 0.012,
+        }, 450);
+    };
+
+    const handleEditAddress = () => {
+        Alert.alert(
+            'Đổi địa chỉ sự cố',
+            'Bạn có thể cập nhật địa chỉ chi tiết ở bước xác nhận yêu cầu. Hiện tại Fix&Go đang dùng vị trí GPS của bạn.',
+            [{ text: 'Đã hiểu' }],
+        );
+    };
+
+    const handleSelectService = (service: ServiceItem) => {
+        router.push({
+            pathname: '/(customer)/confirm',
+            params: {
+                serviceId: service.id,
+                address: address || 'Cổng KTX khu B, Làng Đại học, TP. Thủ Đức',
+                lat: String(coords?.lat ?? PILOT_LOCATION.lat),
+                lng: String(coords?.lng ?? PILOT_LOCATION.lng),
+                gpsAccuracy: String(coords?.accuracy ?? 0),
+            },
+        });
+    };
+
+    const openCurrentOrder = () => {
+        if (!currentOrder) return;
+        router.push(customerRouteFor(currentOrder.status) ?? '/(customer)/searching');
+    };
+
+    return (
+        <SafeAreaView style={styles.safe} edges={['top']}>
+            <ScrollView
+                contentContainerStyle={[styles.scroll, layout.contentStyle]}
+                showsVerticalScrollIndicator={false}
+                contentInsetAdjustmentBehavior="never"
+                nestedScrollEnabled
+            >
+                <View style={[styles.hero, { paddingHorizontal: layout.gutter }]}>
+                    <View style={styles.heroHeader}>
+                        <View style={styles.brandRow}>
+                            <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
+                        </View>
+                        <TouchableOpacity accessibilityLabel="Mở tài khoản"
+                                          onPress={() => router.push('/(customer)/profile')}
+                                          style={styles.avatarButton}
+                                          activeOpacity={0.8}
+                        >
+                            <Ionicons name="person-outline" size={21} color="#FFFFFF" />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
+                    <View style={styles.locationIcon}>
+                        <Ionicons name="navigate" size={19} color={customer.accent} />
+                    </View>
+                    <View style={styles.locationCopy}>
+                        <Text style={styles.eyebrow}>VỊ TRÍ HIỆN TẠI CỦA BẠN</Text>
+                        <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address || 'Chưa xác định vị trí'}</Text>
+                        <View style={styles.gpsLine}>
+                            <Ionicons
+                                name={locationStatus === 'denied' || locationStatus === 'unsupported' ? 'location-outline' : 'locate-outline'}
+                                size={13}
+                                color={locationStatus === 'ready' ? '#198754' : '#98A2B3'}
+                            />
+                            <Text style={[styles.gpsText, locationStatus === 'ready' && styles.gpsReady]}>
+                                {locationStatus === 'ready'
+                                    ? `Đã định vị GPS · ±${Math.round(coords?.accuracy ?? 0)}m`
+                                    : locationStatus === 'locating'
+                                        ? 'Đang định vị…'
+                                        : 'Đang dùng vị trí khu vực thí điểm'}
+                            </Text>
+                        </View>
+                    </View>
+                    <View style={styles.locationActions}>
+                        <TouchableOpacity accessibilityLabel="Định vị lại vị trí hiện tại" style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
+                            {locationStatus === 'locating'
+                                ? <ActivityIndicator size="small" color={customer.accent} />
+                                : <Ionicons name="locate-outline" size={18} color={customer.accent} />}
+                        </TouchableOpacity>
+                        <Text style={styles.changeText}>Đổi</Text>
+                    </View>
+                </TouchableOpacity>
+
+                <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
+                    <MapView
+                        ref={mapRef}
+                        style={StyleSheet.absoluteFill}
+                        initialRegion={DEFAULT_MAP_REGION}
+                        mapType="standard"
+                        zoomEnabled
+                        scrollEnabled
+                        rotateEnabled
+                        pitchEnabled
+                        showsCompass
+                        toolbarEnabled={false}
+                    >
+                        <Marker
+                            coordinate={{
+                                latitude: coords?.lat ?? PILOT_LOCATION.lat,
+                                longitude: coords?.lng ?? PILOT_LOCATION.lng,
+                            }}
+                            title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm'}
+                        >
+                            <View style={styles.mapPin}>
+                                <Ionicons name="location" size={19} color="#FFFFFF" />
+                            </View>
+                        </Marker>
+                    </MapView>
+                    <View pointerEvents="none" style={styles.mapStatusPill}>
+                        <Ionicons
+                            name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
+                            size={13}
+                            color={locationStatus === 'ready' ? '#047857' : '#667085'}
+                        />
+                        <Text style={styles.mapStatusText}>
+                            {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
+                        </Text>
+                    </View>
+                    <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
+                        <Ionicons name="locate-outline" size={18} color={customer.accent} />
+                    </TouchableOpacity>
+                </View>
+
+                {currentOrder && (
+                    <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={openCurrentOrder} activeOpacity={0.85}>
+                        <View style={styles.activeOrderIcon}><Ionicons name="time" size={20} color={customer.accent} /></View>
+                        <View style={styles.activeOrderCopy}>
+                            <Text style={styles.eyebrow}>YÊU CẦU ĐANG XỬ LÝ</Text>
+                            <Text style={styles.activeOrderTitle}>Đơn {currentOrder.orderCode}</Text>
+                            <Text style={styles.activeOrderSub}>Chạm để theo dõi tiến độ cứu hộ</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={20} color="#5F6B7A" />
+                    </TouchableOpacity>
+                )}
+
+                <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
+                        <Text style={styles.sectionSubtitle}>Chạm để gọi thợ gần bạn</Text>
+                    </View>
+                    <Ionicons name="arrow-down" size={18} color="#5F6B7A" />
+                </View>
+
+                {servicesLoading ? (
+                    <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
+                        {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={layout.cardWidth} height={150} radius={18} />)}
+                    </View>
+                ) : (
+                    <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
+                        {services.map((service) => (
+                            <TouchableOpacity
+                                key={service.id}
+                                style={[styles.serviceCard, { width: layout.cardWidth, padding: layout.isCompact ? 10 : 13 }]}
+                                onPress={() => handleSelectService(service)}
+                                activeOpacity={0.82}
+                            >
+                                <View style={styles.serviceTopRow}>
+                                    <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
+                                    {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
+                                </View>
+                                <Text style={styles.serviceName}>{service.name}</Text>
+                                <Text style={styles.serviceDesc}>{service.desc}</Text>
+                                <View style={styles.serviceFooter}>
+                                    <Text style={styles.fromText}>Giá từ</Text>
+                                    <Text style={styles.servicePrice}>{service.priceDisplay}<Text style={styles.currency}> ₫</Text></Text>
+                                </View>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                )}
+            </ScrollView>
+        </SafeAreaView>
     );
-  };
-
-  const handleSelectService = (service: ServiceItem) => {
-    router.push({
-      pathname: '/(customer)/confirm',
-      params: {
-        serviceId: service.id,
-        address,
-        lat: String(coords?.lat ?? PILOT_LOCATION.lat),
-        lng: String(coords?.lng ?? PILOT_LOCATION.lng),
-        gpsAccuracy: String(coords?.accuracy ?? 0),
-      },
-    });
-  };
-
-  const openCurrentOrder = () => {
-    if (!currentOrder) return;
-    router.push(customerRouteFor(currentOrder.status) ?? '/(customer)/searching');
-  };
-
-  return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={[styles.scroll, layout.contentStyle]}
-        showsVerticalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="never"
-        nestedScrollEnabled
-      >
-        <View style={[styles.hero, { paddingHorizontal: layout.gutter }]}>
-          <View style={styles.heroHeader}>
-            <View style={styles.brandRow}>
-              <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
-            </View>
-            <TouchableOpacity accessibilityLabel="Mở tài khoản"
-              onPress={() => router.push('/(customer)/profile')}
-              style={styles.avatarButton}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="person-outline" size={21} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-        </View>
-
-        <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
-          <View style={styles.locationIcon}>
-            <Ionicons name="navigate" size={19} color={customer.accent} />
-          </View>
-          <View style={styles.locationCopy}>
-            <Text style={styles.eyebrow}>VỊ TRÍ HIỆN TẠI CỦA BẠN</Text>
-            <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address || 'Chưa xác định vị trí'}</Text>
-            <View style={styles.gpsLine}>
-              <Ionicons
-                name={locationStatus === 'denied' || locationStatus === 'unsupported' ? 'location-outline' : 'locate-outline'}
-                size={13}
-                color={locationStatus === 'ready' ? '#198754' : '#98A2B3'}
-              />
-              <Text style={[styles.gpsText, locationStatus === 'ready' && styles.gpsReady]}>
-                {locationStatus === 'ready'
-                  ? `Đã định vị GPS · ±${Math.round(coords?.accuracy ?? 0)}m`
-                  : locationStatus === 'locating'
-                    ? 'Đang định vị…'
-                    : 'Đang dùng vị trí khu vực thí điểm'}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.locationActions}>
-            <TouchableOpacity accessibilityLabel="Định vị lại vị trí hiện tại" style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
-              {locationStatus === 'locating'
-                ? <ActivityIndicator size="small" color={customer.accent} />
-                : <Ionicons name="locate-outline" size={18} color={customer.accent} />}
-            </TouchableOpacity>
-            <Text style={styles.changeText}>Đổi</Text>
-          </View>
-        </TouchableOpacity>
-
-        <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
-          <MapView
-            ref={mapRef}
-            style={StyleSheet.absoluteFill}
-            initialRegion={DEFAULT_MAP_REGION}
-            mapType="standard"
-            zoomEnabled
-            scrollEnabled
-            rotateEnabled
-            pitchEnabled
-            showsCompass
-            toolbarEnabled={false}
-          >
-            <Marker
-              coordinate={{
-                latitude: coords?.lat ?? PILOT_LOCATION.lat,
-                longitude: coords?.lng ?? PILOT_LOCATION.lng,
-              }}
-              title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm'}
-            >
-              <View style={styles.mapPin}>
-                <Ionicons name="location" size={19} color="#FFFFFF" />
-              </View>
-            </Marker>
-          </MapView>
-          <View pointerEvents="none" style={styles.mapStatusPill}>
-            <Ionicons
-              name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
-              size={13}
-              color={locationStatus === 'ready' ? '#047857' : '#667085'}
-            />
-            <Text style={styles.mapStatusText}>
-              {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
-            </Text>
-          </View>
-          <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
-            <Ionicons name="locate-outline" size={18} color={customer.accent} />
-          </TouchableOpacity>
-        </View>
-
-        {currentOrder && (
-          <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={openCurrentOrder} activeOpacity={0.85}>
-            <View style={styles.activeOrderIcon}><Ionicons name="time" size={20} color={customer.accent} /></View>
-            <View style={styles.activeOrderCopy}>
-              <Text style={styles.eyebrow}>YÊU CẦU ĐANG XỬ LÝ</Text>
-              <Text style={styles.activeOrderTitle}>Đơn {currentOrder.orderCode}</Text>
-              <Text style={styles.activeOrderSub}>Chạm để theo dõi tiến độ cứu hộ</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color="#5F6B7A" />
-          </TouchableOpacity>
-        )}
-
-        <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
-            <Text style={styles.sectionSubtitle}>Chạm để gọi thợ gần bạn</Text>
-          </View>
-          <Ionicons name="arrow-down" size={18} color="#5F6B7A" />
-        </View>
-
-        {servicesLoading && services.length === 0 && (
-          <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
-            {[0, 1, 2, 3].map((i) => <Skeleton key={i} width={layout.cardWidth} height={150} radius={18} />)}
-          </View>
-        )}
-        {!!servicesError && services.length === 0 && (
-          <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={reloadServices} activeOpacity={0.85}>
-            <View style={styles.activeOrderCopy}>
-              <Text style={styles.activeOrderTitle}>{servicesError}</Text>
-              <Text style={styles.activeOrderSub}>Chạm để thử lại</Text>
-            </View>
-            <Ionicons name="refresh" size={20} color="#5F6B7A" />
-          </TouchableOpacity>
-        )}
-
-        <View style={[styles.serviceGrid, { paddingHorizontal: layout.gutter, gap: layout.gridGap }]}>
-          {services.map((service) => (
-            <TouchableOpacity
-              key={service.id}
-              style={[styles.serviceCard, { width: layout.cardWidth, padding: layout.isCompact ? 10 : 13 }]}
-              onPress={() => handleSelectService(service)}
-              activeOpacity={0.82}
-            >
-              <View style={styles.serviceTopRow}>
-                <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
-              </View>
-              <Text style={styles.serviceName}>{service.name}</Text>
-              <Text style={styles.serviceDesc}>{service.desc}</Text>
-              <View style={styles.serviceFooter}>
-                <Text style={styles.fromText}>Giá từ</Text>
-                <Text style={styles.servicePrice}>{service.priceDisplay}<Text style={styles.currency}> ₫</Text></Text>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F8FAFC' },
-  scroll: { paddingBottom: 28 },
-  hero: { backgroundColor: customer.accent, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 18, gap: 16 },
-  heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  brandLogo: { width: 148, height: 50 },
-  avatarButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-  locationCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 14, padding: 13, gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#F1F5F9', shadowColor: '#0F172A', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
-  locationIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
-  locationCopy: { flex: 1, minWidth: 0, gap: 2 },
-  eyebrow: { color: '#5F6B7A', fontSize: 12, fontWeight: '800', letterSpacing: 0.75 },
-  locationText: { color: '#172033', fontSize: 13, fontWeight: '800' },
-  gpsLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  gpsText: { color: '#5F6B7A', fontSize: 12, fontWeight: '600' },
-  gpsReady: { color: '#157347' },
-  locationActions: { alignItems: 'center', gap: 2 },
-  squareAction: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
-  changeText: { color: customer.accent, fontSize: 12, fontWeight: '800' },
-  mapCard: { height: 168, marginHorizontal: 10, marginTop: 12, borderRadius: 18, overflow: 'hidden', backgroundColor: '#E8F0EA', borderWidth: 1, borderColor: '#E5E7EB', shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
-  mapPin: { width: 42, height: 42, borderRadius: 21, backgroundColor: customer.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: 'rgba(255,255,255,0.82)', shadowColor: customer.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
-  mapStatusPill: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.92)' },
-  mapStatusText: { color: '#344054', fontSize: 12, fontWeight: '800' },
-  mapCenterButton: { position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 11, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 5, elevation: 3 },
-  activeOrderCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 12, padding: 13, gap: 10, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1, borderColor: customer.border },
-  activeOrderIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  activeOrderCopy: { flex: 1, gap: 2 },
-  activeOrderTitle: { color: '#172033', fontSize: 13, fontWeight: '800' },
-  activeOrderSub: { color: '#667085', fontSize: 12 },
-  sectionHeader: { marginHorizontal: 16, marginTop: 20, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { color: '#172033', fontSize: 18, fontWeight: '900', letterSpacing: -0.2 },
-  sectionSubtitle: { color: '#5F6B7A', fontSize: 12, marginTop: 2 },
-  serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16 },
-  serviceCard: { width: '48.2%', minHeight: 142, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 7, elevation: 2 },
-  serviceTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
-  serviceIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
-  serviceBadge: { backgroundColor: '#ECFDF3', borderRadius: 7, paddingHorizontal: 6, paddingVertical: 4, maxWidth: 58 },
-  serviceBadgeText: { color: '#087443', fontSize: 12, fontWeight: '900', textAlign: 'center' },
-  serviceName: { color: '#172033', fontSize: 14, lineHeight: 18, fontWeight: '800' },
-  serviceDesc: { color: '#5F6B7A', fontSize: 12, marginTop: 3 },
-  serviceFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
-  fromText: { color: '#5F6B7A', fontSize: 12, fontWeight: '700' },
-  servicePrice: { color: customer.accent, fontSize: 16, fontWeight: '900' },
-  currency: { fontSize: 12 },
+    safe: { flex: 1, backgroundColor: '#F8FAFC' },
+    scroll: { paddingBottom: 28 },
+    hero: { backgroundColor: customer.accent, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 18, gap: 16 },
+    heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+    brandLogo: { width: 148, height: 50 },
+    avatarButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+    locationCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 14, padding: 13, gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#F1F5F9', shadowColor: '#0F172A', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
+    locationIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
+    locationCopy: { flex: 1, minWidth: 0, gap: 2 },
+    eyebrow: { color: '#5F6B7A', fontSize: 12, fontWeight: '800', letterSpacing: 0.75 },
+    locationText: { color: '#172033', fontSize: 13, fontWeight: '800' },
+    gpsLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    gpsText: { color: '#5F6B7A', fontSize: 12, fontWeight: '600' },
+    gpsReady: { color: '#157347' },
+    locationActions: { alignItems: 'center', gap: 2 },
+    squareAction: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
+    changeText: { color: customer.accent, fontSize: 12, fontWeight: '800' },
+    mapCard: { height: 168, marginHorizontal: 10, marginTop: 12, borderRadius: 18, overflow: 'hidden', backgroundColor: '#E8F0EA', borderWidth: 1, borderColor: '#E5E7EB', shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
+    mapPin: { width: 42, height: 42, borderRadius: 21, backgroundColor: customer.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: 'rgba(255,255,255,0.82)', shadowColor: customer.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 5 },
+    mapStatusPill: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.92)' },
+    mapStatusText: { color: '#344054', fontSize: 12, fontWeight: '800' },
+    mapCenterButton: { position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 11, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 5, elevation: 3 },
+    activeOrderCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 12, padding: 13, gap: 10, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1, borderColor: customer.border },
+    activeOrderIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+    activeOrderCopy: { flex: 1, gap: 2 },
+    activeOrderTitle: { color: '#172033', fontSize: 13, fontWeight: '800' },
+    activeOrderSub: { color: '#667085', fontSize: 12 },
+    sectionHeader: { marginHorizontal: 16, marginTop: 20, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    sectionTitle: { color: '#172033', fontSize: 18, fontWeight: '900', letterSpacing: -0.2 },
+    sectionSubtitle: { color: '#5F6B7A', fontSize: 12, marginTop: 2 },
+    serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16 },
+    serviceCard: { width: '48.2%', minHeight: 142, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#EEF2F6', shadowColor: '#0F172A', shadowOpacity: 0.04, shadowRadius: 7, elevation: 2 },
+    serviceTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
+    serviceIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
+    serviceBadge: { backgroundColor: '#ECFDF3', borderRadius: 7, paddingHorizontal: 6, paddingVertical: 4, maxWidth: 58 },
+    serviceBadgeText: { color: '#087443', fontSize: 12, fontWeight: '900', textAlign: 'center' },
+    serviceName: { color: '#172033', fontSize: 14, lineHeight: 18, fontWeight: '800' },
+    serviceDesc: { color: '#5F6B7A', fontSize: 12, marginTop: 3 },
+    serviceFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 12, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+    fromText: { color: '#5F6B7A', fontSize: 12, fontWeight: '700' },
+    servicePrice: { color: customer.accent, fontSize: 16, fontWeight: '900' },
+    currency: { fontSize: 12 },
 });

@@ -19,10 +19,10 @@ import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 const customerPalette = AuthPalettes.customer;
 
 const TAGS = [
-  { id: "Đến rất nhanh", label: "Đến rất nhanh", icon: "flash" },
-  { id: "Giá đúng niêm yết", label: "Giá đúng niêm yết", icon: "pricetag" },
-  { id: "Thân thiện", label: "Thân thiện", icon: "happy" },
-  { id: "Tay nghề giỏi", label: "Tay nghề giỏi", icon: "construct" },
+  { id: "Đến rất nhanh", label: "Đến rất nhanh"},
+  { id: "Giá đúng niêm yết", label: "Giá đúng niêm yết"},
+  { id: "Thân thiện", label: "Thân thiện"},
+  { id: "Tay nghề giỏi", label: "Tay nghề giỏi"},
 ] as const;
 
 export default function CompletedScreen() {
@@ -130,7 +130,6 @@ export default function CompletedScreen() {
               const on = tags.includes(t.id);
               return (
                 <TouchableOpacity key={t.id} style={[s.tagChip, on && s.tagChipOn]} onPress={() => toggleTag(t.id)}>
-                  <Ionicons name={t.icon as any} size={14} color={on ? "#FFF" : "#757575"} />
                   <Text style={[s.tagText, on && s.tagTextOn]}>{t.label}</Text>
                 </TouchableOpacity>
               );
