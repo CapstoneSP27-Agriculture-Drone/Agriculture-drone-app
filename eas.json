@@ -12,11 +12,23 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "http://192.168.0.105:8080/api/v1"
+      }
+    },
+    "preview-prod": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://fixgo-be-cmlq.onrender.com/api/v1"
+      }
     },
     "production": {
       "autoIncrement": true,
-      "environment": "production"
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://fixgo-be-cmlq.onrender.com/api/v1"
+      }
     }
   },
   "submit": {
