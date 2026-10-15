@@ -1,4 +1,4 @@
-﻿/**
+/**
  * AuthContext — quan ly trang thai dang nhap toan app.
  * Thay the logic Auth trong App.tsx (web) bang React Context chuan cho Native.
  *
@@ -81,7 +81,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const previousOffersLength = useRef(0);
 const POLL_MS = 4000;
 const DASHBOARD_POLL_MS = 3000;
 
@@ -116,6 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [jobs, setJobs] = useState<Offer[]>([]);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [partnerError, setPartnerError] = useState<string | null>(null);
+  const previousOffersLength = useRef(0);
 
   // ── Khoi dong: nap refresh token tu SecureStore ──────────────────────────
   useEffect(() => {
@@ -142,7 +142,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── Xu ly het phien: day ve man dang nhap ────────────────────────────────
   const resetAll = useCallback(() => {
-    const loginDestination: EntryDestination = role === 'mechanic' ? 'mechanic' : 'customer';
     setAuthed(false);
     setUser(null);
     setRole('customer');
@@ -151,8 +150,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setOffers([]);
     setJobs([]);
     setActiveOrder(null);
-    router.replace({ pathname: '/(auth)/phone', params: { dest: loginDestination } });
-  }, [role]);
+    router.replace({ pathname: '/(auth)/phone', params: { dest: 'customer' } });
+  }, []);
 
   useEffect(() => {
     setOnUnauthorized(resetAll);

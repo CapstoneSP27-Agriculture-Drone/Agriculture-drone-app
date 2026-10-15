@@ -17,7 +17,15 @@ import { ORDER_STATUS_LABEL } from '../../domain/status';
 
 const customer = AuthPalettes.customer;
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('vi-VN');
+const fmt = (iso?: string | null) => {
+  if (!iso) return '--/--/----';
+  try {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? '--/--/----' : d.toLocaleString('vi-VN');
+  } catch {
+    return '--/--/----';
+  }
+};
 
 export default function OrderDetailScreen() {
   const layout = useResponsiveLayout();
@@ -32,8 +40,8 @@ export default function OrderDetailScreen() {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được đơn.'));
   }, [id]);
 
-  const total = order ? order.quote?.totalAmount ?? order.payment?.amount ?? order.callOutFee : 0;
-  const history = order ? [...order.history].reverse() : [];
+  const total = order ? order.quote?.totalAmount ?? order.payment?.amount ?? order.callOutFee ?? 0 : 0;
+  const history = order && Array.isArray(order.history) ? [...order.history].reverse() : [];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

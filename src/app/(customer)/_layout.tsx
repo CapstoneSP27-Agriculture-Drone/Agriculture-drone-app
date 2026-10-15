@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Customer Tab Layout — thay the CustomerBottomNav.tsx (web).
  * Dung expo-router Tabs thay vi custom bottom nav.
  */
@@ -16,7 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { AuthPalettes } from '../../constants/theme';
-import { listMyOrders } from '../../api/orders';
+import { Order, listMyOrders } from '../../api/orders';
 import { customerRouteFor, CUSTOMER_WATCH_SEGMENTS } from '../../domain/order-route';
 import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
 import { useAuth } from '../../stores/AuthContext';
@@ -133,8 +133,15 @@ function useCustomerOrderRouting() {
     if (currentOrder) return;
     let cancelled = false;
     listMyOrders()
-      .then((orders) => {
-        const active = orders.find((o) => !isTerminal(o.status));
+      .then((raw) => {
+        const list: Order[] = Array.isArray(raw)
+          ? raw
+          : Array.isArray((raw as unknown as { content?: Order[] })?.content)
+            ? (raw as unknown as { content: Order[] }).content
+            : Array.isArray((raw as unknown as { data?: Order[] })?.data)
+              ? (raw as unknown as { data: Order[] }).data
+              : [];
+        const active = list.find((o) => o && o.status && !isTerminal(o.status));
         if (active && !cancelled) setCurrentOrder(active);
       })
       .catch(() => { /* không khôi phục được: khách vẫn dùng app bình thường */ });
@@ -151,7 +158,7 @@ function useCustomerOrderRouting() {
         type: 'info',
         text1: status === 'NO_PARTNER_FOUND'
           ? 'Hiện chưa có thợ nào gần bạn nhận đơn. Vui lòng thử lại sau.'
-          : `Đơn ${currentOrder.orderCode}: ${ORDER_STATUS_LABEL[status]}.`,
+          : `Đơn ${currentOrder?.orderCode ?? ''}: ${ORDER_STATUS_LABEL[status] ?? status}.`,
       });
       setCurrentOrder(null);
       router.replace('/(customer)');

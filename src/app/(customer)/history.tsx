@@ -20,8 +20,29 @@ const STATUS_COLOR: Record<string, string> = {
   COMPLETED: '#198754', CANCELLED: '#D92D20', NO_PARTNER_FOUND: '#D92D20', default: customer.accent,
 };
 
-const amountOf = (o: Order) =>
-  o.quote && o.quote.status === 'APPROVED' ? o.quote.totalAmount : o.payment ? o.payment.amount : o.callOutFee;
+const safeFormatDate = (val?: unknown): string => {
+  if (!val) return '--/--/----';
+  try {
+    if (Array.isArray(val) && val.length >= 3) {
+      const [y, m, d] = val;
+      return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+    }
+    if (typeof val === 'string' || typeof val === 'number') {
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return '--/--/----';
+      return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+    return '--/--/----';
+  } catch {
+    return '--/--/----';
+  }
+};
+
+const amountOf = (o?: Order | null): number => {
+  if (!o) return 0;
+  const amt = o.quote && o.quote.status === 'APPROVED' ? o.quote.totalAmount : o.payment ? o.payment.amount : o.callOutFee;
+  return typeof amt === 'number' && !isNaN(amt) ? amt : 0;
+};
 
 export default function HistoryScreen() {
   const layout = useResponsiveLayout();
@@ -33,12 +54,22 @@ export default function HistoryScreen() {
   const load = useCallback(() => {
     setError(null);
     listMyOrders()
-      .then(setAll)
+      .then((raw) => {
+        const list: Order[] = Array.isArray(raw)
+          ? raw
+          : Array.isArray((raw as unknown as { content?: Order[] })?.content)
+            ? (raw as unknown as { content: Order[] }).content
+            : Array.isArray((raw as unknown as { data?: Order[] })?.data)
+              ? (raw as unknown as { data: Order[] }).data
+              : [];
+        setAll(list);
+      })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được lịch sử.'));
   }, []);
   useFocusEffect(load);
 
-  const orders = (all ?? []).filter((order) => filter === 'ALL' || order.status === filter);
+  const list = Array.isArray(all) ? all : [];
+  const orders = list.filter((order) => order && (filter === 'ALL' || order.status === filter));
 
   const openOrder = (order: Order) => {
     if (!isTerminal(order.status)) {
@@ -98,19 +129,21 @@ export default function HistoryScreen() {
           )
         }
         renderItem={({ item }) => {
-          const color = STATUS_COLOR[item.status] ?? STATUS_COLOR.default;
-          const date = new Date(item.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          if (!item) return null;
+          const status = item.status ?? 'CANCELLED';
+          const color = STATUS_COLOR[status] ?? STATUS_COLOR.default;
+          const date = safeFormatDate(item.createdAt);
           const total = amountOf(item);
           return (
             <TouchableOpacity style={styles.card} onPress={() => openOrder(item)}>
               <View style={styles.cardTop}>
                 <View style={styles.serviceIcon}><Ionicons name="construct-outline" size={20} color={customer.accent} /></View>
                 <View style={styles.cardCopy}>
-                  <Text style={styles.serviceName}>{item.serviceName}</Text>
-                  <Text style={styles.code}>{item.orderCode}</Text>
+                  <Text style={styles.serviceName}>{item.serviceName ?? 'Dịch vụ'}</Text>
+                  <Text style={styles.code}>{item.orderCode ?? '---'}</Text>
                 </View>
                 <View style={[styles.statusChip, { backgroundColor: `${color}18` }]}>
-                  <Text style={[styles.statusText, { color }]}>{ORDER_STATUS_LABEL[item.status] ?? item.status}</Text>
+                  <Text style={[styles.statusText, { color }]}>{ORDER_STATUS_LABEL[status] ?? status}</Text>
                 </View>
               </View>
               <View style={styles.addressRow}>
