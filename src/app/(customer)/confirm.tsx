@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Marker } from "react-native-maps";
+import { OsmMapView, OsmMapViewHandle } from "../../components/OsmMapView";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
@@ -39,7 +39,7 @@ export default function ConfirmScreen() {
     serviceId: string; address: string; lat: string; lng: string; gpsAccuracy: string;
   }>();
   const { setCurrentOrder } = useAuth();
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<OsmMapViewHandle | null>(null);
   const parsedLatitude = Number.parseFloat(String(lat ?? ""));
   const parsedLongitude = Number.parseFloat(String(lng ?? ""));
   const mapCoordinate = {
@@ -158,24 +158,22 @@ export default function ConfirmScreen() {
       <ScrollView contentContainerStyle={[s.scroll, layout.contentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} nestedScrollEnabled>
         {/* Bản đồ vị trí sự cố */}
         <View style={[s.mapPlaceholder, { height: layout.mapHeight }]}>
-          <MapView
+          <OsmMapView
             ref={mapRef}
             style={StyleSheet.absoluteFill}
             initialRegion={mapRegion}
-            mapType="standard"
             zoomEnabled
             scrollEnabled
-            rotateEnabled
-            pitchEnabled
-            showsCompass
-            toolbarEnabled={false}
-          >
-            <Marker coordinate={mapCoordinate} title="Vị trí sự cố">
-              <View style={s.mapPin}>
-                <Ionicons name="location" size={19} color="#FFFFFF" />
-              </View>
-            </Marker>
-          </MapView>
+            markers={[
+              {
+                id: 'incident',
+                latitude: mapCoordinate.latitude,
+                longitude: mapCoordinate.longitude,
+                title: 'Vị trí sự cố',
+                color: customerPalette.accent,
+              },
+            ]}
+          />
           <View pointerEvents="none" style={s.addrPill}>
             <Ionicons name="location" size={14} color={customerPalette.accent} />
             <View style={{ flex: 1 }}>
