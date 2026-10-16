@@ -86,7 +86,7 @@ const DASHBOARD_POLL_MS = 3000;
 
 /**
  * So sánh nội dung Order để tránh setCurrentOrder không cần thiết → ngăn re-render bão hòa.
- * Polling mỗi 4s chỉ trigger re-render khi status hoặc quote thực sự thay đổi.
+ * Polling mỗi 4s chỉ trigger re-render khi status, vị trí thợ (lat/lng) hoặc quote thực sự thay đổi.
  */
 function ordersEqual(a: Order | null, b: Order | null): boolean {
   if (a === b) return true;
@@ -94,6 +94,10 @@ function ordersEqual(a: Order | null, b: Order | null): boolean {
   return (
     a.id === b.id &&
     a.status === b.status &&
+    a.partner?.id === b.partner?.id &&
+    a.partner?.lat === b.partner?.lat &&
+    a.partner?.lng === b.partner?.lng &&
+    a.payment?.status === b.payment?.status &&
     JSON.stringify(a.quote) === JSON.stringify(b.quote)
   );
 }
@@ -267,7 +271,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       inFlight = true;
       try {
         const status = (await getOrderStatus(currentOrder.id)).status;
-        if (status !== currentOrder.status) {
+        // Khi trạng thái thay đổi HOẶC khi thợ đang di chuyển (ASSIGNED), tải Order đầy đủ
+        // để cập nhật tọa độ di chuyển của thợ (partner.lat, partner.lng) trên bản đồ.
+        if (status !== currentOrder.status || status === 'ASSIGNED') {
           const o = await getOrder(currentOrder.id);
           // ✅ FIX: Chỉ cập nhật nếu data thực sự thay đổi → tránh re-render bão hòa
           // gây Gesture Responder bị dropped khi khách đang nhấn nút
