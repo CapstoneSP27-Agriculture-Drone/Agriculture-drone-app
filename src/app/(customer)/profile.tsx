@@ -1,20 +1,53 @@
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 import { InvitationsCard } from '../../components/InvitationsCard';
+import { DemoBotStatus, getDemoBotStatus, toggleDemoBot } from '../../api/demo-bot';
 
 const customer = AuthPalettes.customer;
 
 export default function ProfileScreen() {
   const layout = useResponsiveLayout();
   const { user, handleLogout: logout, refreshAccount } = useAuth();
+  const [botStatus, setBotStatus] = useState<DemoBotStatus | null>(null);
+  const [togglingBot, setTogglingBot] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDemoBotStatus()
+      .then((s) => { if (!cancelled) setBotStatus(s); })
+      .catch(() => { /* ignore if backend not updated yet */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleToggleBot = async (nextValue: boolean) => {
+    if (togglingBot) return;
+    setTogglingBot(true);
+    try {
+      const updated = await toggleDemoBot(nextValue);
+      setBotStatus(updated);
+      Toast.show({
+        type: 'success',
+        text1: updated.enabled ? 'Đã BẬT Thợ Bot Tự Động' : 'Đã TẮT Thợ Bot Tự Động',
+        text2: updated.enabled
+          ? `Bot sẽ tự nhận đơn sau ${updated.delaySeconds}s nếu chưa có thợ thật.`
+          : 'Hệ thống chỉ phát đơn cho thợ thật đang online.',
+      });
+    } catch {
+      Alert.alert('Không thể đổi trạng thái', 'Không kết nối được API cấu hình Thợ Bot trên server.');
+    } finally {
+      setTogglingBot(false);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert('Đăng xuất?', 'Bạn có chắc muốn thoát tài khoản?', [
@@ -65,6 +98,36 @@ export default function ProfileScreen() {
         <InvitationsCard onJoined={() => void refreshAccount()} />
 
         <View style={styles.sectionTitleRow}>
+          <Text style={styles.sectionTitle}>Chế độ trải nghiệm (Demo / Test)</Text>
+          <Text style={styles.sectionHint}>1 thiết bị</Text>
+        </View>
+        <View style={styles.botCard}>
+          <View style={styles.botHeader}>
+            <View style={styles.botIconWrap}>
+              <Ionicons name="hardware-chip-outline" size={20} color={customer.accent} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.botTitle}>Thợ Bot Tự Động</Text>
+              <Text style={styles.botSub}>
+                {botStatus
+                  ? `${botStatus.botName} · Tự nhận sau ${botStatus.delaySeconds}s`
+                  : 'Tự động nhận đơn, di chuyển và gửi báo giá khi vùng test chưa có thợ thật'}
+              </Text>
+            </View>
+            {togglingBot ? (
+              <ActivityIndicator size="small" color={customer.accent} />
+            ) : (
+              <Switch
+                value={botStatus?.enabled ?? true}
+                onValueChange={handleToggleBot}
+                trackColor={{ false: '#CBD5E1', true: customer.accent }}
+                thumbColor="#FFFFFF"
+              />
+            )}
+          </View>
+        </View>
+
+        <View style={styles.sectionTitleRow}>
           <Text style={styles.sectionTitle}>Thiết lập & hỗ trợ</Text>
           <Text style={styles.sectionHint}>Tài khoản của bạn</Text>
         </View>
@@ -109,6 +172,11 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
   sectionHint: { color: '#5F6B7A', fontSize: 12 },
+  botCard: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', padding: 14 },
+  botHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  botIconWrap: { width: 38, height: 38, borderRadius: 12, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
+  botTitle: { color: '#172033', fontSize: 14, fontWeight: '800' },
+  botSub: { color: '#5F6B7A', fontSize: 12, lineHeight: 17 },
   menuCard: { backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#EEF2F6', overflow: 'hidden' },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, paddingVertical: 13 },
   menuDivider: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
@@ -117,3 +185,4 @@ const styles = StyleSheet.create({
   logoutButton: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1.5, borderColor: '#FECDCA' },
   logoutText: { color: '#B42318', fontSize: 14, fontWeight: '800' },
 });
+
