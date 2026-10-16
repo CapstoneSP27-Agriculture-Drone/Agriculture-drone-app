@@ -7,7 +7,7 @@
  *   - window.location  => expo-router (router.replace)
  *   - navigator.userAgent => expo-device (trong api/auth.ts)
  */
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -83,6 +83,20 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const POLL_MS = 4000;
 const DASHBOARD_POLL_MS = 3000;
+
+/**
+ * So sánh nội dung Order để tránh setCurrentOrder không cần thiết → ngăn re-render bão hòa.
+ * Polling mỗi 4s chỉ trigger re-render khi status hoặc quote thực sự thay đổi.
+ */
+function ordersEqual(a: Order | null, b: Order | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.status === b.status &&
+    JSON.stringify(a.quote) === JSON.stringify(b.quote)
+  );
+}
 
 function routeForRole(appRole: AppRole, dest: EntryDestination): string {
   switch (appRole) {
@@ -255,7 +269,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const status = (await getOrderStatus(currentOrder.id)).status;
         if (status !== currentOrder.status) {
           const o = await getOrder(currentOrder.id);
-          setCurrentOrder(o);
+          // ✅ FIX: Chỉ cập nhật nếu data thực sự thay đổi → tránh re-render bão hòa
+          // gây Gesture Responder bị dropped khi khách đang nhấn nút
+          setCurrentOrder(prev => ordersEqual(prev, o) ? prev : o);
         }
       } catch { /* thu lai lan sau */ } finally {
         inFlight = false;
@@ -282,14 +298,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Lưu lại số lượng đơn hiện tại để so sánh cho nhịp sau
         previousOffersLength.current = offers.length;
     }, [offers, role]);
-  const value: AuthContextValue = {
+  // ✅ FIX: useMemo ngăn AuthContext.Provider phát ra value reference mới sau mỗi lần
+  // AuthProvider re-render (ví dụ do state ngoài). Consumer chỉ re-render khi state
+  // liên quan thực sự thay đổi → loại bỏ nguồn gốc gây đơ nút sau vài chục giây.
+  const value = useMemo<AuthContextValue>(() => ({
     authed, user, role, restoring,
     updateUserProfile,
     currentOrder, setCurrentOrder,
     profile, stats, offers, jobs, activeOrder, setActiveOrder, partnerError, refreshPartner,
     handlePhoneSubmit, handleVerify, handleLogout, refreshAccount,
     pendingOtp, setPendingOtp,
-  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [
+    authed, user, role, restoring,
+    currentOrder,
+    profile, stats, offers, jobs, activeOrder,
+    partnerError,
+    pendingOtp,
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
