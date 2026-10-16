@@ -6,7 +6,7 @@ import { useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator, Image } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
-import MapView, { Marker } from "react-native-maps";
+import { OsmMapView } from "../../components/OsmMapView";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
@@ -92,14 +92,19 @@ export default function MechanicNavigationScreen() {
 
       {/* Map */}
       <View style={[s.mapBox, { height: layout.mapHeight }]}>
-        <MapView
+        <OsmMapView
           style={StyleSheet.absoluteFill}
           initialRegion={{ ...destination, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
-          mapType="standard"
-          toolbarEnabled={false}
-        >
-          <Marker coordinate={destination} title={customerName} />
-        </MapView>
+          markers={[
+            {
+              id: 'destination',
+              latitude: destination.latitude,
+              longitude: destination.longitude,
+              title: customerName,
+              color: partnerPalette.accent,
+            },
+          ]}
+        />
       </View>
 
       {/* Bottom deck */}
@@ -126,10 +131,10 @@ export default function MechanicNavigationScreen() {
           <View style={{ flex: 1 }}>
             <Text style={s.destLabel}>Ghi chú của khách</Text>
             <Text style={s.destAddr}>{live.note || "—"}</Text>
-            {live.photoUrls.length > 0 && (
+            {(live.photoUrls?.length ?? 0) > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
                 <View style={{ flexDirection: "row", gap: 8 }}>
-                  {live.photoUrls.map((u) => (
+                  {(live.photoUrls ?? []).map((u) => (
                     <TouchableOpacity accessibilityLabel="Xem ảnh hiện trường" key={u} onPress={() => Linking.openURL(u)}>
                       <Image source={{ uri: u }} style={s.photo} />
                     </TouchableOpacity>

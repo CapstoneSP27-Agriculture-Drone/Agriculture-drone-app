@@ -9,7 +9,7 @@ import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Marker } from "react-native-maps";
+import { OsmMapView, OsmMapViewHandle } from "../../components/OsmMapView";
 
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
@@ -30,7 +30,7 @@ const STEPS = [
 export default function TrackingScreen() {
   const layout = useResponsiveLayout();
   const { currentOrder: live, setCurrentOrder } = useAuth();
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<OsmMapViewHandle | null>(null);
   const mechanicName = live?.partner?.fullName ?? "Thợ Fix&Go";
   const mechanicPhone = live?.partner?.phone ?? null;
   const statusLabel = live ? ORDER_STATUS_LABEL[live.status] : "";
@@ -65,16 +65,32 @@ export default function TrackingScreen() {
       <ScrollView contentContainerStyle={[layout.contentStyle, { paddingBottom: layout.bottomSpace }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Bản đồ: vị trí khách + thợ (nếu BE đã có toạ độ) */}
         <View style={[s.mapBox, { height: layout.mapHeight }]}>
-          <MapView
+          <OsmMapView
             ref={mapRef}
             style={StyleSheet.absoluteFill}
             initialRegion={{ ...customerPoint, latitudeDelta: 0.02, longitudeDelta: 0.02 }}
-            mapType="standard"
-            toolbarEnabled={false}
-          >
-            <Marker coordinate={customerPoint} title="Vị trí của bạn" />
-            {partnerPoint && <Marker coordinate={partnerPoint} title={mechanicName} pinColor="#2E7D32" />}
-          </MapView>
+            showRouteLine={!!partnerPoint}
+            markers={[
+              {
+                id: 'customer',
+                latitude: customerPoint.latitude,
+                longitude: customerPoint.longitude,
+                title: 'Vị trí của bạn',
+                color: customerPalette.accent,
+              },
+              ...(partnerPoint
+                ? [
+                    {
+                      id: 'partner',
+                      latitude: partnerPoint.latitude,
+                      longitude: partnerPoint.longitude,
+                      title: mechanicName,
+                      color: '#2E7D32',
+                    },
+                  ]
+                : []),
+            ]}
+          />
           <View style={s.etaPill}>
             <View style={s.liveDot} />
             <Text style={s.etaText}>{statusLabel}</Text>

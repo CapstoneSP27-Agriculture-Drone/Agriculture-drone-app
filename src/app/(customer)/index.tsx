@@ -9,7 +9,7 @@ import {
     View,
 } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
-import MapView, { Marker } from 'react-native-maps';
+import { OsmMapView, OsmMapViewHandle } from '../../components/OsmMapView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,7 +49,7 @@ const DEFAULT_MAP_REGION = {
 export default function HomeScreen() {
     const layout = useResponsiveLayout();
     const { currentOrder } = useAuth();
-    const mapRef = useRef<MapView | null>(null);
+    const mapRef = useRef<OsmMapViewHandle | null>(null);
     const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
     const [coords, setCoords] = useState<Coords | null>(null);
     const [address, setAddress] = useState('');
@@ -199,30 +199,22 @@ export default function HomeScreen() {
                 </TouchableOpacity>
 
                 <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
-                    <MapView
+                    <OsmMapView
                         ref={mapRef}
                         style={StyleSheet.absoluteFill}
                         initialRegion={DEFAULT_MAP_REGION}
-                        mapType="standard"
                         zoomEnabled
                         scrollEnabled
-                        rotateEnabled
-                        pitchEnabled
-                        showsCompass
-                        toolbarEnabled={false}
-                    >
-                        <Marker
-                            coordinate={{
+                        markers={[
+                            {
+                                id: 'user',
                                 latitude: coords?.lat ?? PILOT_LOCATION.lat,
                                 longitude: coords?.lng ?? PILOT_LOCATION.lng,
-                            }}
-                            title={locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm'}
-                        >
-                            <View style={styles.mapPin}>
-                                <Ionicons name="location" size={19} color="#FFFFFF" />
-                            </View>
-                        </Marker>
-                    </MapView>
+                                title: locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm',
+                                color: customer.accent,
+                            },
+                        ]}
+                    />
                     <View pointerEvents="none" style={styles.mapStatusPill}>
                         <Ionicons
                             name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
