@@ -83,6 +83,28 @@ function buildLeafletHtml(
       border-radius: 5px;
       background: #FFFFFF;
     }
+    .fixgo-pin-wrap {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fixgo-pin-pulse {
+      position: absolute;
+      width: 58px;
+      height: 58px;
+      border-radius: 29px;
+      background: rgba(230, 81, 0, 0.24);
+      border: 1.5px solid rgba(230, 81, 0, 0.45);
+      animation: fixgoPulse 2s ease-out infinite;
+      pointer-events: none;
+    }
+    @keyframes fixgoPulse {
+      0% { transform: scale(0.55); opacity: 0.9; }
+      100% { transform: scale(1.55); opacity: 0; }
+    }
   </style>
 </head>
 <body>
@@ -121,11 +143,12 @@ function buildLeafletHtml(
 
       var layerGroup = L.layerGroup().addTo(map);
 
-      function makeIcon(color) {
+      function makeIcon(color, isCustomer) {
         var bg = color || '#E65100';
+        var pulseHtml = isCustomer ? '<div class="fixgo-pin-pulse"></div>' : '';
         return L.divIcon({
           className: '',
-          html: '<div class="fixgo-pin" style="background:' + bg + '"><div class="fixgo-pin-inner"></div></div>',
+          html: '<div class="fixgo-pin-wrap">' + pulseHtml + '<div class="fixgo-pin" style="background:' + bg + '"><div class="fixgo-pin-inner"></div></div></div>',
           iconSize: [34, 34],
           iconAnchor: [17, 17],
           popupAnchor: [0, -17]
@@ -140,7 +163,11 @@ function buildLeafletHtml(
           var m = markers[i];
           if (typeof m.latitude !== 'number' || typeof m.longitude !== 'number') continue;
           pts.push([m.latitude, m.longitude]);
-          var marker = L.marker([m.latitude, m.longitude], { icon: makeIcon(m.color) });
+          var isCustomer = m.id === 'customer';
+          var marker = L.marker([m.latitude, m.longitude], {
+            icon: makeIcon(m.color, isCustomer),
+            zIndexOffset: isCustomer ? 1000 : 100
+          });
           if (m.title) marker.bindPopup(String(m.title));
           marker.addTo(layerGroup);
         }
