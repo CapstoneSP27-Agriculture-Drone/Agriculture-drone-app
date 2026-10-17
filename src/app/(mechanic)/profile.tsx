@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Toast from 'react-native-toast-message';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
@@ -12,8 +10,6 @@ import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 import { InvitationsCard } from '../../components/InvitationsCard';
 import { leaveShop } from '../../api/invitations';
-import { devApproveMyKyc, updatePresence } from '../../api/partner';
-import { currentPartnerPosition } from '../../hooks/use-partner-location';
 
 const partnerPalette = AuthPalettes.partner;
 
@@ -26,7 +22,6 @@ const DOC_LABELS: Record<string, string> = {
 export default function PartnerProfileScreen() {
   const layout = useResponsiveLayout();
   const { profile, user, stats, handleLogout, refreshAccount, refreshPartner } = useAuth();
-  const [approvingKyc, setApprovingKyc] = useState(false);
   const isShop = profile?.partnerType === 'SHOP';
   const roleLabel = isShop ? 'Chủ tiệm sửa xe' : profile?.partnerType === 'SHOP_STAFF' ? 'Nhân viên tiệm' : 'Thợ cá nhân';
   const isApproved = profile?.verificationStatus === 'APPROVED';
@@ -37,24 +32,6 @@ export default function PartnerProfileScreen() {
       ? 'Hồ sơ chưa đạt — cần gửi lại giấy tờ'
       : 'Hồ sơ đang chờ duyệt';
   const verificationColor = isApproved ? '#157347' : isRejected ? '#B42318' : '#B54708';
-
-  const handleQuickApproveKyc = async () => {
-    if (approvingKyc) return;
-    setApprovingKyc(true);
-    try {
-      await devApproveMyKyc();
-      if (!isShop) {
-        const pos = await currentPartnerPosition();
-        await updatePresence('ONLINE', pos?.lat, pos?.lng);
-      }
-      await refreshPartner();
-      Toast.show({ type: 'success', text1: 'Đã duyệt KYC thành công!', text2: 'Hồ sơ của bạn đã chuyển sang Đã xác minh.' });
-    } catch (e: unknown) {
-      Alert.alert('Không duyệt nhanh được KYC', e instanceof Error ? e.message : '');
-    } finally {
-      setApprovingKyc(false);
-    }
-  };
 
   const leave = () =>
     Alert.alert('Rời khỏi tiệm?', 'Bạn vẫn giữ tài khoản và có thể nhận đơn độc lập.', [
@@ -110,16 +87,10 @@ export default function PartnerProfileScreen() {
           })}
         </View>
         {!isApproved && (
-          <>
-            <TouchableOpacity style={[styles.leaveButton, { backgroundColor: '#157347', borderColor: '#157347' }]} onPress={handleQuickApproveKyc} disabled={approvingKyc} accessibilityRole="button">
-              <Ionicons name="flash" size={20} color="#FFFFFF" />
-              <Text style={[styles.leaveText, { color: '#FFFFFF' }]}>{approvingKyc ? 'Đang duyệt KYC...' : '⚡ Tự duyệt nhanh KYC (Chế độ Test)'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.leaveButton} onPress={() => router.push('/(mechanic)/documents')} accessibilityRole="button">
-              <Ionicons name="cloud-upload-outline" size={20} color={partnerPalette.accent} />
-              <Text style={[styles.leaveText, { color: partnerPalette.accent }]}>{isRejected ? 'Gửi lại giấy tờ KYC' : 'Cập nhật / Bổ sung giấy tờ KYC'}</Text>
-            </TouchableOpacity>
-          </>
+          <TouchableOpacity style={styles.leaveButton} onPress={() => router.push('/(mechanic)/documents')} accessibilityRole="button">
+            <Ionicons name="cloud-upload-outline" size={20} color={partnerPalette.accent} />
+            <Text style={[styles.leaveText, { color: partnerPalette.accent }]}>{isRejected ? 'Gửi lại giấy tờ KYC' : 'Cập nhật / Bổ sung giấy tờ KYC'}</Text>
+          </TouchableOpacity>
         )}
 
         <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>

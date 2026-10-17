@@ -111,10 +111,6 @@ export const withdrawOrder = (orderId: string, reason?: string) =>
 export const updateLocation = (lat: number, lng: number) =>
   api<void>('/partner/me/location', { method: 'PUT', body: { lat, lng } });
 
-/** Tu duyet nhanh KYC cho tai khoan tho dang dang nhap (Dev / Demo Mode). */
-export const devApproveMyKyc = () =>
-  api<PartnerProfile>('/partner/me/dev-approve-kyc', { method: 'POST' });
-
 export interface AdminPartnerItem {
   userId: string;
   fullName: string | null;
