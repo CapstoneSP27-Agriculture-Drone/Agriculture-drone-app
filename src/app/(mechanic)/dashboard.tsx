@@ -15,7 +15,7 @@ import { useAuth } from "../../stores/AuthContext";
 import { formatVND } from "../../domain/money";
 import { PARTNER_ORDER_STATUS_LABEL } from "../../domain/status";
 import { getOrder, Order } from "../../api/orders";
-import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
+import { acceptOffer, declineOffer, devApproveMyKyc, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 import { currentPartnerPosition, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
@@ -30,6 +30,7 @@ export default function MechanicDashboardScreen() {
   const { profile, user, stats, offers, jobs, partnerError, refreshPartner, setActiveOrder, handleLogout: logout } = useAuth();
   const [accepting, setAccepting] = useState(false);
   const [togglingReady, setTogglingReady] = useState(false);
+  const [approvingKyc, setApprovingKyc] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -133,9 +134,28 @@ export default function MechanicDashboardScreen() {
     }
   };
 
+  const handleQuickApproveKyc = async () => {
+    if (approvingKyc) return;
+    setApprovingKyc(true);
+    setLiveError(null);
+    try {
+      await devApproveMyKyc();
+      const pos = await currentPartnerPosition();
+      await updatePresence("ONLINE", pos?.lat, pos?.lng);
+      await refreshPartner();
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Toast.show({ type: "success", text1: "Đã duyệt KYC thành công!", text2: "Tài khoản thợ đã sẵn sàng nhận đơn ngay." });
+    } catch (e: unknown) {
+      setLiveError(e instanceof Error ? e.message : "Không duyệt nhanh được KYC.");
+    } finally {
+      setApprovingKyc(false);
+    }
+  };
+
   const errorMessage = liveError ?? partnerError;
+  const isKycUnapproved = !!profile && profile.verificationStatus !== "APPROVED";
   // Chua du giay to (tho vua vao tiem qua loi moi) hoac ho so bi tu choi: cho nop / nop lai.
-  const needsDocuments = !!profile && profile.verificationStatus !== "APPROVED" && (profile.verificationStatus === "REJECTED" || (profile.documents?.length ?? 0) < 3);
+  const needsDocuments = isKycUnapproved && (profile.verificationStatus === "REJECTED" || (profile.documents?.length ?? 0) < 3);
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -162,6 +182,23 @@ export default function MechanicDashboardScreen() {
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!!errorMessage && (
           <View style={s.errorBox}><Ionicons name="alert-circle" size={18} color="#C62828" /><Text style={s.errorText}>{errorMessage}</Text></View>
+        )}
+        {isKycUnapproved && (
+          <View style={s.kycPendingCard}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons name="time-outline" size={20} color="#B54708" />
+              <Text style={s.kycPendingTitle}>
+                {profile?.verificationStatus === "REJECTED" ? "Hồ sơ KYC chưa đạt" : "Hồ sơ KYC đang chờ duyệt"}
+              </Text>
+            </View>
+            <Text style={s.kycPendingSub}>
+              Tài khoản cần được duyệt KYC trước khi bật trạng thái Sẵn sàng nhận đơn. Bạn có thể bấm nút bên dưới để duyệt tức thì khi đang test/demo:
+            </Text>
+            <TouchableOpacity style={s.quickApproveBtn} onPress={handleQuickApproveKyc} disabled={approvingKyc} activeOpacity={0.85}>
+              <Ionicons name="flash" size={18} color="#FFF" />
+              <Text style={s.docsBtnText}>{approvingKyc ? "Đang duyệt KYC..." : "⚡ Tự duyệt nhanh KYC (Chế độ Test)"}</Text>
+            </TouchableOpacity>
+          </View>
         )}
         {needsDocuments && (
           <TouchableOpacity style={s.docsBtn} onPress={() => router.push("/(mechanic)/documents")} accessibilityRole="button" activeOpacity={0.85}>
@@ -283,6 +320,10 @@ export default function MechanicDashboardScreen() {
 }
 
 const s = StyleSheet.create({
+  kycPendingCard: { backgroundColor: "#FFFAEB", borderRadius: 16, padding: 14, gap: 8, borderWidth: 1.5, borderColor: "#FEC84B" },
+  kycPendingTitle: { fontSize: 15, fontWeight: "800", color: "#B54708" },
+  kycPendingSub: { fontSize: 13, color: "#7A2E0E", lineHeight: 19 },
+  quickApproveBtn: { minHeight: 46, borderRadius: 12, backgroundColor: "#157347", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4 },
   docsBtn: { minHeight: 48, borderRadius: 14, backgroundColor: partnerPalette.accent, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   docsBtnText: { color: "#FFF", fontSize: 14, fontWeight: "800" },
   safe: { flex: 1, backgroundColor: "#F8FAFC" },

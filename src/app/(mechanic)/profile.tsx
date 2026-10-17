@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
@@ -9,15 +12,49 @@ import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { useAuth } from '../../stores/AuthContext';
 import { InvitationsCard } from '../../components/InvitationsCard';
 import { leaveShop } from '../../api/invitations';
+import { devApproveMyKyc, updatePresence } from '../../api/partner';
+import { currentPartnerPosition } from '../../hooks/use-partner-location';
 
 const partnerPalette = AuthPalettes.partner;
+
+const DOC_LABELS: Record<string, string> = {
+  ID_FRONT: 'Mặt trước CCCD',
+  ID_BACK: 'Mặt sau CCCD',
+  SELFIE: 'Ảnh chân dung (Selfie)',
+};
 
 export default function PartnerProfileScreen() {
   const layout = useResponsiveLayout();
   const { profile, user, stats, handleLogout, refreshAccount, refreshPartner } = useAuth();
+  const [approvingKyc, setApprovingKyc] = useState(false);
   const isShop = profile?.partnerType === 'SHOP';
   const roleLabel = isShop ? 'Chủ tiệm sửa xe' : profile?.partnerType === 'SHOP_STAFF' ? 'Nhân viên tiệm' : 'Thợ cá nhân';
-  const verification = profile?.verificationStatus === 'APPROVED' ? 'Hồ sơ đã được duyệt' : 'Hồ sơ đang chờ duyệt';
+  const isApproved = profile?.verificationStatus === 'APPROVED';
+  const isRejected = profile?.verificationStatus === 'REJECTED';
+  const verification = isApproved
+    ? 'Hồ sơ đã được duyệt'
+    : isRejected
+      ? 'Hồ sơ chưa đạt — cần gửi lại giấy tờ'
+      : 'Hồ sơ đang chờ duyệt';
+  const verificationColor = isApproved ? '#157347' : isRejected ? '#B42318' : '#B54708';
+
+  const handleQuickApproveKyc = async () => {
+    if (approvingKyc) return;
+    setApprovingKyc(true);
+    try {
+      await devApproveMyKyc();
+      if (!isShop) {
+        const pos = await currentPartnerPosition();
+        await updatePresence('ONLINE', pos?.lat, pos?.lng);
+      }
+      await refreshPartner();
+      Toast.show({ type: 'success', text1: 'Đã duyệt KYC thành công!', text2: 'Hồ sơ của bạn đã chuyển sang Đã xác minh.' });
+    } catch (e: unknown) {
+      Alert.alert('Không duyệt nhanh được KYC', e instanceof Error ? e.message : '');
+    } finally {
+      setApprovingKyc(false);
+    }
+  };
 
   const leave = () =>
     Alert.alert('Rời khỏi tiệm?', 'Bạn vẫn giữ tài khoản và có thể nhận đơn độc lập.', [
@@ -32,9 +69,58 @@ export default function PartnerProfileScreen() {
       <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC</Text><Text style={styles.title}>Hồ sơ của tôi</Text></View></View>
 
-        <View style={styles.profileCard}><View style={styles.avatar}><Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} /><View style={styles.onlineDot} /></View><View style={styles.profileCopy}><Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text><Text style={styles.role}>{roleLabel}</Text><View style={styles.verifiedLine}><Ionicons name="shield-checkmark" size={14} color="#157347" /><Text style={styles.verified}>{verification}</Text></View></View></View>
+        <View style={styles.profileCard}>
+          <View style={styles.avatar}>
+            <Ionicons name={isShop ? 'storefront' : 'construct'} size={29} color={partnerPalette.accent} />
+            <View style={[styles.onlineDot, !isApproved && { backgroundColor: isRejected ? '#D92D20' : '#F79009' }]} />
+          </View>
+          <View style={styles.profileCopy}>
+            <Text style={styles.name}>{profile?.fullName ?? user?.fullName ?? 'Đối tác Fix&Go'}</Text>
+            <Text style={styles.role}>{roleLabel}</Text>
+            <View style={styles.verifiedLine}>
+              <Ionicons name={isApproved ? 'shield-checkmark' : isRejected ? 'alert-circle' : 'time-outline'} size={14} color={verificationColor} />
+              <Text style={[styles.verified, { color: verificationColor }]}>{verification}</Text>
+            </View>
+          </View>
+        </View>
 
         <View style={styles.statsCard}><View style={styles.statItem}><Text style={styles.statValue}>{stats?.completedTotal ?? 0}</Text><Text style={styles.statLabel}>Cuốc hoàn tất</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.averageRating?.toFixed(1) ?? '—'}</Text><Text style={styles.statLabel}>Đánh giá sao</Text></View><View style={styles.statItem}><Text style={styles.statValue}>{stats?.reviewCount ?? 0}</Text><Text style={styles.statLabel}>Lượt nhận xét</Text></View></View>
+
+        <Text style={styles.sectionTitle}>Giấy tờ xác minh (KYC)</Text>
+        <View style={styles.menuCard}>
+          {(['ID_FRONT', 'ID_BACK', 'SELFIE'] as const).map((docType, index, list) => {
+            const doc = profile?.documents?.find((d) => d.documentType === docType);
+            const statusText = !doc
+              ? 'Chưa tải lên'
+              : doc.reviewStatus === 'APPROVED'
+                ? 'Đã xác minh'
+                : doc.reviewStatus === 'REJECTED'
+                  ? 'Cần chụp lại'
+                  : 'Đã tải lên · Chờ duyệt';
+            const statusColor = !doc || doc.reviewStatus === 'REJECTED' ? '#B42318' : doc.reviewStatus === 'APPROVED' ? '#157347' : '#B54708';
+            return (
+              <View key={docType} style={[styles.menuItem, index < list.length - 1 && styles.menuDivider]}>
+                <View style={styles.menuIcon}><Ionicons name="id-card-outline" size={19} color={partnerPalette.accent} /></View>
+                <View style={styles.menuCopy}>
+                  <Text style={styles.menuLabel}>{DOC_LABELS[docType]}</Text>
+                  <Text style={[styles.menuValue, { color: statusColor, fontWeight: '700' }]}>{statusText}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+        {!isApproved && (
+          <>
+            <TouchableOpacity style={[styles.leaveButton, { backgroundColor: '#157347', borderColor: '#157347' }]} onPress={handleQuickApproveKyc} disabled={approvingKyc} accessibilityRole="button">
+              <Ionicons name="flash" size={20} color="#FFFFFF" />
+              <Text style={[styles.leaveText, { color: '#FFFFFF' }]}>{approvingKyc ? 'Đang duyệt KYC...' : '⚡ Tự duyệt nhanh KYC (Chế độ Test)'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.leaveButton} onPress={() => router.push('/(mechanic)/documents')} accessibilityRole="button">
+              <Ionicons name="cloud-upload-outline" size={20} color={partnerPalette.accent} />
+              <Text style={[styles.leaveText, { color: partnerPalette.accent }]}>{isRejected ? 'Gửi lại giấy tờ KYC' : 'Cập nhật / Bổ sung giấy tờ KYC'}</Text>
+            </TouchableOpacity>
+          </>
+        )}
 
         <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>
         <View style={styles.menuCard}>{[

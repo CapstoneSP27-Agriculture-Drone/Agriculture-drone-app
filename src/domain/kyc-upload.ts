@@ -11,7 +11,8 @@ export type UploadedCache = Partial<Record<DocKey, { uri: string; key: string }>
 
 export class DocUploadError extends Error {
   constructor(public doc: DocKey, public cause: unknown) {
-    super(`Không tải được ${DOC_NAME[doc]}. Kiểm tra mạng rồi thử lại.`);
+    const reason = cause instanceof Error && cause.message ? ` (${cause.message})` : ' Kiểm tra mạng rồi thử lại.';
+    super(`Không tải được ${DOC_NAME[doc]}.${reason}`);
     this.name = 'DocUploadError';
   }
 }

@@ -2,11 +2,11 @@
  * CustomerRadarSearchingScreen — Native
  * Port: animate-ping → Animated API vòng lặp, div→View, interval giữ nguyên.
  */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { View, Text, StyleSheet, Animated, Linking, ScrollView } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
@@ -31,33 +31,75 @@ export default function SearchingScreen() {
   const [tickerIdx, setTickerIdx] = useState(0);
   const [showCancel, setShowCancel] = useState(false);
 
+  const orderId = currentOrder?.id;
+  const orderStatus = currentOrder?.status;
+  const isSearchingStatus =
+    !orderStatus || orderStatus === "PENDING_CONFIRMATION" || orderStatus === "REQUESTED";
+
   // Animated radar rings
   const ring1 = useRef(new Animated.Value(0)).current;
   const ring2 = useRef(new Animated.Value(0)).current;
 
-  useEffect(() => {
-    const pingLoop = (anim: Animated.Value, delay: number) => {
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.timing(anim, { toValue: 1, duration: 2000, useNativeDriver: true }),
-          Animated.timing(anim, { toValue: 0, duration: 0, useNativeDriver: true }),
-        ])
-      ).start();
-    };
-    pingLoop(ring1, 0);
-    pingLoop(ring2, 800);
-  }, []);
+  // Khi ID đơn hàng thay đổi sang đơn mới, lập tức reset toàn bộ bộ đếm và UI modal về trạng thái ban đầu
+  const prevOrderIdRef = useRef<string | undefined>(undefined);
+  const orderStartMsRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
+    if (orderId !== prevOrderIdRef.current) {
+      prevOrderIdRef.current = orderId;
+      orderStartMsRef.current = Date.now();
+      setSeconds(0);
+      setTickerIdx(0);
+      setShowCancel(false);
+    }
+  }, [orderId]);
 
-  useEffect(() => {
-    const t = setInterval(() => setTickerIdx((i) => (i + 1) % MESSAGES.length), 3500);
-    return () => clearInterval(t);
-  }, []);
+  // Quản lý vòng đời Animation + Timer gắn chặt với Focus của màn hình, orderId và trạng thái đơn
+  useFocusEffect(
+    useCallback(() => {
+      if (!orderId || !isSearchingStatus) {
+        setSeconds(0);
+        return;
+      }
+
+      // Nếu là đơn vừa mới tạo, bắt đầu từ 00:00 (dựa trên mốc orderStartMsRef)
+      const calcElapsed = () =>
+        Math.max(0, Math.floor((Date.now() - orderStartMsRef.current) / 1000));
+
+      setSeconds(calcElapsed());
+
+      const makePingLoop = (anim: Animated.Value, delay: number) => {
+        anim.setValue(0);
+        return Animated.loop(
+          Animated.sequence([
+            Animated.delay(delay),
+            Animated.timing(anim, { toValue: 1, duration: 2000, useNativeDriver: true }),
+            Animated.timing(anim, { toValue: 0, duration: 0, useNativeDriver: true }),
+          ])
+        );
+      };
+
+      const loop1 = makePingLoop(ring1, 0);
+      const loop2 = makePingLoop(ring2, 800);
+      loop1.start();
+      loop2.start();
+
+      const secTimer = setInterval(() => {
+        setSeconds(calcElapsed());
+      }, 1000);
+
+      const tickerTimer = setInterval(() => {
+        setTickerIdx((i) => (i + 1) % MESSAGES.length);
+      }, 3500);
+
+      return () => {
+        clearInterval(secTimer);
+        clearInterval(tickerTimer);
+        loop1.stop();
+        loop2.stop();
+      };
+    }, [orderId, isSearchingStatus, ring1, ring2])
+  );
 
   const mins = Math.floor(seconds / 60).toString().padStart(2, "0");
   const secs = (seconds % 60).toString().padStart(2, "0");
@@ -67,6 +109,7 @@ export default function SearchingScreen() {
     try {
       await cancelOrder(currentOrder.id, "CUSTOMER_CANCEL");
     } finally {
+      setSeconds(0);
       setCurrentOrder(null);
       router.replace("/(customer)");
     }
@@ -78,7 +121,7 @@ export default function SearchingScreen() {
   const ring2Opacity = ring2.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.3, 0.12, 0] });
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView key={orderId ?? "searching-empty"} style={s.safe}>
       <ScrollView style={s.scroll} contentContainerStyle={[layout.contentStyle, { flexGrow: 1 }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {/* Power saving banner */}
       <View style={[s.banner, { paddingHorizontal: layout.gutter }]}>

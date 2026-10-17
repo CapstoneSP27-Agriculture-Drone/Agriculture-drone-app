@@ -110,3 +110,52 @@ export const withdrawOrder = (orderId: string, reason?: string) =>
 /** Gui vi tri dinh ky khi dang truc. Chi doi vi tri, khong doi ONLINE/BUSY (khac updatePresence). */
 export const updateLocation = (lat: number, lng: number) =>
   api<void>('/partner/me/location', { method: 'PUT', body: { lat, lng } });
+
+/** Tu duyet nhanh KYC cho tai khoan tho dang dang nhap (Dev / Demo Mode). */
+export const devApproveMyKyc = () =>
+  api<PartnerProfile>('/partner/me/dev-approve-kyc', { method: 'POST' });
+
+export interface AdminPartnerItem {
+  userId: string;
+  fullName: string | null;
+  phone: string | null;
+  partnerType: 'INDIVIDUAL' | 'SHOP' | 'SHOP_STAFF';
+  shopName?: string | null;
+  verificationStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+  availability: 'ONLINE' | 'BUSY' | 'OFFLINE';
+  serviceCodes?: string[];
+  documents?: { documentType: string; reviewStatus: string }[];
+}
+
+export interface AdminPartnerPage {
+  items: AdminPartnerItem[];
+  content?: AdminPartnerItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface AdminKycDocumentItem {
+  id: string;
+  documentType: 'ID_FRONT' | 'ID_BACK' | 'SELFIE' | 'LICENSE' | 'OTHER';
+  reviewStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedByUserId?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  fileAvailable?: boolean;
+  contentPath?: string;
+}
+
+/** Lay danh sach ho so doi tac theo trang thai KYC (danh cho ADMIN). */
+export const listAdminPartners = (status?: 'PENDING' | 'APPROVED' | 'REJECTED', page = 0, size = 50) =>
+  api<AdminPartnerPage>(`/admin/partners?${status ? `status=${status}&` : ''}page=${page}&size=${size}`);
+
+/** Duyet (APPROVED) hoac Tu choi (REJECTED) ho so KYC cua doi tac (danh cho ADMIN). */
+export const verifyAdminPartner = (partnerId: string, status: 'APPROVED' | 'REJECTED') =>
+  api<AdminPartnerItem>(`/admin/partners/${partnerId}/verify`, { method: 'POST', body: { status } });
+
+/** Lay danh sach giay to KYC da nop cua mot doi tac (danh cho ADMIN). */
+export const listAdminPartnerDocuments = (partnerId: string) =>
+  api<AdminKycDocumentItem[]>(`/admin/partners/${partnerId}/documents`);
+

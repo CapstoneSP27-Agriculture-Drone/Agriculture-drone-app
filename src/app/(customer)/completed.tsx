@@ -36,6 +36,17 @@ export default function CompletedScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Khi sang đơn hàng mới, reset sạch form đánh giá và cờ submitted của đơn trước
+  useEffect(() => {
+    if (!order?.id) return;
+    setRating(5);
+    setTags([]);
+    setFeedback("");
+    setSubmitting(false);
+    setSubmitted(false);
+    setError(null);
+  }, [order?.id]);
+
   // Không có đơn để hiển thị (vd. mở lại app) → về trang chủ.
   useEffect(() => {
     if (!order && !submitted) router.replace("/(customer)");
@@ -67,7 +78,7 @@ export default function CompletedScreen() {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView key={order.id} style={s.safe}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {/* Success banner */}

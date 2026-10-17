@@ -42,13 +42,15 @@ export default function PartnerDocumentsScreen() {
     setError(null);
     try {
       const documents = await uploadKycSet({ front: docs.front!, back: docs.back!, selfie: docs.selfie! }, uploaded.current, setProgress);
-      await submitPartnerDocuments(documents);
+      const updated = await submitPartnerDocuments(documents);
       Toast.show({ type: 'success', text1: 'Đã gửi giấy tờ', text2: 'Fix&Go duyệt trong vòng 24 giờ.' });
       await refreshPartner();
-      router.replace('/(mechanic)/dashboard');
+      router.replace(updated.partnerType === 'SHOP' ? '/(mechanic)/shop' : '/(mechanic)/dashboard');
     } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Không gửi được hồ sơ.';
       if (e instanceof DocUploadError) setDocError((er) => ({ ...er, [e.doc]: e.message }));
-      setError(e instanceof Error ? e.message : 'Không gửi được hồ sơ.');
+      Toast.show({ type: 'error', text1: 'Gửi giấy tờ thất bại', text2: msg });
+      setError(msg);
       setSubmitting(false);
     }
   };

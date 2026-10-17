@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
-import { Tabs, router, usePathname } from 'expo-router';
+import { Redirect, Tabs, router, usePathname } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
   Easing,
@@ -19,7 +19,7 @@ import { AuthPalettes } from '../../constants/theme';
 import { Order, listMyOrders } from '../../api/orders';
 import { customerRouteFor, CUSTOMER_WATCH_SEGMENTS } from '../../domain/order-route';
 import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
-import { useAuth } from '../../stores/AuthContext';
+import { isAdminAccount, useAuth } from '../../stores/AuthContext';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 function openRescueRequest() {
@@ -125,12 +125,12 @@ function CustomerTabBar({
  * chạy khi mở lại app.
  */
 function useCustomerOrderRouting() {
-  const { currentOrder, setCurrentOrder } = useAuth();
+  const { currentOrder, setCurrentOrder, user } = useAuth();
   const pathname = usePathname();
   const status = currentOrder?.status;
 
   useEffect(() => {
-    if (currentOrder) return;
+    if (currentOrder || isAdminAccount(user)) return;
     let cancelled = false;
     listMyOrders()
       .then((raw) => {
@@ -147,10 +147,10 @@ function useCustomerOrderRouting() {
       .catch(() => { /* không khôi phục được: khách vẫn dùng app bình thường */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    if (!currentOrder || !status) return;
+    if (!currentOrder || !status || isAdminAccount(user)) return;
     if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
     const target = customerRouteFor(status);
     if (target === null) {
@@ -166,11 +166,15 @@ function useCustomerOrderRouting() {
     }
     if (!pathname.includes(target.replace('/(customer)', ''))) router.replace(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, pathname]);
+  }, [status, pathname, user]);
 }
 
 export default function CustomerLayout() {
+  const { authed, user } = useAuth();
   useCustomerOrderRouting();
+  if (authed && isAdminAccount(user)) {
+    return <Redirect href="/(mechanic)/admin-kyc" />;
+  }
   return (
     <Tabs
       tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}

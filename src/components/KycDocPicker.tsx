@@ -33,13 +33,28 @@ export function KycDocPicker({ label, hint, icon, value, error, selfie = false, 
         Alert.alert('Cần cấp quyền', source === 'camera' ? 'Hãy cho phép Fix&Go dùng camera để chụp giấy tờ.' : 'Hãy cho phép Fix&Go truy cập ảnh để chọn giấy tờ.');
         return;
       }
-      // quality 0.6: ảnh vẫn đọc rõ chữ trên CCCD nhưng nhỏ hơn nhiều so với bản gốc (giới hạn tải lên của BE là 10 MB).
+      // quality 0.5 + base64: true: expo-image-picker đọc & nén ảnh ngay ở tầng Native, tránh lỗi FormData trên Expo Go.
       const result = source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ quality: 0.6, cameraType: selfie ? ImagePicker.CameraType.front : ImagePicker.CameraType.back })
-        : await ImagePicker.launchImageLibraryAsync({ quality: 0.6, mediaTypes: ['images'] });
+        ? await ImagePicker.launchCameraAsync({
+            quality: 0.5,
+            base64: true,
+            cameraType: selfie ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            quality: 0.5,
+            base64: true,
+            mediaTypes: ['images'],
+          });
       if (result.canceled || !result.assets[0]) return;
       const a = result.assets[0];
-      onPick({ uri: a.uri, name: a.fileName ?? `${label}.jpg`, type: a.mimeType ?? 'image/jpeg' });
+      const ext = (a.mimeType?.split('/')[1] ?? a.uri.split('.').pop() ?? 'jpg').toLowerCase().replace('jpeg', 'jpg');
+      const safeExt = ['jpg', 'png', 'webp', 'heic'].includes(ext) ? ext : 'jpg';
+      onPick({
+        uri: a.uri,
+        name: a.fileName ?? `kyc_${Date.now()}.${safeExt}`,
+        type: a.mimeType ?? (safeExt === 'jpg' ? 'image/jpeg' : `image/${safeExt}`),
+        base64: a.base64 ?? null,
+      });
     } finally {
       setBusy(false);
     }

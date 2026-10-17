@@ -3,7 +3,7 @@
  * Theo dõi đơn thật: trạng thái, vị trí thợ trên bản đồ, gọi thợ. Màn hình tự được chuyển theo trạng thái
  * đơn (xem useCustomerOrderRouting ở _layout).
  */
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { View, Text, StyleSheet, ScrollView, Alert, Linking } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -43,6 +43,20 @@ export default function TrackingScreen() {
   const partnerLng = live?.partner?.lng;
   const partnerPoint = partnerLat != null && partnerLng != null ? { latitude: partnerLat, longitude: partnerLng } : null;
 
+  // Khi chuyển sang đơn hàng thứ 2, tự động di chuyển tâm bản đồ về vị trí của đơn mới
+  useEffect(() => {
+    if (!live?.id) return;
+    mapRef.current?.animateToRegion(
+      {
+        latitude: live.lat ?? PILOT_LOCATION.lat,
+        longitude: live.lng ?? PILOT_LOCATION.lng,
+        latitudeDelta: 0.02,
+        longitudeDelta: 0.02,
+      },
+      350
+    );
+  }, [live?.id, live?.lat, live?.lng]);
+
   const handleCancel = () => {
     Alert.alert(
       "Hủy yêu cầu?",
@@ -61,7 +75,7 @@ export default function TrackingScreen() {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView key={live?.id ?? "tracking-empty"} style={s.safe}>
       <ScrollView contentContainerStyle={[layout.contentStyle, { paddingBottom: layout.bottomSpace }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Bản đồ: vị trí khách + thợ (nếu BE đã có toạ độ) */}
         <View style={[s.mapBox, { height: layout.mapHeight }]}>
