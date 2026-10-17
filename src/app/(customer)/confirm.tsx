@@ -4,14 +4,14 @@
  *       <input type="file"> → expo-image-picker,
  *       MapView (Leaflet) → react-native-maps với marker vị trí sự cố.
  */
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   View, Text, TextInput, StyleSheet,
   ScrollView, ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform,
 } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { OsmMapView, OsmMapViewHandle } from "../../components/OsmMapView";
@@ -30,6 +30,7 @@ import { SERVICES, DEFAULT_CALL_OUT_FEE } from "../../constants/data";
 const MAX_PHOTOS = 6;
 const customerPalette = AuthPalettes.customer;
 const FALLBACK_COORDINATE = { latitude: 10.87, longitude: 106.803 };
+const DEFAULT_ADDRESS = "Cổng KTX khu B, Làng Đại học, TP. Thủ Đức";
 
 type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
 
@@ -57,11 +58,42 @@ export default function ConfirmScreen() {
   const addable = availableServices.filter((s) => s.id !== service?.id);
   const callOutFee = pricing?.callOutFee ?? DEFAULT_CALL_OUT_FEE;
 
-  const [addressText, setAddressText] = useState(address || "Cổng KTX khu B, Làng Đại học, TP. Thủ Đức");
+  const [addressText, setAddressText] = useState(address || DEFAULT_ADDRESS);
   const [note, setNote] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
+
+  const resetFormState = useCallback((nextAddress?: string) => {
+    setAddressText(nextAddress || DEFAULT_ADDRESS);
+    setNote("");
+    setExtra([]);
+    setPhotos([]);
+    setSubmitting(false);
+  }, []);
+
+  // Mỗi lần người dùng bước vào màn hình Đặt đơn (hoặc đổi serviceId/tọa độ từ Trang chủ),
+  // làm sạch 100% dữ liệu form cũ vì Tabs của Expo Router giữ màn hình mounted trong bộ nhớ.
+  useFocusEffect(
+    useCallback(() => {
+      resetFormState(address);
+      mapRef.current?.animateToRegion(
+        {
+          latitude: mapCoordinate.latitude,
+          longitude: mapCoordinate.longitude,
+          latitudeDelta: 0.012,
+          longitudeDelta: 0.012,
+        },
+        350
+      );
+    }, [address, serviceId, mapCoordinate.latitude, mapCoordinate.longitude, resetFormState])
+  );
+
+  // Nếu service chính thay đổi, đảm bảo nó không nằm trùng trong mảng dịch vụ phụ (extra)
+  useEffect(() => {
+    if (!service?.id) return;
+    setExtra((prev) => prev.filter((id) => id !== service.id));
+  }, [service?.id]);
 
   const toggleExtra = (id: string) =>
     setExtra((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
@@ -129,6 +161,8 @@ export default function ConfirmScreen() {
       });
       // BR01: khách xác nhận phí gọi thợ thì đơn mới được điều phối tới thợ.
       const order = await confirmOrder(created.id);
+      // Xóa trắng toàn bộ state của form ngay khi tạo đơn thành công
+      resetFormState(address);
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {

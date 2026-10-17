@@ -23,7 +23,7 @@ const palette = AuthPalettes.partner;
 
 export default function PartnerRegisterScreen() {
   const layout = useResponsiveLayout();
-  const { user, refreshPartner, handleLogout } = useAuth();
+  const { user, refreshPartner, refreshAccount, handleLogout } = useAuth();
   const { services } = useCatalog();
   const [name, setName] = useState(user?.fullName ?? '');
   const [shop, setShop] = useState(false);
@@ -59,11 +59,14 @@ export default function PartnerRegisterScreen() {
       });
       Toast.show({ type: 'success', text1: 'Đã gửi hồ sơ KYC', text2: 'Fix&Go duyệt trong vòng 24 giờ.' });
       await refreshPartner();
+      await refreshAccount();
       router.replace(profile.partnerType === 'SHOP' ? '/(mechanic)/shop' : '/(mechanic)/dashboard');
     } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Không gửi được hồ sơ.';
       if (e instanceof DocUploadError) setDocError((er) => ({ ...er, [e.doc]: e.message }));
+      Toast.show({ type: 'error', text1: 'Gửi hồ sơ KYC thất bại', text2: msg });
       if (mounted.current) {
-        setError(e instanceof Error ? e.message : 'Không gửi được hồ sơ.');
+        setError(msg);
         setSubmitting(false);
       }
     }

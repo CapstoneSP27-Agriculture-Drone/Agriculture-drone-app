@@ -1,4 +1,4 @@
-﻿// API client dung chung — diem cam backend.
+// API client dung chung — diem cam backend.
 // Xac thuc bang JWT: access token GIU TRONG BO NHO (RAM), chi refresh token luu ben (expo-secure-store).
 import * as SecureStore from 'expo-secure-store';
 
@@ -74,13 +74,19 @@ export interface ApiOptions extends Omit<RequestInit, 'body'> {
 
 async function rawFetch(path: string, options: ApiOptions): Promise<Response> {
   const { body, form, auth = true, headers, ...rest } = options;
+  const mergedHeaders: Record<string, string> = {
+    ...(form ? {} : { 'Content-Type': 'application/json' }),
+    ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(headers as Record<string, string> | undefined),
+  };
+  if (form) {
+    // Tuyệt đối không đặt Content-Type thủ công khi gửi FormData để React Native tự sinh boundary chuẩn
+    delete mergedHeaders['Content-Type'];
+    delete mergedHeaders['content-type'];
+  }
   return fetch(`${BASE_URL}${path}`, {
     ...rest,
-    headers: {
-      ...(form ? {} : { 'Content-Type': 'application/json' }),
-      ...(auth && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...headers,
-    },
+    headers: mergedHeaders,
     body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
 }
@@ -109,25 +115,51 @@ async function tryRefresh(): Promise<boolean> {
 }
 
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  if (options.auth !== false && !accessToken && refreshToken) {
+    await tryRefresh();
+  }
+
   let res: Response;
   try {
     res = await rawFetch(path, options);
   } catch {
-    throw new ApiError(
-      0,
-      `Khong ket noi duoc may chu. Backend tai ${BASE_URL} da chay chua?`,
-      'NETWORK',
-    );
+    // Neu token het han khi dang stream body lon (FormData/Base64), Tomcat co the dong ket noi som
+    // lam fetch nem TypeError thay vi tra 401. Thu refresh token 1 lan roi goi lai.
+    if (options.auth !== false && refreshToken && (await tryRefresh())) {
+      try {
+        res = await rawFetch(path, options);
+      } catch {
+        throw new ApiError(
+          0,
+          `Không kết nối được máy chủ (${BASE_URL}). Vui lòng kiểm tra mạng và thử lại.`,
+          'NETWORK',
+        );
+      }
+    } else {
+      throw new ApiError(
+        0,
+        `Không kết nối được máy chủ (${BASE_URL}). Vui lòng kiểm tra mạng và thử lại.`,
+        'NETWORK',
+      );
+    }
   }
 
   if (res.status === 401 && options.auth !== false) {
     if (await tryRefresh()) {
-      res = await rawFetch(path, options);
+      try {
+        res = await rawFetch(path, options);
+      } catch {
+        throw new ApiError(
+          0,
+          `Không kết nối được máy chủ (${BASE_URL}). Vui lòng kiểm tra mạng và thử lại.`,
+          'NETWORK',
+        );
+      }
     }
     if (res.status === 401) {
       await setTokens(null, null);
       onUnauthorized?.();
-      throw new ApiError(401, 'Phien dang nhap da het han.', 'UNAUTHORIZED');
+      throw new ApiError(401, 'Phiên đăng nhập đã hết hạn.', 'UNAUTHORIZED');
     }
   }
 

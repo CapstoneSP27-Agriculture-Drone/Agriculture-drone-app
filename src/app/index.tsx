@@ -6,10 +6,10 @@ import { Redirect } from 'expo-router';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { useAuth } from '../stores/AuthContext';
+import { isAdminAccount, useAuth } from '../stores/AuthContext';
 
 export default function Index() {
-  const { authed, restoring, role } = useAuth();
+  const { authed, restoring, role, user } = useAuth();
 
   useEffect(() => {
     if (!restoring) {
@@ -28,6 +28,10 @@ export default function Index() {
 
   if (!authed) {
     return <Redirect href="/(auth)/phone" />;
+  }
+
+  if (isAdminAccount(user)) {
+    return <Redirect href="/(mechanic)/admin-kyc" />;
   }
 
   if (role === 'mechanic') {

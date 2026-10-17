@@ -93,6 +93,28 @@ export default function QuoteCreateScreen() {
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Reset toàn bộ hạng mục báo giá khi thợ chuyển sang xử lý đơn hàng mới
+  const prevOrderIdRef = useRef<string | undefined>(live?.id);
+  useEffect(() => {
+    if (live?.id && live.id !== prevOrderIdRef.current) {
+      prevOrderIdRef.current = live.id;
+      setItems(
+        live.quote?.status === "APPROVED" && live.quote.items.length > 0
+          ? linesFromApproved(live.callOutFee, live.quote.items)
+          : linesFromOrder(live.callOutFee, live.serviceId, live.extraServiceIds, findService)
+      );
+      setDraftType("PART");
+      setDraftName("");
+      setDraftAmount("");
+      customCounter.current = 0;
+      setIsSent(live.status !== "CHECKING");
+      setRevising(false);
+      setSending(false);
+      setCompleting(false);
+      setError(null);
+    }
+  }, [live, findService]);
+
   // Poll để biết khách đã duyệt / hủy chưa.
   useEffect(() => {
     if (!live) return;

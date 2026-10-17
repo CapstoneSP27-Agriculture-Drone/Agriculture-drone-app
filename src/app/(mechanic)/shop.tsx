@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
 import { AuthPalettes } from '../../constants/theme';
@@ -11,14 +14,37 @@ import { formatVND } from '../../domain/money';
 import { PARTNER_ORDER_STATUS_LABEL } from '../../domain/status';
 import { useAuth } from '../../stores/AuthContext';
 import { ShopStaffSection } from '../../components/ShopStaffSection';
+import { devApproveMyKyc } from '../../api/partner';
 
 const partnerPalette = AuthPalettes.partner;
 
 export default function ShopOwnerScreen() {
   const layout = useResponsiveLayout();
-  const { profile, stats, jobs } = useAuth();
+  const { profile, stats, jobs, refreshPartner } = useAuth();
+  const [approvingKyc, setApprovingKyc] = useState(false);
   usePartnerPolling();
   const shopName = profile?.shopName ?? 'Tiệm sửa xe';
+  const isKycUnapproved = !!profile && profile.verificationStatus !== 'APPROVED';
+  const needsDocuments = isKycUnapproved && (profile.verificationStatus === 'REJECTED' || (profile.documents?.length ?? 0) < 3);
+  const statusLabel = profile?.verificationStatus === 'APPROVED'
+    ? 'Tiệm đang hoạt động'
+    : profile?.verificationStatus === 'REJECTED'
+      ? 'Hồ sơ KYC chưa đạt — cần gửi lại giấy tờ'
+      : 'Hồ sơ đang chờ duyệt';
+
+  const handleQuickApproveKyc = async () => {
+    if (approvingKyc) return;
+    setApprovingKyc(true);
+    try {
+      await devApproveMyKyc();
+      await refreshPartner();
+      Toast.show({ type: 'success', text1: 'Đã duyệt KYC thành công!', text2: 'Tiệm sửa xe đã kích hoạt hoạt động.' });
+    } catch (e: unknown) {
+      Toast.show({ type: 'error', text1: 'Không duyệt nhanh được KYC', text2: e instanceof Error ? e.message : '' });
+    } finally {
+      setApprovingKyc(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -27,8 +53,37 @@ export default function ShopOwnerScreen() {
           <View style={styles.heroTop}><View style={styles.storeIcon}><Ionicons name="storefront" size={23} color={partnerPalette.accent} /></View></View>
           <Text style={styles.eyebrow}>FIX&GO · ĐỐI TÁC TIỆM</Text>
           <Text style={styles.shopName}>{shopName}</Text>
-          <View style={styles.statusRow}><View style={styles.statusDot} /><Text style={styles.statusText}>{profile?.verificationStatus === 'APPROVED' ? 'Tiệm đang hoạt động' : 'Hồ sơ đang chờ duyệt'}</Text></View>
+          <View style={styles.statusRow}><View style={[styles.statusDot, profile?.verificationStatus === 'REJECTED' && { backgroundColor: '#FCA5A5' }]} /><Text style={styles.statusText}>{statusLabel}</Text></View>
         </View>
+
+        {isKycUnapproved && (
+          <TouchableOpacity
+            style={[styles.jobCard, { marginHorizontal: layout.gutter, backgroundColor: '#157347', borderColor: '#157347', justifyContent: 'center' }]}
+            onPress={handleQuickApproveKyc}
+            disabled={approvingKyc}
+            accessibilityRole="button"
+            activeOpacity={0.85}
+          >
+            <Ionicons name="flash" size={20} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+              {approvingKyc ? 'Đang duyệt KYC...' : '⚡ Tự duyệt nhanh KYC (Chế độ Test)'}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {needsDocuments && (
+          <TouchableOpacity
+            style={[styles.jobCard, { marginHorizontal: layout.gutter, backgroundColor: partnerPalette.accent, borderColor: partnerPalette.accent }]}
+            onPress={() => router.push('/(mechanic)/documents')}
+            accessibilityRole="button"
+            activeOpacity={0.85}
+          >
+            <Ionicons name="cloud-upload-outline" size={20} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+              {profile?.verificationStatus === 'REJECTED' ? 'Gửi lại giấy tờ KYC' : 'Bổ sung giấy tờ KYC'}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}><Text style={styles.sectionTitle}>Tổng quan hôm nay</Text></View>
         <View style={[styles.statsGrid, { paddingHorizontal: layout.gutter }, layout.isCompact && { flexDirection: 'column' }]}>

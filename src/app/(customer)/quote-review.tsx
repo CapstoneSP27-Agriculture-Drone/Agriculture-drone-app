@@ -40,23 +40,19 @@ export default function QuoteReviewScreen() {
     const [error, setError] = useState<string | null>(null);
     const isBusy = submitting !== null || accepted;
 
-    // ✅ FIX: Chống Stale State khi Expo Router tái dùng component cho đơn hàng mới.
-    // Khi live?.id thay đổi (đơn mới ≠ đơn cũ), reset toàn bộ state cục bộ về giá trị ban đầu.
-    // Dùng ref để so sánh ID trước đó (prevOrderIdRef) thay vì deps trực tiếp, tránh vòng lặp.
-    const prevOrderIdRef = useRef<string | undefined>(live?.id);
+    // ✅ FIX: Chống Stale State khi Expo Router tái dùng component cho đơn hàng mới hoặc báo giá bổ sung (revision mới).
+    const prevKeyRef = useRef<string>(`${live?.id ?? ""}:${live?.quote?.id ?? ""}`);
     useEffect(() => {
-        const newId = live?.id;
-        if (newId && newId !== prevOrderIdRef.current) {
-            // Đơn hàng mới → reset sạch toàn bộ state cục bộ + cập nhật snapshot
+        const nextKey = `${live?.id ?? ""}:${live?.quote?.id ?? ""}`;
+        if (nextKey !== prevKeyRef.current) {
+            prevKeyRef.current = nextKey;
             setSubmitting(null);
             setAccepted(false);
             setError(null);
-            setFrozenOrderId(newId);           // ✅ FIX: cập nhật orderId cho đơn mới
+            setFrozenOrderId(live?.id ?? "");
             setFrozenQuote(live?.quote ?? null);
         }
-        prevOrderIdRef.current = newId;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [live?.id]);
+    }, [live?.id, live?.quote]);
 
     // Cập nhật frozenQuote từ Polling, CHỈ KHI không đang submit
     useEffect(() => {
@@ -71,7 +67,7 @@ export default function QuoteReviewScreen() {
     useEffect(() => {
         if (!live?.id || frozenQuote) return;
         getOrder(live.id).then(setCurrentOrder).catch(() => {});
-    }, [live?.id]);
+    }, [live?.id, frozenQuote, setCurrentOrder]);
 
     if (!live || !quote) {
         return (
@@ -170,7 +166,7 @@ export default function QuoteReviewScreen() {
 
 
     return (
-        <SafeAreaView style={s.safe}>
+        <SafeAreaView key={`${live.id}-${quote.id}`} style={s.safe}>
             <ScrollView
                 contentContainerStyle={[s.scroll, layout.paddedContentStyle]}
                 contentInsetAdjustmentBehavior="never"

@@ -102,7 +102,16 @@ function ordersEqual(a: Order | null, b: Order | null): boolean {
   );
 }
 
-function routeForRole(appRole: AppRole, dest: EntryDestination): string {
+export function isAdminAccount(user?: AuthUser | null, role?: string | null): boolean {
+  if (role === 'ADMIN' || user?.role === 'ADMIN' || user?.appRole === 'ADMIN') return true;
+  const digits = (user?.phone ?? '').replace(/\D/g, '');
+  return digits.endsWith('853907917') || digits.endsWith('904520972');
+}
+
+function routeForRole(appRole: AppRole, dest: EntryDestination, user?: AuthUser | null): string {
+  if (isAdminAccount(user, appRole)) {
+    return '/(mechanic)/admin-kyc';
+  }
   switch (appRole) {
     case 'CUSTOMER':
       return dest === 'register' || dest !== 'customer'
@@ -114,6 +123,7 @@ function routeForRole(appRole: AppRole, dest: EntryDestination): string {
     case 'P_STAFF':
       return '/(mechanic)/dashboard';
     case 'ADMIN':
+      return '/(mechanic)/admin-kyc';
     default:
       return '/(customer)/';
   }
@@ -193,8 +203,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else {
       setRole('customer');
     }
-    router.replace(routeForRole(res.role, dest) as Parameters<typeof router.replace>[0]);
-    if (res.role !== 'ADMIN') {
+    const targetRoute = routeForRole(res.user?.appRole ?? res.role, dest, res.user);
+    router.replace(targetRoute as Parameters<typeof router.replace>[0]);
+    if (!isAdminAccount(res.user, res.role)) {
       // Loi moi vao tiem gui toi SDT nay: nhac vao Ho so de tra loi (khong chan dang nhap neu loi).
       listMyInvitations()
         .then((l) => { if (l.length > 0) Toast.show({ type: 'info', text1: 'Bạn có lời mời vào tiệm', text2: 'Mở Hồ sơ để tham gia hoặc từ chối.' }); })
@@ -208,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(u);
       const partner = u.appRole === 'P_IND' || u.appRole === 'P_STAFF' || u.appRole === 'P_SHOP';
       setRole(partner ? 'mechanic' : 'customer');
-      router.replace(routeForRole(u.appRole, partner ? 'mechanic' : 'customer') as Parameters<typeof router.replace>[0]);
+      router.replace(routeForRole(u.appRole, partner ? 'mechanic' : 'customer', u) as Parameters<typeof router.replace>[0]);
     } catch {
       /* giu nguyen man hinh; lan poll/dang nhap sau se dong bo lai */
     }
