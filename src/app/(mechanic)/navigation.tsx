@@ -2,33 +2,114 @@
  * MechanicNavigationScreen — Native
  * Đơn thật thợ vừa nhận: bản đồ điểm đến, liên hệ khách, "Đã tới nơi" → bắt đầu kiểm tra xe.
  */
-import { useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator } from "react-native";
+import { useEffect, useState } from "react";
+import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator, AppState } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OsmMapView } from "../../components/OsmMapView";
 import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
 
-import { useAuth } from "../../stores/AuthContext";
+import { useAuth, isPartnerOrderActive } from "../../stores/AuthContext";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
+import { ORDER_STATUS_LABEL, isTerminal } from "../../domain/status";
+import { getOrder, getOrderStatus, Order } from "../../api/orders";
 import { arriveAtOrder, startChecking, withdrawOrder } from "../../api/partner";
 
 const partnerPalette = AuthPalettes.partner;
+const POLL_MS = 4000;
 
 export default function MechanicNavigationScreen() {
   const layout = useResponsiveLayout();
-  const { activeOrder: live, setActiveOrder, refreshPartner } = useAuth();
+  const { orderId: routeOrderId } = useLocalSearchParams<{ orderId?: string }>();
+  const { activeOrder, setActiveOrder, refreshPartner, profile, jobs } = useAuth();
+  const [cachedOrder, setCachedOrder] = useState<Order | null>(() => activeOrder);
+  const [recovering, setRecovering] = useState(false);
   const [arriving, setArriving] = useState(false);
+  const homeRoute = profile?.partnerType === "SHOP" ? "/(mechanic)/shop" : "/(mechanic)/dashboard";
+
+  // Luôn giữ lại bản sao đơn hàng hợp lệ gần nhất để giao diện không bao giờ bị chớp trắng/tối
+  // khi Context đang đồng bộ hoặc chuyển màn hình.
+  useEffect(() => {
+    if (activeOrder && isPartnerOrderActive(activeOrder.status)) {
+      setCachedOrder(activeOrder);
+    }
+  }, [activeOrder]);
+
+  const live = (activeOrder && isPartnerOrderActive(activeOrder.status) ? activeOrder : null) ?? cachedOrder;
+  const fallbackOrderId = routeOrderId || jobs.find((j) => isPartnerOrderActive(j.orderStatus))?.orderId;
+
+  // Nếu màn hình mở lên khi live chưa kịp nạp (VD: mở lại app hoặc vừa điều hướng), tự tải từ fallbackOrderId
+  useEffect(() => {
+    if (live || !fallbackOrderId) return;
+    let cancelled = false;
+    setRecovering(true);
+    getOrder(fallbackOrderId)
+      .then((fetched) => {
+        if (cancelled) return;
+        if (isPartnerOrderActive(fetched.status)) {
+          setCachedOrder(fetched);
+          setActiveOrder(fetched);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRecovering(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [live, fallbackOrderId, setActiveOrder]);
+
+  // Poll trạng thái đơn định kỳ để phát hiện ngay nếu Khách hàng hủy đơn lúc Thợ đang di chuyển
+  useEffect(() => {
+    if (!live?.id) return;
+    let inFlight = false;
+    const id = setInterval(async () => {
+      if (AppState.currentState !== "active" || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await getOrderStatus(live.id);
+        if (res.status === live.status) return;
+        if (isTerminal(res.status) || res.status === "REQUESTED") {
+          Toast.show({
+            type: "info",
+            text1: `Đơn ${live.orderCode}: ${ORDER_STATUS_LABEL[res.status] ?? res.status}`,
+          });
+          setCachedOrder(null);
+          setActiveOrder(null);
+          void refreshPartner();
+          router.replace(homeRoute);
+          return;
+        }
+        const updated = await getOrder(live.id);
+        setCachedOrder(updated);
+        setActiveOrder(updated);
+      } catch {
+        // Thử lại ở nhịp poll tiếp theo
+      } finally {
+        inFlight = false;
+      }
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [live?.id, live?.status, live?.orderCode, homeRoute, refreshPartner, setActiveOrder]);
 
   if (!live) {
+    if (recovering || fallbackOrderId) {
+      return (
+        <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 12 }]}>
+          <ActivityIndicator size="large" color="#FFF" />
+          <Text style={{ color: "#DBEAFE", fontWeight: "600" }}>Đang tải thông tin đơn cứu hộ...</Text>
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 12 }]}>
         <Text style={{ color: "#FFF" }}>Chưa có đơn đang thực hiện.</Text>
-        <TouchableOpacity onPress={() => router.replace("/(mechanic)/dashboard")}>
+        <TouchableOpacity onPress={() => router.replace(homeRoute)}>
           <Text style={{ color: "#DBEAFE", fontWeight: "700" }}>Về bảng tin</Text>
         </TouchableOpacity>
       </SafeAreaView>
@@ -43,8 +124,10 @@ export default function MechanicNavigationScreen() {
     setArriving(true);
     try {
       await arriveAtOrder(live.id);
-      setActiveOrder(await startChecking(live.id));
-      router.replace("/(mechanic)/quote-create");
+      const checkingOrder = await startChecking(live.id);
+      setCachedOrder(checkingOrder);
+      setActiveOrder(checkingOrder);
+      router.replace({ pathname: "/(mechanic)/quote-create", params: { orderId: checkingOrder.id } });
     } catch (e: any) {
       Toast.show({ type: "error", text1: "Lỗi", text2: e.message ?? "Không cập nhật được trạng thái." });
     } finally {
@@ -63,9 +146,10 @@ export default function MechanicNavigationScreen() {
           text: "Rút khỏi đơn", style: "destructive", onPress: async () => {
             try {
               await withdrawOrder(live.id, "Đối tác rút khỏi đơn");
+              setCachedOrder(null);
               setActiveOrder(null);
               void refreshPartner();
-              router.replace("/(mechanic)/dashboard");
+              router.replace(homeRoute);
             } catch (e: any) {
               Toast.show({ type: "error", text1: "Lỗi", text2: e.message ?? "Không thể rút khỏi đơn." });
             }
@@ -143,7 +227,7 @@ export default function MechanicNavigationScreen() {
 
         {/* Actions */}
         <View style={s.actions}>
-          <TouchableOpacity accessibilityLabel="Quay lại" style={s.backBtn} onPress={() => router.replace("/(mechanic)/dashboard")}>
+          <TouchableOpacity accessibilityLabel="Quay lại" style={s.backBtn} onPress={() => router.replace(homeRoute)}>
             <Ionicons name="arrow-back" size={22} color="#5F6B7A" />
           </TouchableOpacity>
           <TouchableOpacity style={s.arrivedBtn} onPress={handleArrived} disabled={arriving}>

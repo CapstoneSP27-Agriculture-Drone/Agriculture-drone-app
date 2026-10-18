@@ -223,7 +223,6 @@ export function OrderPhotoGallery({
               {label} ({resolvedUrls.length})
             </Text>
           </View>
-          <Text style={s.galleryHint}>Chạm vào ảnh để phóng to</Text>
         </View>
       )}
 

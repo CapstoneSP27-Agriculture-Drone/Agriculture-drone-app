@@ -107,6 +107,15 @@ export default function TrackingScreen() {
             ]}
           />
           <View style={s.etaPill}>
+            <TouchableOpacity
+              onPress={() => router.replace("/(customer)")}
+              style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingRight: 8, marginRight: 4, borderRightWidth: 1, borderRightColor: "rgba(0,0,0,0.12)" }}
+              accessibilityRole="button"
+              accessibilityLabel="Về trang chủ"
+            >
+              <Ionicons name="chevron-back" size={15} color={customerPalette.accent} />
+              <Text style={{ fontSize: 12, fontWeight: "800", color: customerPalette.accent }}>Trang chủ</Text>
+            </TouchableOpacity>
             <View style={s.liveDot} />
             <Text style={s.etaText}>{statusLabel}</Text>
           </View>

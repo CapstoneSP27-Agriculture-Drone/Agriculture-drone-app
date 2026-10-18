@@ -4,19 +4,41 @@ import { router, useFocusEffect } from 'expo-router';
 
 import { PILOT_LOCATION } from '../../constants/data';
 import { useCatalog } from '../../stores/CatalogContext';
+import { useAuth } from '../../stores/AuthContext';
 import { AuthPalettes } from '../../constants/theme';
 import { getCurrentPosition, reverseGeocode } from '../../domain/geo';
+import { customerRouteFor } from '../../domain/order-route';
+import { isTerminal } from '../../domain/status';
 
 export default function RescueRoute() {
   const { services, error, reload } = useCatalog();
+  const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
   const firstServiceId = services[0]?.id;
 
   useFocusEffect(
     useCallback(() => {
+      if (currentOrder && !isTerminal(currentOrder.status)) {
+        const target = customerRouteFor(currentOrder.status);
+        if (target) {
+          router.replace(target);
+          return;
+        }
+      }
       if (!firstServiceId) return;
       let cancelled = false;
 
       const openRequest = async () => {
+        if (isCheckingActiveOrder) {
+          const synced = await refreshCustomerOrder();
+          if (cancelled) return;
+          if (synced && !isTerminal(synced.status)) {
+            const target = customerRouteFor(synced.status);
+            if (target) {
+              router.replace(target);
+              return;
+            }
+          }
+        }
         try {
           // Luôn lấy lại tọa độ khi bấm cứu hộ, thay vì dùng tọa độ cũ.
           const coords = await getCurrentPosition();
@@ -53,7 +75,7 @@ export default function RescueRoute() {
       return () => {
         cancelled = true;
       };
-    }, [firstServiceId])
+    }, [firstServiceId, currentOrder, isCheckingActiveOrder, refreshCustomerOrder])
   );
 
   // Chưa tải được danh mục dịch vụ: cho khách thử lại thay vì quay vòng mãi.

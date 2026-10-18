@@ -173,7 +173,16 @@ export default function QuoteReviewScreen() {
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
             >
-                <View style={s.chipRow}>
+                <View style={[s.chipRow, { justifyContent: "space-between", alignItems: "center" }]}>
+                    <TouchableOpacity
+                        onPress={() => router.replace("/(customer)")}
+                        style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: "#FFF", borderWidth: 1, borderColor: "#E2E8F0" }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Về trang chủ"
+                    >
+                        <Ionicons name="chevron-back" size={16} color="#334155" />
+                        <Text style={{ fontSize: 12, fontWeight: "800", color: "#334155" }}>Trang chủ</Text>
+                    </TouchableOpacity>
                     <View style={s.chip}>
                         <View style={s.chipDot} />
                         <Text style={s.chipText}>
