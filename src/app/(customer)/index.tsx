@@ -10,14 +10,18 @@ import {
 } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { OsmMapView, OsmMapViewHandle } from '../../components/OsmMapView';
+import { ActiveOrderBanner } from '../../components/ActiveOrderBanner';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+
+import Toast from 'react-native-toast-message';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { PILOT_LOCATION, SERVICES } from '../../constants/data';
 import { customerRouteFor } from '../../domain/order-route';
+import { isTerminal } from '../../domain/status';
 import { Skeleton } from '../../ui/states';
 import { useAuth } from '../../stores/AuthContext';
 import { ServiceItem } from '../../types';
@@ -48,11 +52,20 @@ const DEFAULT_MAP_REGION = {
 
 export default function HomeScreen() {
     const layout = useResponsiveLayout();
-    const { currentOrder } = useAuth();
+    const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
+    const activeOrder = currentOrder && !isTerminal(currentOrder.status) ? currentOrder : null;
     const mapRef = useRef<OsmMapViewHandle | null>(null);
     const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
     const [coords, setCoords] = useState<Coords | null>(null);
     const [address, setAddress] = useState('');
+    const [checkingServiceId, setCheckingServiceId] = useState<string | null>(null);
+
+    // Đồng bộ lại trạng thái đơn đang hoạt động mỗi khi khách quay về màn hình Trang chủ
+    useFocusEffect(
+        useCallback(() => {
+            void refreshCustomerOrder();
+        }, [refreshCustomerOrder])
+    );
 
     // ── Services (fetch từ API, fallback về data tĩnh có dấu tiếng Việt) ──────
     const [services, setServices] = useState<ServiceItem[]>(SERVICES);
@@ -125,7 +138,42 @@ export default function HomeScreen() {
         );
     };
 
-    const handleSelectService = (service: ServiceItem) => {
+    const openCurrentOrder = () => {
+        if (!activeOrder) return;
+        router.push(customerRouteFor(activeOrder.status) ?? '/(customer)/searching');
+    };
+
+    const handleSelectService = async (service: ServiceItem) => {
+        if (checkingServiceId) return;
+        if (activeOrder) {
+            Alert.alert(
+                'Đơn cứu hộ đang diễn ra',
+                `Bạn đang có đơn #${activeOrder.orderCode} (${activeOrder.serviceName}) đang được xử lý. Vui lòng hoàn tất hoặc hủy đơn hiện tại trước khi đặt đơn mới.`,
+                [
+                    { text: 'Đóng', style: 'cancel' },
+                    { text: 'Tiếp tục theo dõi →', onPress: openCurrentOrder },
+                ],
+            );
+            return;
+        }
+        // Lớp 2: Nếu vừa mở app và đang đợi API kiểm tra đơn active lần đầu, đợi kết quả trước khi cho mở form
+        if (isCheckingActiveOrder) {
+            setCheckingServiceId(service.id);
+            try {
+                const synced = await refreshCustomerOrder();
+                if (synced && !isTerminal(synced.status)) {
+                    Toast.show({
+                        type: 'info',
+                        text1: 'Bạn đang có một cuốc cứu hộ chưa hoàn tất',
+                        text2: `Đang chuyển về đơn #${synced.orderCode}...`,
+                    });
+                    router.push(customerRouteFor(synced.status) ?? '/(customer)/searching');
+                    return;
+                }
+            } finally {
+                setCheckingServiceId(null);
+            }
+        }
         router.push({
             pathname: '/(customer)/confirm',
             params: {
@@ -136,11 +184,6 @@ export default function HomeScreen() {
                 gpsAccuracy: String(coords?.accuracy ?? 0),
             },
         });
-    };
-
-    const openCurrentOrder = () => {
-        if (!currentOrder) return;
-        router.push(customerRouteFor(currentOrder.status) ?? '/(customer)/searching');
     };
 
     return (
@@ -165,6 +208,20 @@ export default function HomeScreen() {
                         </TouchableOpacity>
                     </View>
                 </View>
+
+                {activeOrder && (
+                    <View style={{ marginHorizontal: layout.gutter, marginTop: 12 }}>
+                        <ActiveOrderBanner
+                            variant="customer"
+                            orderCode={activeOrder.orderCode}
+                            status={activeOrder.status}
+                            serviceName={activeOrder.serviceName}
+                            counterpartName={activeOrder.partner?.fullName}
+                            addressText={activeOrder.addressText}
+                            onPress={openCurrentOrder}
+                        />
+                    </View>
+                )}
 
                 <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
                     <View style={styles.locationIcon}>
@@ -230,18 +287,6 @@ export default function HomeScreen() {
                     </TouchableOpacity>
                 </View>
 
-                {currentOrder && (
-                    <TouchableOpacity style={[styles.activeOrderCard, { marginHorizontal: layout.gutter }]} onPress={openCurrentOrder} activeOpacity={0.85}>
-                        <View style={styles.activeOrderIcon}><Ionicons name="time" size={20} color={customer.accent} /></View>
-                        <View style={styles.activeOrderCopy}>
-                            <Text style={styles.eyebrow}>YÊU CẦU ĐANG XỬ LÝ</Text>
-                            <Text style={styles.activeOrderTitle}>Đơn {currentOrder.orderCode}</Text>
-                            <Text style={styles.activeOrderSub}>Chạm để theo dõi tiến độ cứu hộ</Text>
-                        </View>
-                        <Ionicons name="chevron-forward" size={20} color="#5F6B7A" />
-                    </TouchableOpacity>
-                )}
-
                 <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
                     <View style={{ flex: 1 }}>
                         <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
@@ -264,7 +309,13 @@ export default function HomeScreen() {
                                 activeOpacity={0.82}
                             >
                                 <View style={styles.serviceTopRow}>
-                                    <View style={styles.serviceIcon}><Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} /></View>
+                                    <View style={styles.serviceIcon}>
+                                        {checkingServiceId === service.id ? (
+                                            <ActivityIndicator size="small" color={customer.accent} />
+                                        ) : (
+                                            <Ionicons name={serviceIcons[service.id] ?? 'construct-outline'} size={22} color={customer.accent} />
+                                        )}
+                                    </View>
                                     {service.badge && <View style={styles.serviceBadge}><Text style={styles.serviceBadgeText}>{service.badge}</Text></View>}
                                 </View>
                                 <Text style={styles.serviceName}>{service.name}</Text>

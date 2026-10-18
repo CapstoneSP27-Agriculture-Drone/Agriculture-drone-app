@@ -7,16 +7,16 @@ import { useEffect, useRef, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, AppState, Alert } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
 
-import { useAuth } from "../../stores/AuthContext";
+import { useAuth, isPartnerOrderActive } from "../../stores/AuthContext";
 import { useCatalog } from "../../stores/CatalogContext";
 import { formatVND } from "../../domain/money";
 import { ORDER_STATUS_LABEL, isTerminal } from "../../domain/status";
 import { sendQuote, completeOrder, QuoteLineInput } from "../../api/partner";
-import { cancelOrder, getOrder, getOrderStatus, QuoteItem } from "../../api/orders";
+import { cancelOrder, getOrder, getOrderStatus, Order, QuoteItem } from "../../api/orders";
 import { ServiceItem } from "../../types";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
@@ -76,8 +76,42 @@ const GROUP_META = {
 
 export default function QuoteCreateScreen() {
   const layout = useResponsiveLayout();
-  const { activeOrder: live, setActiveOrder, refreshPartner } = useAuth();
+  const { orderId: routeOrderId } = useLocalSearchParams<{ orderId?: string }>();
+  const { activeOrder, setActiveOrder, refreshPartner, profile, jobs } = useAuth();
+  const [cachedOrder, setCachedOrder] = useState<Order | null>(() => activeOrder);
+  const [recovering, setRecovering] = useState(false);
   const { findService } = useCatalog();
+  const homeRoute = profile?.partnerType === "SHOP" ? "/(mechanic)/shop" : "/(mechanic)/dashboard";
+
+  useEffect(() => {
+    if (activeOrder && isPartnerOrderActive(activeOrder.status)) {
+      setCachedOrder(activeOrder);
+    }
+  }, [activeOrder]);
+
+  const live = (activeOrder && isPartnerOrderActive(activeOrder.status) ? activeOrder : null) ?? cachedOrder;
+  const fallbackOrderId = routeOrderId || jobs.find((j) => isPartnerOrderActive(j.orderStatus))?.orderId;
+
+  useEffect(() => {
+    if (live || !fallbackOrderId) return;
+    let cancelled = false;
+    setRecovering(true);
+    getOrder(fallbackOrderId)
+      .then((fetched) => {
+        if (cancelled) return;
+        if (isPartnerOrderActive(fetched.status)) {
+          setCachedOrder(fetched);
+          setActiveOrder(fetched);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRecovering(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [live, fallbackOrderId, setActiveOrder]);
 
   const [items, setItems] = useState<Line[]>(() =>
     !live ? [] : live.quote?.status === "APPROVED" && live.quote.items.length > 0
@@ -94,10 +128,10 @@ export default function QuoteCreateScreen() {
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset toàn bộ hạng mục báo giá khi thợ chuyển sang xử lý đơn hàng mới
+  // Reset toàn bộ hạng mục báo giá khi thợ chuyển sang xử lý đơn hàng mới hoặc khi vừa nạp xong đơn
   const prevOrderIdRef = useRef<string | undefined>(live?.id);
   useEffect(() => {
-    if (live?.id && live.id !== prevOrderIdRef.current) {
+    if (live?.id && (live.id !== prevOrderIdRef.current || items.length === 0)) {
       prevOrderIdRef.current = live.id;
       setItems(
         live.quote?.status === "APPROVED" && live.quote.items.length > 0
@@ -114,7 +148,7 @@ export default function QuoteCreateScreen() {
       setCompleting(false);
       setError(null);
     }
-  }, [live, findService]);
+  }, [live, items.length, findService]);
 
   // Poll để biết khách đã duyệt / hủy chưa.
   useEffect(() => {
@@ -126,25 +160,35 @@ export default function QuoteCreateScreen() {
       try {
         if ((await getOrderStatus(live.id)).status === live.status) return;
         const o = await getOrder(live.id);
+        setCachedOrder(o);
         setActiveOrder(o);
-        if (isTerminal(o.status)) {
-          Toast.show({ type: "info", text1: `Đơn ${o.orderCode}: ${ORDER_STATUS_LABEL[o.status]}.` });
+        if (isTerminal(o.status) || o.status === "REQUESTED") {
+          Toast.show({ type: "info", text1: `Đơn ${o.orderCode}: ${ORDER_STATUS_LABEL[o.status] ?? o.status}.` });
+          setCachedOrder(null);
           setActiveOrder(null);
           void refreshPartner();
-          router.replace("/(mechanic)/dashboard");
+          router.replace(homeRoute);
         }
       } catch { /* thử lại ở lần poll sau */ } finally {
         inFlight = false;
       }
     }, POLL_MS);
     return () => clearInterval(id);
-  }, [live?.id, live?.status]);
+  }, [live?.id, live?.status, homeRoute, refreshPartner, setActiveOrder]);
 
   if (!live) {
+    if (recovering || fallbackOrderId) {
+      return (
+        <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 12 }]}>
+          <ActivityIndicator size="large" color={partnerPalette.accent} />
+          <Text style={{ color: "#5F6B7A", fontWeight: "600" }}>Đang tải thông tin đơn cứu hộ...</Text>
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 12 }]}>
         <Text>Chưa có đơn đang thực hiện.</Text>
-        <TouchableOpacity onPress={() => router.replace("/(mechanic)/dashboard")}>
+        <TouchableOpacity onPress={() => router.replace(homeRoute)}>
           <Text style={{ color: partnerPalette.accent, fontWeight: "700" }}>Về bảng tin</Text>
         </TouchableOpacity>
       </SafeAreaView>
@@ -189,7 +233,9 @@ export default function QuoteCreateScreen() {
     }));
     try {
       await sendQuote(live.id, lines);
-      setActiveOrder(await getOrder(live.id));
+      const updated = await getOrder(live.id);
+      setCachedOrder(updated);
+      setActiveOrder(updated);
       setIsSent(true);
       setRevising(false);
       Toast.show({ type: "success", text1: "Đã gửi báo giá!", text2: "Chờ khách duyệt trên điện thoại…" });
@@ -206,9 +252,10 @@ export default function QuoteCreateScreen() {
     try {
       const done = await completeOrder(live.id);
       Toast.show({ type: "success", text1: `Đã hoàn tất ${done.orderCode}`, text2: "Đã ghi nhận thu tiền mặt từ khách." });
+      setCachedOrder(null);
       setActiveOrder(null);
       void refreshPartner();
-      router.replace("/(mechanic)/dashboard");
+      router.replace(homeRoute);
     } catch (e: any) {
       setError(e.message ?? "Không hoàn tất được.");
       setCompleting(false);
@@ -222,9 +269,10 @@ export default function QuoteCreateScreen() {
         text: "Hủy đơn", style: "destructive", onPress: async () => {
           try {
             await cancelOrder(live.id, "Đối tác hủy đơn");
+            setCachedOrder(null);
             setActiveOrder(null);
             void refreshPartner();
-            router.replace("/(mechanic)/dashboard");
+            router.replace(homeRoute);
           } catch (e: any) {
             setError(e.message ?? "Không thể hủy đơn.");
           }
@@ -269,7 +317,7 @@ export default function QuoteCreateScreen() {
     <SafeAreaView style={s.safe}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity accessibilityLabel="Quay lại" style={s.backBtn} onPress={() => router.replace("/(mechanic)/navigation")}>
+        <TouchableOpacity accessibilityLabel="Về bảng tin" style={s.backBtn} onPress={() => router.replace(homeRoute)}>
           <Ionicons name="arrow-back" size={22} color="#212121" />
         </TouchableOpacity>
         <View style={s.headerCenter}>

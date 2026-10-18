@@ -2,18 +2,19 @@
  * MechanicDashboardScreen — Native
  * Dữ liệu thật từ /partner/dashboard (hồ sơ, lời mời, đơn đang làm, thống kê), tự làm mới mỗi 3 giây.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Alert } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
 
 import { useAuth } from "../../stores/AuthContext";
 import { formatVND } from "../../domain/money";
-import { PARTNER_ORDER_STATUS_LABEL } from "../../domain/status";
+import { isTerminal } from "../../domain/status";
+import { mechanicRouteFor } from "../../domain/order-route";
 import { getOrder, Order } from "../../api/orders";
 import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
@@ -22,6 +23,7 @@ import { currentPartnerPosition, PARTNER_GPS_ENABLED, usePartnerLocationPing } f
 import { usePartnerPolling } from "../../hooks/use-partner-polling";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
+import { ActiveOrderBanner } from "../../components/ActiveOrderBanner";
 
 const partnerPalette = AuthPalettes.partner;
 const OFFER_WINDOW_SECS = 90;
@@ -30,12 +32,20 @@ export default function MechanicDashboardScreen() {
   const layout = useResponsiveLayout();
   const { profile, user, stats, offers, jobs, partnerError, refreshPartner, setActiveOrder, handleLogout: logout } = useAuth();
   const [accepting, setAccepting] = useState(false);
+  const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   const [togglingReady, setTogglingReady] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   usePartnerPolling();
   usePartnerLocationPing(profile?.availability === "ONLINE" && profile.verificationStatus === "APPROVED");
+
+  // Đồng bộ lại danh sách cuốc đang thực hiện ngay khi Thợ quay về màn hình chính
+  useFocusEffect(
+    useCallback(() => {
+      void refreshPartner();
+    }, [refreshPartner])
+  );
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -60,6 +70,7 @@ export default function MechanicDashboardScreen() {
   }, []);
 
   const offer: Offer | null = offers[0] ?? null;
+  const activeJobs = jobs.filter((j) => !isTerminal(j.orderStatus));
   const secsLeft = offer?.expiresAt ? Math.max(0, Math.round((new Date(offer.expiresAt).getTime() - now) / 1000)) : 0;
   const progressPercent = Math.min(100, (secsLeft / OFFER_WINDOW_SECS) * 100);
   const isReady = profile?.availability === "ONLINE";
@@ -67,18 +78,19 @@ export default function MechanicDashboardScreen() {
   const partnerLabel = profile?.partnerType === "SHOP" ? "Chủ tiệm sửa xe" : profile?.partnerType === "SHOP_STAFF" ? "Nhân viên tiệm" : "Thợ cá nhân Fix&Go";
 
   const openOrder = async (order: Order) => {
-    setActiveOrder(order);
-    if (order.status === "ASSIGNED") {
-      router.push("/(mechanic)/navigation");
-      return;
+    let current = order;
+    if (current.status === "ARRIVED") {
+      current = await startChecking(current.id);
     }
-    if (order.status === "ARRIVED") {
-      setActiveOrder(await startChecking(order.id));
+    setActiveOrder(current);
+    const target = mechanicRouteFor(current.status);
+    if (target) {
+      router.push({ pathname: target, params: { orderId: current.id } });
     }
-    router.push("/(mechanic)/quote-create");
   };
 
   const handleAccept = async () => {
+    if (!offer || accepting) return;
     setAccepting(true);
     setLiveError(null);
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -86,7 +98,8 @@ export default function MechanicDashboardScreen() {
       // Moc tinh phi di chuyen = vi tri tho luc bam nhan: GPS that neu co, neu khong BE dung vi tri da luu.
       const pos = await currentPartnerPosition();
       const accepted = await acceptOffer(offer.assignmentId, pos ?? undefined);
-      await openOrder(await getOrder(accepted.orderId));
+      const fullOrder = await getOrder(accepted.orderId);
+      await openOrder(fullOrder);
       void refreshPartner();
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không nhận được đơn.");
@@ -103,15 +116,18 @@ export default function MechanicDashboardScreen() {
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không từ chối được.");
     }
-    // Demo
-    setTimeout(() => { setAccepting(false); router.push("/(mechanic)/navigation"); }, 800);
   };
 
   const handleOpenJob = async (job: Offer) => {
+    if (openingJobId) return;
+    setOpeningJobId(job.orderId);
+    setLiveError(null);
     try {
       await openOrder(await getOrder(job.orderId));
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không mở được đơn.");
+    } finally {
+      setOpeningJobId(null);
     }
   };
 
@@ -171,32 +187,21 @@ export default function MechanicDashboardScreen() {
           </TouchableOpacity>
         )}
 
-        {/* Đơn đang thực hiện */}
-        {jobs.length > 0 && (
-          <View style={s.jobsCard}>
-            <Text style={s.jobsTitle}>Đơn đang thực hiện</Text>
-            {jobs.map((job) => (
-              <View key={job.assignmentId} style={s.jobItemBox}>
-                <TouchableOpacity style={s.jobRow} onPress={() => handleOpenJob(job)} activeOpacity={0.8}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.jobName}>{job.serviceName}</Text>
-                    <Text style={s.jobMeta}>{job.orderCode}</Text>
-                    <Text style={s.jobMeta} numberOfLines={1}>{job.addressText}</Text>
-                  </View>
-                  <Text style={s.jobStatus}>{PARTNER_ORDER_STATUS_LABEL[job.orderStatus] ?? job.orderStatus}</Text>
-                </TouchableOpacity>
-                {(job.photoUrls?.length ?? 0) > 0 && (
-                  <OrderPhotoGallery
-                    photoUrls={job.photoUrls}
-                    label="Ảnh sự cố đính kèm"
-                    thumbSize={62}
-                    accentColor={partnerPalette.accent}
-                  />
-                )}
-              </View>
-            ))}
-          </View>
-        )}
+        {/* Đơn đang thực hiện — Floating Active Order Banner */}
+        {activeJobs.map((job) => (
+          <ActiveOrderBanner
+            key={job.assignmentId}
+            variant="partner"
+            orderCode={job.orderCode}
+            status={job.orderStatus}
+            serviceName={job.serviceName}
+            counterpartName={job.contactName}
+            addressText={job.addressText}
+            photoUrls={job.photoUrls}
+            loading={openingJobId === job.orderId}
+            onPress={() => handleOpenJob(job)}
+          />
+        ))}
 
         {/* Stats */}
         <View style={[s.statsRow, layout.isCompact && { flexDirection: 'column' }]}>

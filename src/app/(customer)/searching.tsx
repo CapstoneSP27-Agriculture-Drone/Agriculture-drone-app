@@ -254,9 +254,18 @@ export default function SearchingScreen() {
       >
         {/* Power saving & live GPS banner */}
         <View style={[s.banner, { paddingHorizontal: layout.gutter }]}>
+          <TouchableOpacity
+            onPress={() => router.replace("/(customer)")}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Về trang chủ"
+          >
+            <Ionicons name="chevron-back" size={16} color="#FFFFFF" />
+            <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Trang chủ</Text>
+          </TouchableOpacity>
           <Ionicons name="navigate-circle" size={16} color="#69F0AE" />
-          <Text style={s.bannerText}>Định vị GPS thời gian thực đang bật</Text>
-          <Text style={s.bannerRight}>Bán kính ~1.5km</Text>
+          <Text style={s.bannerText} numberOfLines={1}>Định vị GPS đang bật</Text>
+          <Text style={s.bannerRight}>~1.5km</Text>
         </View>
 
         {/* Real-time Map + Radar Overlay */}

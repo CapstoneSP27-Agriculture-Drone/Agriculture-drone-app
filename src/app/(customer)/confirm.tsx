@@ -20,7 +20,9 @@ import Toast from "react-native-toast-message";
 import { useAuth } from "../../stores/AuthContext";
 import { useCatalog } from "../../stores/CatalogContext";
 import { formatVND } from "../../domain/money";
-import { confirmOrder, createOrder } from "../../api/orders";
+import { customerRouteFor } from "../../domain/order-route";
+import { isTerminal } from "../../domain/status";
+import { confirmOrder, createOrder, Order } from "../../api/orders";
 import { uploadPhoto } from "../../api/uploads";
 import { ApiError } from "../../api/client";
 import { AuthPalettes } from "../../constants/theme";
@@ -49,7 +51,12 @@ export default function ConfirmScreen() {
   const { serviceId, address, lat, lng, gpsAccuracy } = useLocalSearchParams<{
     serviceId: string; address: string; lat: string; lng: string; gpsAccuracy: string;
   }>();
-  const { setCurrentOrder } = useAuth();
+  const {
+    currentOrder,
+    setCurrentOrder,
+    isCheckingActiveOrder,
+    refreshCustomerOrder,
+  } = useAuth();
   const mapRef = useRef<OsmMapViewHandle | null>(null);
   const parsedLatitude = Number.parseFloat(String(lat ?? ""));
   const parsedLongitude = Number.parseFloat(String(lng ?? ""));
@@ -177,10 +184,35 @@ export default function ConfirmScreen() {
     ]);
   };
 
+  const redirectToExistingActiveOrder = useCallback((existingOrder: Order, customMsg?: string) => {
+    Toast.show({
+      type: "info",
+      text1: "Bạn đang có một cuốc cứu hộ chưa hoàn tất",
+      text2: customMsg ?? `Đang chuyển tới đơn #${existingOrder.orderCode} (${existingOrder.serviceName})...`,
+    });
+    const target = customerRouteFor(existingOrder.status);
+    router.replace(target ?? "/(customer)");
+  }, []);
+
   const handleConfirm = async () => {
-    if (!service) return;
+    if (!service || submitting) return;
     setSubmitting(true);
     try {
+      // Lớp 2 (Pre-flight Guard): Kiểm tra kỹ currentOrder (và đợi API kiểm tra xong nếu đang cold-start)
+      // ngay trước khi gửi request POST tạo đơn mới.
+      let activeToBlock: Order | null =
+        currentOrder && !isTerminal(currentOrder.status) ? currentOrder : null;
+      if (!activeToBlock && isCheckingActiveOrder) {
+        const synced = await refreshCustomerOrder();
+        if (synced && !isTerminal(synced.status)) {
+          activeToBlock = synced;
+        }
+      }
+      if (activeToBlock) {
+        redirectToExistingActiveOrder(activeToBlock);
+        return;
+      }
+
       // Upload tất cả ảnh đính kèm lên server để lấy URL công khai thật trước khi tạo đơn
       const uploadedUrls: string[] = [];
       for (const p of photos) {
@@ -216,6 +248,18 @@ export default function ConfirmScreen() {
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {
+      // Lớp 3 (Server 409 Conflict Guard): Nếu Backend phát hiện khách đã có đơn đang chạy
+      // (ví dụ đặt từ thiết bị khác hoặc vừa hết hạn cache), lập tức tải lại đơn đang chạy và điều hướng về đó.
+      if (
+        e instanceof ApiError &&
+        (e.status === 409 || e.code === "ACTIVE_ORDER_EXISTS")
+      ) {
+        const synced = await refreshCustomerOrder();
+        if (synced && !isTerminal(synced.status)) {
+          redirectToExistingActiveOrder(synced, e.message);
+          return;
+        }
+      }
       const msg = e instanceof ApiError ? e.message : "Không gửi được yêu cầu hoặc ảnh đính kèm.";
       Toast.show({ type: "error", text1: "Lỗi", text2: msg });
     } finally {

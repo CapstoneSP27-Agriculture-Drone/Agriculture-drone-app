@@ -3,7 +3,7 @@
  * Dung expo-router Tabs thay vi custom bottom nav.
  */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { Redirect, Tabs, router, usePathname } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,15 +16,27 @@ import Animated, {
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { AuthPalettes } from '../../constants/theme';
-import { Order, listMyOrders } from '../../api/orders';
+import { Order } from '../../api/orders';
 import { customerRouteFor, CUSTOMER_WATCH_SEGMENTS } from '../../domain/order-route';
 import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
 import { isAdminAccount, useAuth } from '../../stores/AuthContext';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
-function openRescueRequest() {
-  // Đi qua route trung gian để lấy lại GPS trước khi mở màn hình xác nhận.
-  router.push('/(customer)/rescue');
+function showActiveOrderAlert(activeOrder: Order) {
+  const target = customerRouteFor(activeOrder.status);
+  Alert.alert(
+    'Đơn cứu hộ đang diễn ra',
+    `Bạn đang có đơn #${activeOrder.orderCode} (${activeOrder.serviceName}) đang được xử lý. Vui lòng hoàn tất hoặc hủy đơn hiện tại trước khi đặt đơn mới.`,
+    [
+      { text: 'Đóng', style: 'cancel' },
+      {
+        text: 'Tiếp tục theo dõi →',
+        onPress: () => {
+          if (target) router.push(target);
+        },
+      },
+    ],
+  );
 }
 
 const CUSTOMER_TABS = [
@@ -42,6 +54,8 @@ function CustomerTabBar({
 }) {
   const layout = useResponsiveLayout();
   const pathname = usePathname();
+  const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
+  const [checkingRescue, setCheckingRescue] = useState(false);
   const [primaryWidth, setPrimaryWidth] = useState(0);
   const indicatorX = useSharedValue(0);
   const activeIndex = pathname.includes('/history') ? 1 : pathname.includes('/profile') ? 2 : 0;
@@ -67,6 +81,27 @@ function CustomerTabBar({
     .some((segment) => pathname.includes(segment));
 
   if (hideTabBar) return null;
+
+  const handlePressRescue = async () => {
+    if (checkingRescue) return;
+    if (currentOrder && !isTerminal(currentOrder.status)) {
+      showActiveOrderAlert(currentOrder);
+      return;
+    }
+    if (isCheckingActiveOrder) {
+      setCheckingRescue(true);
+      try {
+        const synced = await refreshCustomerOrder();
+        if (synced && !isTerminal(synced.status)) {
+          showActiveOrderAlert(synced);
+          return;
+        }
+      } finally {
+        setCheckingRescue(false);
+      }
+    }
+    router.push('/(customer)/rescue');
+  };
 
   return (
     <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
@@ -106,13 +141,17 @@ function CustomerTabBar({
 
         <TouchableOpacity
           style={styles.rescueNav}
-          onPress={openRescueRequest}
+          onPress={() => void handlePressRescue()}
           activeOpacity={0.86}
           accessibilityRole="button"
           accessibilityLabel="Cứu hộ khẩn cấp"
         >
           <View style={styles.rescueFab}>
+            {checkingRescue ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
               <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
+            )}
           </View>
         </TouchableOpacity>
       </View>
@@ -125,34 +164,20 @@ function CustomerTabBar({
  * chạy khi mở lại app.
  */
 function useCustomerOrderRouting() {
-  const { currentOrder, setCurrentOrder, user } = useAuth();
+  const { currentOrder, setCurrentOrder, refreshCustomerOrder, user } = useAuth();
   const pathname = usePathname();
   const status = currentOrder?.status;
 
   useEffect(() => {
-    if (currentOrder || isAdminAccount(user)) return;
-    let cancelled = false;
-    listMyOrders()
-      .then((raw) => {
-        const list: Order[] = Array.isArray(raw)
-          ? raw
-          : Array.isArray((raw as unknown as { content?: Order[] })?.content)
-            ? (raw as unknown as { content: Order[] }).content
-            : Array.isArray((raw as unknown as { data?: Order[] })?.data)
-              ? (raw as unknown as { data: Order[] }).data
-              : [];
-        const active = list.find((o) => o && o.status && !isTerminal(o.status));
-        if (active && !cancelled) setCurrentOrder(active);
-      })
-      .catch(() => { /* không khôi phục được: khách vẫn dùng app bình thường */ });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+    if (isAdminAccount(user)) return;
+    void refreshCustomerOrder();
+  }, [user, refreshCustomerOrder]);
 
   useEffect(() => {
     if (!currentOrder || !status || isAdminAccount(user)) return;
-    if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
     const target = customerRouteFor(status);
+    // Nếu đơn đã chuyển sang trạng thái kết thúc (CANCELLED, NO_PARTNER_FOUND, EXPIRED),
+    // luôn dọn sạch currentOrder ngay cả khi khách đang đứng ở màn Home để ẩn ngay Active Banner.
     if (target === null) {
       Toast.show({
         type: 'info',
@@ -161,9 +186,12 @@ function useCustomerOrderRouting() {
           : `Đơn ${currentOrder?.orderCode ?? ''}: ${ORDER_STATUS_LABEL[status] ?? status}.`,
       });
       setCurrentOrder(null);
-      router.replace('/(customer)');
+      if (CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) {
+        router.replace('/(customer)');
+      }
       return;
     }
+    if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
     if (!pathname.includes(target.replace('/(customer)', ''))) router.replace(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, pathname, user]);

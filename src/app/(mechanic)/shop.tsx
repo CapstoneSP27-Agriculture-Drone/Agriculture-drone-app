@@ -1,15 +1,21 @@
+import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 
 import PartnerBottomNav from '../../components/PartnerBottomNav';
+import { ActiveOrderBanner } from '../../components/ActiveOrderBanner';
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { usePartnerPolling } from '../../hooks/use-partner-polling';
 import { formatVND } from '../../domain/money';
-import { PARTNER_ORDER_STATUS_LABEL } from '../../domain/status';
+import { isTerminal } from '../../domain/status';
+import { mechanicRouteFor } from '../../domain/order-route';
+import { getOrder } from '../../api/orders';
+import { Offer, startChecking } from '../../api/partner';
 import { useAuth } from '../../stores/AuthContext';
 import { ShopStaffSection } from '../../components/ShopStaffSection';
 
@@ -17,8 +23,17 @@ const partnerPalette = AuthPalettes.partner;
 
 export default function ShopOwnerScreen() {
   const layout = useResponsiveLayout();
-  const { profile, stats, jobs } = useAuth();
+  const { profile, stats, jobs, refreshPartner, setActiveOrder } = useAuth();
+  const [openingJobId, setOpeningJobId] = useState<string | null>(null);
   usePartnerPolling();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshPartner();
+    }, [refreshPartner])
+  );
+
+  const activeJobs = jobs.filter((j) => !isTerminal(j.orderStatus));
   const shopName = profile?.shopName ?? 'Tiệm sửa xe';
   const needsDocuments = !!profile && profile.verificationStatus !== 'APPROVED' && (profile.verificationStatus === 'REJECTED' || (profile.documents?.length ?? 0) < 3);
   const statusLabel = profile?.verificationStatus === 'APPROVED'
@@ -26,6 +41,30 @@ export default function ShopOwnerScreen() {
     : profile?.verificationStatus === 'REJECTED'
       ? 'Hồ sơ KYC chưa đạt — cần gửi lại giấy tờ'
       : 'Hồ sơ đang chờ duyệt';
+
+  const handleOpenJob = async (job: Offer) => {
+    if (openingJobId) return;
+    setOpeningJobId(job.orderId);
+    try {
+      let order = await getOrder(job.orderId);
+      if (order.status === 'ARRIVED') {
+        order = await startChecking(order.id);
+      }
+      setActiveOrder(order);
+      const target = mechanicRouteFor(order.status);
+      if (target) {
+        router.push({ pathname: target, params: { orderId: order.id } });
+      }
+    } catch (e: unknown) {
+      Toast.show({
+        type: 'error',
+        text1: 'Không mở được đơn',
+        text2: e instanceof Error ? e.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setOpeningJobId(null);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -51,6 +90,25 @@ export default function ShopOwnerScreen() {
           </TouchableOpacity>
         )}
 
+        {activeJobs.length > 0 && (
+          <View style={{ marginHorizontal: layout.gutter, gap: 10 }}>
+            {activeJobs.map((job) => (
+              <ActiveOrderBanner
+                key={job.assignmentId}
+                variant="partner"
+                orderCode={job.orderCode}
+                status={job.orderStatus}
+                serviceName={job.serviceName}
+                counterpartName={job.contactName}
+                addressText={job.addressText}
+                photoUrls={job.photoUrls}
+                loading={openingJobId === job.orderId}
+                onPress={() => handleOpenJob(job)}
+              />
+            ))}
+          </View>
+        )}
+
         <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}><Text style={styles.sectionTitle}>Tổng quan hôm nay</Text></View>
         <View style={[styles.statsGrid, { paddingHorizontal: layout.gutter }, layout.isCompact && { flexDirection: 'column' }]}>
           <View style={styles.statCard}><View style={styles.statIcon}><Ionicons name="cash-outline" size={18} color={partnerPalette.accent} /></View><Text style={styles.statLabel}>DOANH THU</Text><Text style={styles.statValue}>{formatVND(stats?.earnedToday ?? 0)}</Text></View>
@@ -59,19 +117,12 @@ export default function ShopOwnerScreen() {
 
         <View style={{ marginHorizontal: layout.gutter }}><ShopStaffSection approved={profile?.verificationStatus === 'APPROVED'} /></View>
 
-        <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}><Text style={styles.sectionTitle}>Đơn đang xử lý</Text></View>
-        {jobs.length === 0 ? (
-          <View style={[styles.jobCard, { marginHorizontal: layout.gutter }]}><View style={styles.jobCopy}><Text style={styles.jobSub}>Hiện chưa có đơn nào đang xử lý.</Text></View></View>
-        ) : jobs.map((job) => (
-          <TouchableOpacity key={job.assignmentId} style={[styles.jobCard, { marginHorizontal: layout.gutter }]} activeOpacity={0.85}>
-            <View style={styles.jobIcon}><Ionicons name="construct-outline" size={20} color="#FFFFFF" /></View>
-            <View style={styles.jobCopy}>
-              <View style={styles.jobTitleRow}><Text style={styles.jobTitle}>{job.serviceName}</Text></View>
-              <Text style={styles.jobAddress}>{job.addressText} · {job.orderCode}</Text>
-              <Text style={styles.jobSub}>{PARTNER_ORDER_STATUS_LABEL[job.orderStatus] ?? job.orderStatus}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
+        {activeJobs.length === 0 && (
+          <>
+            <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}><Text style={styles.sectionTitle}>Đơn đang xử lý</Text></View>
+            <View style={[styles.jobCard, { marginHorizontal: layout.gutter }]}><View style={styles.jobCopy}><Text style={styles.jobSub}>Hiện chưa có đơn nào đang xử lý.</Text></View></View>
+          </>
+        )}
       </ScrollView>
       <PartnerBottomNav active="home" homeRoute="/(mechanic)/shop" />
     </SafeAreaView>
