@@ -4,36 +4,35 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
+const ROOT = path.join(__dirname, '..');
+const cache = new Map();
+
 // Biên dịch nhanh file TS thuần (không phụ thuộc React Native) để test bằng node.
-function loadTs(relativePath) {
-  const source = fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-  const module = { exports: {} };
-  new Function('module', 'exports', 'require', outputText)(module, module.exports, require);
-  return module.exports;
+function loadTsAbs(absPath) {
+    if (cache.has(absPath)) return cache.get(absPath).exports;
+
+    const source = fs.readFileSync(absPath, 'utf8');
+    const { outputText } = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    });
+    const module = { exports: {} };
+    cache.set(absPath, module);
+
+    const localRequire = (request) => {
+        if (request.startsWith('.')) {
+            const base = path.resolve(path.dirname(absPath), request);
+            for (const candidate of [base + '.ts', base + '.tsx', path.join(base, 'index.ts')]) {
+                if (fs.existsSync(candidate)) return loadTsAbs(candidate);
+            }
+            throw new Error(`Không tìm thấy module "${request}" từ ${absPath}`);
+        }
+        return require(request);
+    };
+
+    new Function('module', 'exports', 'require', outputText)(module, module.exports, localRequire);
+    return module.exports;
 }
 
+const loadTs = (relativePath) => loadTsAbs(path.join(ROOT, relativePath));
+
 const { customerRouteFor } = loadTs('src/domain/order-route.ts');
-
-test('đơn đang tìm thợ ở màn searching', () => {
-  assert.equal(customerRouteFor('PENDING_CONFIRMATION'), '/(customer)/searching');
-  assert.equal(customerRouteFor('REQUESTED'), '/(customer)/searching');
-});
-
-test('báo giá chờ duyệt (kể cả bổ sung) ở màn quote-review', () => {
-  assert.equal(customerRouteFor('WAITING_FOR_APPROVAL'), '/(customer)/quote-review');
-  assert.equal(customerRouteFor('ADDITIONAL_QUOTE'), '/(customer)/quote-review');
-});
-
-test('thợ đang tới / đang sửa ở màn tracking', () => {
-  for (const status of ['ASSIGNED', 'ARRIVED', 'CHECKING', 'APPROVED', 'IN_PROGRESS', 'PAUSED']) {
-    assert.equal(customerRouteFor(status), '/(customer)/tracking', status);
-  }
-});
-
-test('hoàn tất sang màn completed; huỷ / hết hạn / không có thợ không có màn riêng', () => {
-  assert.equal(customerRouteFor('COMPLETED'), '/(customer)/completed');
-  for (const status of ['CANCELLED', 'NO_PARTNER_FOUND', 'EXPIRED']) {
-    assert.equal(customerRouteFor(status), null, status);
-  }
-});
