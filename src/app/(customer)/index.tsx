@@ -13,8 +13,14 @@ import {
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { OsmMapView, OsmMapViewHandle } from '../../components/OsmMapView';
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner';
+import {
+    CustomerTutorialModal,
+    hasSeenCustomerTutorial,
+    Rect,
+    TutorialRects,
+} from '../../components/CustomerTutorialModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import Toast from 'react-native-toast-message';
@@ -109,6 +115,7 @@ const DEFAULT_MAP_REGION = {
 
 export default function HomeScreen() {
     const layout = useResponsiveLayout();
+    const { tutorial } = useLocalSearchParams<{ tutorial?: string }>();
     const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
     const activeOrder = currentOrder && !isTerminal(currentOrder.status) ? currentOrder : null;
     const mapRef = useRef<OsmMapViewHandle | null>(null);
@@ -116,6 +123,65 @@ export default function HomeScreen() {
     const [coords, setCoords] = useState<Coords | null>(null);
     const [address, setAddress] = useState('');
     const [checkingServiceId, setCheckingServiceId] = useState<string | null>(null);
+
+    // ── Tutorial: state + ref để đo vị trí các phần tử ────────────────────────
+    const [showTutorial, setShowTutorial] = useState(false);
+    const [tutorialRects, setTutorialRects] = useState<TutorialRects>({});
+
+    const pageScrollRef = useRef<ScrollView | null>(null);
+    const locationBlockRef = useRef<View>(null);
+    const servicesHeaderRef = useRef<View>(null);
+    const bannerWrapperRef = useRef<View>(null);
+
+    // insetX: thu hẹp hai bên (margin ngang của phần tử con)
+    // insetTop: bỏ phần margin trên của phần tử con đầu tiên (margin không "gộp" trong RN)
+    const measureRef = (ref: React.RefObject<View | null>, insetX = 0, insetTop = 0) =>
+        new Promise<Rect | undefined>((resolve) => {
+            const node = ref.current;
+            if (!node) return resolve(undefined);
+            node.measureInWindow((x, y, width, height) => {
+                if (!width || !height) return resolve(undefined);
+                resolve({
+                    x: x + insetX,
+                    y: y + insetTop,
+                    width: width - insetX * 2,
+                    height: height - insetTop,
+                });
+            });
+        });
+
+    const startTutorial = useCallback(async () => {
+        // Cuộn lên đầu để toạ độ đo được khớp với những gì người dùng thấy
+        pageScrollRef.current?.scrollTo({ y: 0, animated: false });
+        await new Promise((r) => setTimeout(r, 80));
+        const [location, services, promo] = await Promise.all([
+            measureRef(locationBlockRef, layout.gutter, 14),
+            measureRef(servicesHeaderRef),
+            measureRef(bannerWrapperRef),
+        ]);
+        setTutorialRects({ location, services, promo });
+        setShowTutorial(true);
+    }, [layout.gutter]);
+
+    useEffect(() => {
+        if (tutorial) {
+            void startTutorial();
+            return;
+        }
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        hasSeenCustomerTutorial().then((seen) => {
+            if (cancelled || seen) return;
+            // chờ layout xong mới đo
+            timer = setTimeout(() => {
+                if (!cancelled) void startTutorial();
+            }, 700);
+        });
+        return () => {
+            cancelled = true;
+            if (timer) clearTimeout(timer);
+        };
+    }, [tutorial, startTutorial]);
 
     // ── State & Ref cho Banner Carousel ───────────────────────────────────────
     const bannerScrollRef = useRef<ScrollView | null>(null);
@@ -279,6 +345,7 @@ export default function HomeScreen() {
     return (
         <SafeAreaView style={styles.safe} edges={['top']}>
             <ScrollView
+                ref={pageScrollRef}
                 contentContainerStyle={[styles.scroll, layout.contentStyle]}
                 showsVerticalScrollIndicator={false}
                 contentInsetAdjustmentBehavior="never"
@@ -289,14 +356,24 @@ export default function HomeScreen() {
                         <View style={styles.brandRow}>
                             <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
                         </View>
-                        <TouchableOpacity
-                            accessibilityLabel="Mở tài khoản"
-                            onPress={() => router.push('/(customer)/profile')}
-                            style={styles.avatarButton}
-                            activeOpacity={0.8}
-                        >
-                            <Ionicons name="person-outline" size={21} color="#FFFFFF" />
-                        </TouchableOpacity>
+                        <View style={styles.headerRightActions}>
+                            <TouchableOpacity
+                                accessibilityLabel="Xem hướng dẫn sử dụng"
+                                onPress={() => void startTutorial()}
+                                style={styles.avatarButton}
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons name="bulb-outline" size={20} color="#FFFFFF" />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                accessibilityLabel="Mở tài khoản"
+                                onPress={() => router.push('/(customer)/profile')}
+                                style={styles.avatarButton}
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons name="person-outline" size={21} color="#FFFFFF" />
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </View>
 
@@ -314,72 +391,77 @@ export default function HomeScreen() {
                     </View>
                 )}
 
-                <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
-                    <View style={styles.locationIcon}>
-                        <Ionicons name="navigate" size={19} color={customer.accent} />
-                    </View>
-                    <View style={styles.locationCopy}>
-                        <Text style={styles.eyebrow}>VỊ TRÍ HIỆN TẠI CỦA BẠN</Text>
-                        <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address || 'Chưa xác định vị trí'}</Text>
-                        <View style={styles.gpsLine}>
+                {/* Thẻ vị trí + bản đồ gộp chung một khối để Tutorial đo và làm sáng cả hai */}
+                <View ref={locationBlockRef} collapsable={false}>
+                    <TouchableOpacity style={[styles.locationCard, { marginHorizontal: layout.gutter }]} onPress={handleEditAddress} activeOpacity={0.85}>
+                        <View style={styles.locationIcon}>
+                            <Ionicons name="navigate" size={19} color={customer.accent} />
+                        </View>
+                        <View style={styles.locationCopy}>
+                            <Text style={styles.eyebrow}>VỊ TRÍ HIỆN TẠI CỦA BẠN</Text>
+                            <Text style={styles.locationText} numberOfLines={1}>{locationStatus === 'locating' ? 'Đang lấy vị trí…' : address || 'Chưa xác định vị trí'}</Text>
+                            <View style={styles.gpsLine}>
+                                <Ionicons
+                                    name={locationStatus === 'denied' || locationStatus === 'unsupported' ? 'location-outline' : 'locate-outline'}
+                                    size={13}
+                                    color={locationStatus === 'ready' ? '#198754' : '#98A2B3'}
+                                />
+                                <Text style={[styles.gpsText, locationStatus === 'ready' && styles.gpsReady]}>
+                                    {locationStatus === 'ready'
+                                        ? `Đã định vị GPS · ±${Math.round(coords?.accuracy ?? 0)}m`
+                                        : locationStatus === 'locating'
+                                            ? 'Đang định vị…'
+                                            : 'Đang dùng vị trí khu vực thí điểm'}
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={styles.locationActions}>
+                            <TouchableOpacity accessibilityLabel="Định vị lại vị trí hiện tại" style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
+                                {locationStatus === 'locating'
+                                    ? <ActivityIndicator size="small" color={customer.accent} />
+                                    : <Ionicons name="locate-outline" size={18} color={customer.accent} />}
+                            </TouchableOpacity>
+                            <Text style={styles.changeText}>Đổi</Text>
+                        </View>
+                    </TouchableOpacity>
+
+                    <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
+                        <OsmMapView
+                            ref={mapRef}
+                            style={StyleSheet.absoluteFill}
+                            initialRegion={DEFAULT_MAP_REGION}
+                            zoomEnabled
+                            scrollEnabled
+                            markers={[
+                                {
+                                    id: 'user',
+                                    latitude: coords?.lat ?? PILOT_LOCATION.lat,
+                                    longitude: coords?.lng ?? PILOT_LOCATION.lng,
+                                    title: locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm',
+                                    color: customer.accent,
+                                },
+                            ]}
+                        />
+                        <View pointerEvents="none" style={styles.mapStatusPill}>
                             <Ionicons
-                                name={locationStatus === 'denied' || locationStatus === 'unsupported' ? 'location-outline' : 'locate-outline'}
+                                name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
                                 size={13}
-                                color={locationStatus === 'ready' ? '#198754' : '#98A2B3'}
+                                color={locationStatus === 'ready' ? '#047857' : '#667085'}
                             />
-                            <Text style={[styles.gpsText, locationStatus === 'ready' && styles.gpsReady]}>
-                                {locationStatus === 'ready'
-                                    ? `Đã định vị GPS · ±${Math.round(coords?.accuracy ?? 0)}m`
-                                    : locationStatus === 'locating'
-                                        ? 'Đang định vị…'
-                                        : 'Đang dùng vị trí khu vực thí điểm'}
+                            <Text style={styles.mapStatusText}>
+                                {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
                             </Text>
                         </View>
-                    </View>
-                    <View style={styles.locationActions}>
-                        <TouchableOpacity accessibilityLabel="Định vị lại vị trí hiện tại" style={styles.squareAction} onPress={locate} disabled={locationStatus === 'locating'}>
-                            {locationStatus === 'locating'
-                                ? <ActivityIndicator size="small" color={customer.accent} />
-                                : <Ionicons name="locate-outline" size={18} color={customer.accent} />}
+                        <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
+                            <Ionicons name="locate-outline" size={18} color={customer.accent} />
                         </TouchableOpacity>
-                        <Text style={styles.changeText}>Đổi</Text>
                     </View>
-                </TouchableOpacity>
-
-                <View style={[styles.mapCard, { height: layout.homeMapHeight, marginHorizontal: layout.gutter }]}>
-                    <OsmMapView
-                        ref={mapRef}
-                        style={StyleSheet.absoluteFill}
-                        initialRegion={DEFAULT_MAP_REGION}
-                        zoomEnabled
-                        scrollEnabled
-                        markers={[
-                            {
-                                id: 'user',
-                                latitude: coords?.lat ?? PILOT_LOCATION.lat,
-                                longitude: coords?.lng ?? PILOT_LOCATION.lng,
-                                title: locationStatus === 'ready' ? 'Vị trí của bạn' : 'Vị trí khu vực thí điểm',
-                                color: customer.accent,
-                            },
-                        ]}
-                    />
-                    <View pointerEvents="none" style={styles.mapStatusPill}>
-                        <Ionicons
-                            name={locationStatus === 'ready' ? 'locate' : 'location-outline'}
-                            size={13}
-                            color={locationStatus === 'ready' ? '#047857' : '#667085'}
-                        />
-                        <Text style={styles.mapStatusText}>
-                            {locationStatus === 'ready' ? 'Định vị GPS' : 'Khu vực thí điểm'}
-                        </Text>
-                    </View>
-                    <TouchableOpacity accessibilityLabel="Về vị trí hiện tại của tôi" style={styles.mapCenterButton} onPress={centerMap} activeOpacity={0.8}>
-                        <Ionicons name="locate-outline" size={18} color={customer.accent} />
-                    </TouchableOpacity>
                 </View>
 
-                {/* ── Compact Promo Carousel (Thiết kế đồng bộ thương hiệu, gọn 94px) ── */}
+                {/* ── Compact Promo Carousel (Thiết kế đồng bộ thương hiệu, gọn 92px) ── */}
                 <View
+                    ref={bannerWrapperRef}
+                    collapsable={false}
                     style={[styles.bannerWrapper, { marginHorizontal: layout.gutter }]}
                     onLayout={(e) => setBannerWidth(e.nativeEvent.layout.width)}
                 >
@@ -455,7 +537,11 @@ export default function HomeScreen() {
                     )}
                 </View>
 
-                <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
+                <View
+                    ref={servicesHeaderRef}
+                    collapsable={false}
+                    style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}
+                >
                     <View style={{ flex: 1 }}>
                         <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
                         <Text style={styles.sectionSubtitle}>Chạm để gọi thợ gần bạn</Text>
@@ -497,6 +583,12 @@ export default function HomeScreen() {
                     </View>
                 )}
             </ScrollView>
+
+            <CustomerTutorialModal
+                visible={showTutorial}
+                rects={tutorialRects}
+                onClose={() => setShowTutorial(false)}
+            />
         </SafeAreaView>
     );
 }
@@ -508,6 +600,7 @@ const styles = StyleSheet.create({
     heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
     brandLogo: { width: 148, height: 50 },
+    headerRightActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     avatarButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
     locationCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 14, padding: 13, gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#F1F5F9', shadowColor: '#0F172A', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
     locationIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: customer.soft, alignItems: 'center', justifyContent: 'center' },
