@@ -8,11 +8,11 @@ import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { Redirect, Tabs, router, usePathname } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
+    Easing,
+    ReduceMotion,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
 } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
 import { AuthPalettes } from '../../constants/theme';
@@ -23,140 +23,155 @@ import { isAdminAccount, useAuth } from '../../stores/AuthContext';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 
 function showActiveOrderAlert(activeOrder: Order) {
-  const target = customerRouteFor(activeOrder.status);
-  Alert.alert(
-    'Đơn cứu hộ đang diễn ra',
-    `Bạn đang có đơn #${activeOrder.orderCode} (${activeOrder.serviceName}) đang được xử lý. Vui lòng hoàn tất hoặc hủy đơn hiện tại trước khi đặt đơn mới.`,
-    [
-      { text: 'Đóng', style: 'cancel' },
-      {
-        text: 'Tiếp tục theo dõi →',
-        onPress: () => {
-          if (target) router.push(target);
-        },
-      },
-    ],
-  );
+    const target = customerRouteFor(activeOrder.status);
+    Alert.alert(
+        'Đơn cứu hộ đang diễn ra',
+        `Bạn đang có đơn #${activeOrder.orderCode} (${activeOrder.serviceName}) đang được xử lý. Vui lòng hoàn tất hoặc hủy đơn hiện tại trước khi đặt đơn mới.`,
+        [
+            { text: 'Đóng', style: 'cancel' },
+            {
+                text: 'Tiếp tục theo dõi →',
+                onPress: () => {
+                    if (target) router.push(target);
+                },
+            },
+        ],
+    );
 }
 
 const CUSTOMER_TABS = [
-  { route: 'index', label: 'Trang chủ', icon: 'home-outline' as const },
-  { route: 'history', label: 'Lịch sử', icon: 'time-outline' as const },
-  { route: 'profile', label: 'Hồ sơ', icon: 'person-outline' as const },
+    { route: 'index', label: 'Trang chủ', icon: 'home-outline' as const },
+    { route: 'history', label: 'Lịch sử', icon: 'time-outline' as const },
+    { route: 'profile', label: 'Hồ sơ', icon: 'person-outline' as const },
 ];
 
 function CustomerTabBar({
-  navigation,
-  insets,
-}: {
-  navigation: { navigate: (route: string) => void };
-  insets: { bottom: number };
+                            navigation,
+                            insets,
+                        }: {
+    navigation: { navigate: (route: string) => void };
+    insets: { bottom: number };
 }) {
-  const layout = useResponsiveLayout();
-  const pathname = usePathname();
-  const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
-  const [checkingRescue, setCheckingRescue] = useState(false);
-  const [primaryWidth, setPrimaryWidth] = useState(0);
-  const indicatorX = useSharedValue(0);
-  const activeIndex = pathname.includes('/history') ? 1 : pathname.includes('/profile') ? 2 : 0;
-  const itemWidth = primaryWidth / CUSTOMER_TABS.length;
-  const indicatorSize = 48;
+    const layout = useResponsiveLayout();
+    const pathname = usePathname();
+    const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
+    const [checkingRescue, setCheckingRescue] = useState(false);
+    const [primaryWidth, setPrimaryWidth] = useState(0);
+    const indicatorX = useSharedValue(0);
+    const activeIndex = pathname.includes('/history') ? 1 : pathname.includes('/profile') ? 2 : 0;
+    const itemWidth = primaryWidth / CUSTOMER_TABS.length;
+    // Giảm kích thước vòng tròn xuống 36px để nằm gọn bên trong thanh bar cùng với chữ bên dưới
+    const indicatorSize = 36;
 
-  useEffect(() => {
-    if (!itemWidth) return;
-    indicatorX.set(
-      withTiming(activeIndex * itemWidth + (itemWidth - indicatorSize) / 2, {
-        duration: 240,
-        easing: Easing.bezier(0.23, 1, 0.32, 1),
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-  }, [activeIndex, indicatorSize, indicatorX, itemWidth]);
+    useEffect(() => {
+        if (!itemWidth) return;
+        indicatorX.set(
+            withTiming(activeIndex * itemWidth + (itemWidth - indicatorSize) / 2, {
+                duration: 240,
+                easing: Easing.bezier(0.23, 1, 0.32, 1),
+                reduceMotion: ReduceMotion.System,
+            }),
+        );
+    }, [activeIndex, indicatorSize, indicatorX, itemWidth]);
 
-  const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: indicatorX.get() }],
-  }));
+    const indicatorStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: indicatorX.get() }],
+    }));
 
-  const hideTabBar = ['/rescue', '/confirm', '/searching', '/tracking', '/quote-review', '/completed', '/order-detail', '/account-info']
-    .some((segment) => pathname.includes(segment));
+    const hideTabBar = [
+        '/rescue',
+        '/confirm',
+        '/searching',
+        '/tracking',
+        '/quote-review',
+        '/completed',
+        '/order-detail',
+        '/account-info',
+    ].some((segment) => pathname.includes(segment));
 
-  if (hideTabBar) return null;
+    if (hideTabBar) return null;
 
-  const handlePressRescue = async () => {
-    if (checkingRescue) return;
-    if (currentOrder && !isTerminal(currentOrder.status)) {
-      showActiveOrderAlert(currentOrder);
-      return;
-    }
-    if (isCheckingActiveOrder) {
-      setCheckingRescue(true);
-      try {
-        const synced = await refreshCustomerOrder();
-        if (synced && !isTerminal(synced.status)) {
-          showActiveOrderAlert(synced);
-          return;
+    const handlePressRescue = async () => {
+        if (checkingRescue) return;
+        if (currentOrder && !isTerminal(currentOrder.status)) {
+            showActiveOrderAlert(currentOrder);
+            return;
         }
-      } finally {
-        setCheckingRescue(false);
-      }
-    }
-    router.push('/(customer)/rescue');
-  };
+        if (isCheckingActiveOrder) {
+            setCheckingRescue(true);
+            try {
+                const synced = await refreshCustomerOrder();
+                if (synced && !isTerminal(synced.status)) {
+                    showActiveOrderAlert(synced);
+                    return;
+                }
+            } finally {
+                setCheckingRescue(false);
+            }
+        }
+        router.push('/(customer)/rescue');
+    };
 
-  return (
-    <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <View style={[styles.tabBarRow, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
-        <View
-          style={[styles.primaryNav, { height: layout.isCompact ? 72 : 66 }]}
-          onLayout={(event) => setPrimaryWidth(event.nativeEvent.layout.width)}
-        >
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.activeIndicator, { width: indicatorSize, height: indicatorSize }, indicatorStyle]}
-          />
-          {CUSTOMER_TABS.map((tab, index) => {
-            const active = index === activeIndex;
-            return (
-              <TouchableOpacity
-                key={tab.route}
-                style={styles.primaryTab}
-                onPress={() => navigation.navigate(tab.route)}
-                activeOpacity={0.82}
-                accessibilityRole="tab"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected: active }}
-              >
-                <View style={[styles.primaryIcon, active && styles.primaryIconActive]}>
-                  <Ionicons
-                    name={tab.icon}
-                    size={active ? 24 : 22}
-                    color={active ? '#FFFFFF' : '#667085'}
-                  />
+    return (
+        <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+            <View style={[styles.tabBarRow, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
+                <View
+                    style={[styles.primaryNav, { height: layout.isCompact ? 70 : 66 }]}
+                    onLayout={(event) => setPrimaryWidth(event.nativeEvent.layout.width)}
+                >
+                    <Animated.View
+                        pointerEvents="none"
+                        style={[styles.activeIndicator, { width: indicatorSize, height: indicatorSize }, indicatorStyle]}
+                    />
+                    {CUSTOMER_TABS.map((tab, index) => {
+                        const active = index === activeIndex;
+                        return (
+                            <TouchableOpacity
+                                key={tab.route}
+                                style={styles.primaryTab}
+                                onPress={() => navigation.navigate(tab.route)}
+                                activeOpacity={0.82}
+                                accessibilityRole="tab"
+                                accessibilityLabel={tab.label}
+                                accessibilityState={{ selected: active }}
+                            >
+                                <View style={styles.primaryIcon}>
+                                    <Ionicons
+                                        name={tab.icon}
+                                        size={21}
+                                        color={active ? '#FFFFFF' : '#667085'}
+                                    />
+                                </View>
+                                <Text
+                                    maxFontSizeMultiplier={1.2}
+                                    numberOfLines={1}
+                                    style={[styles.primaryLabel, active && styles.primaryLabelActive]}
+                                >
+                                    {tab.label}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
                 </View>
-                <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={[styles.primaryLabel, active && styles.primaryLabelActive]}>{tab.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
 
-        <TouchableOpacity
-          style={styles.rescueNav}
-          onPress={() => void handlePressRescue()}
-          activeOpacity={0.86}
-          accessibilityRole="button"
-          accessibilityLabel="Cứu hộ khẩn cấp"
-        >
-          <View style={styles.rescueFab}>
-            {checkingRescue ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
-            )}
-          </View>
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
+                <TouchableOpacity
+                    style={styles.rescueNav}
+                    onPress={() => void handlePressRescue()}
+                    activeOpacity={0.86}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cứu hộ khẩn cấp"
+                >
+                    <View style={styles.rescueFab}>
+                        {checkingRescue ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                            <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
+                        )}
+                    </View>
+                </TouchableOpacity>
+            </View>
+        </View>
+    );
 }
 
 /**
@@ -164,183 +179,183 @@ function CustomerTabBar({
  * chạy khi mở lại app.
  */
 function useCustomerOrderRouting() {
-  const { currentOrder, setCurrentOrder, refreshCustomerOrder, user } = useAuth();
-  const pathname = usePathname();
-  const status = currentOrder?.status;
+    const { currentOrder, setCurrentOrder, refreshCustomerOrder, user } = useAuth();
+    const pathname = usePathname();
+    const status = currentOrder?.status;
 
-  useEffect(() => {
-    if (isAdminAccount(user)) return;
-    void refreshCustomerOrder();
-  }, [user, refreshCustomerOrder]);
+    useEffect(() => {
+        if (isAdminAccount(user)) return;
+        void refreshCustomerOrder();
+    }, [user, refreshCustomerOrder]);
 
-  useEffect(() => {
-    if (!currentOrder || !status || isAdminAccount(user)) return;
-    const target = customerRouteFor(status);
-    // Nếu đơn đã chuyển sang trạng thái kết thúc (CANCELLED, NO_PARTNER_FOUND, EXPIRED),
-    // luôn dọn sạch currentOrder ngay cả khi khách đang đứng ở màn Home để ẩn ngay Active Banner.
-    if (target === null) {
-      Toast.show({
-        type: 'info',
-        text1: status === 'NO_PARTNER_FOUND'
-          ? 'Hiện chưa có thợ nào gần bạn nhận đơn. Vui lòng thử lại sau.'
-          : `Đơn ${currentOrder?.orderCode ?? ''}: ${ORDER_STATUS_LABEL[status] ?? status}.`,
-      });
-      setCurrentOrder(null);
-      if (CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) {
-        router.replace('/(customer)');
-      }
-      return;
-    }
-    if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
-    if (!pathname.includes(target.replace('/(customer)', ''))) router.replace(target);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, pathname, user]);
+    useEffect(() => {
+        if (!currentOrder || !status || isAdminAccount(user)) return;
+        const target = customerRouteFor(status);
+        // Nếu đơn đã chuyển sang trạng thái kết thúc (CANCELLED, NO_PARTNER_FOUND, EXPIRED),
+        // luôn dọn sạch currentOrder ngay cả khi khách đang đứng ở màn Home để ẩn ngay Active Banner.
+        if (target === null) {
+            Toast.show({
+                type: 'info',
+                text1:
+                    status === 'NO_PARTNER_FOUND'
+                        ? 'Hiện chưa có thợ nào gần bạn nhận đơn. Vui lòng thử lại sau.'
+                        : `Đơn ${currentOrder?.orderCode ?? ''}: ${ORDER_STATUS_LABEL[status] ?? status}.`,
+            });
+            setCurrentOrder(null);
+            if (CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) {
+                router.replace('/(customer)');
+            }
+            return;
+        }
+        if (!CUSTOMER_WATCH_SEGMENTS.some((segment) => pathname.includes(segment))) return;
+        if (!pathname.includes(target.replace('/(customer)', ''))) router.replace(target);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [status, pathname, user]);
 }
 
 export default function CustomerLayout() {
-  const { authed, user } = useAuth();
-  useCustomerOrderRouting();
-  if (authed && isAdminAccount(user)) {
-    return <Redirect href="/(mechanic)/admin-kyc" />;
-  }
-  return (
-    <Tabs
-      tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}
-      screenOptions={{
-        headerShown: false,
-        animation: 'none',
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Trang chủ',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="history"
-        options={{
-          title: 'Lịch sử',
-          tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="rescue"
-        options={{
-          title: 'Cứu hộ khẩn cấp',
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Hồ sơ',
-          tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color} />,
-        }}
-      />
-      {/* Man Stack an tab bar */}
-      <Tabs.Screen name="confirm" options={{ href: null }} />
-      <Tabs.Screen name="searching" options={{ href: null }} />
-      <Tabs.Screen name="tracking" options={{ href: null }} />
-      <Tabs.Screen name="quote-review" options={{ href: null }} />
-      <Tabs.Screen name="completed" options={{ href: null }} />
-      <Tabs.Screen name="order-detail" options={{ href: null }} />
-      <Tabs.Screen name="support" options={{ href: null }} />
-      <Tabs.Screen name="account-info" options={{ href: null }} />
-    </Tabs>
-  );
+    const { authed, user } = useAuth();
+    useCustomerOrderRouting();
+    if (authed && isAdminAccount(user)) {
+        return <Redirect href="/(mechanic)/admin-kyc" />;
+    }
+    return (
+        <Tabs
+            tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}
+            screenOptions={{
+                headerShown: false,
+                animation: 'none',
+            }}
+        >
+            <Tabs.Screen
+                name="index"
+                options={{
+                    title: 'Trang chủ',
+                    tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
+                }}
+            />
+            <Tabs.Screen
+                name="history"
+                options={{
+                    title: 'Lịch sử',
+                    tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color} />,
+                }}
+            />
+            <Tabs.Screen
+                name="rescue"
+                options={{
+                    title: 'Cứu hộ khẩn cấp',
+                    href: null,
+                }}
+            />
+            <Tabs.Screen
+                name="profile"
+                options={{
+                    title: 'Hồ sơ',
+                    tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color} />,
+                }}
+            />
+            {/* Man Stack an tab bar */}
+            <Tabs.Screen name="confirm" options={{ href: null }} />
+            <Tabs.Screen name="searching" options={{ href: null }} />
+            <Tabs.Screen name="tracking" options={{ href: null }} />
+            <Tabs.Screen name="quote-review" options={{ href: null }} />
+            <Tabs.Screen name="completed" options={{ href: null }} />
+            <Tabs.Screen name="order-detail" options={{ href: null }} />
+            <Tabs.Screen name="support" options={{ href: null }} />
+            <Tabs.Screen name="account-info" options={{ href: null }} />
+        </Tabs>
+    );
 }
 
 const styles = StyleSheet.create({
-  tabBarOuter: {
-    backgroundColor: 'transparent',
-    paddingTop: 8,
-    zIndex: 10,
-  },
-  tabBarRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 10,
-  },
-  primaryNav: {
-    alignItems: 'stretch',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E7EAF0',
-    borderRadius: 33,
-    borderWidth: 1,
-    flex: 1,
-    flexDirection: 'row',
-    height: 66,
-    position: 'relative',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  activeIndicator: {
-    backgroundColor: AuthPalettes.customer.accent,
-    borderRadius: 24,
-    left: 0,
-    position: 'absolute',
-    shadowColor: AuthPalettes.customer.accent,
-    shadowOpacity: 0.28,
-    shadowRadius: 7,
-    top: -7,
-    zIndex: 0,
-  },
-  primaryTab: {
-    alignItems: 'center',
-    flex: 1,
-    height: '100%',
-    justifyContent: 'flex-start',
-    paddingTop: 7,
-    zIndex: 1,
-  },
-  primaryIcon: {
-    alignItems: 'center',
-    height: 42,
-    justifyContent: 'center',
-    width: 42,
-  },
-  primaryIconActive: {
-    transform: [{ translateY: -11 }],
-  },
-  primaryLabel: {
-    color: '#667085',
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  primaryLabelActive: {
-    color: AuthPalettes.customer.accent,
-  },
-  rescueNav: {
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E7EAF0',
-    borderRadius: 33,
-    borderWidth: 1,
-    height: 66,
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    width: 66,
-    elevation: 3,
-  },
-  rescueFab: {
-    alignItems: 'center',
-    backgroundColor: '#C62828',
-    borderColor: '#FFFFFF',
-    borderRadius: 25,
-    borderWidth: 3,
-    elevation: 4,
-    height: 50,
-    justifyContent: 'center',
-    shadowColor: '#C62828',
-    shadowOpacity: 0.32,
-    shadowRadius: 7,
-    width: 50,
-  },
+    tabBarOuter: {
+        backgroundColor: 'transparent',
+        paddingTop: 8,
+        zIndex: 10,
+    },
+    tabBarRow: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        gap: 10,
+    },
+    primaryNav: {
+        alignItems: 'stretch',
+        backgroundColor: '#FFFFFF',
+        borderColor: '#E7EAF0',
+        borderRadius: 33,
+        borderWidth: 1,
+        flex: 1,
+        flexDirection: 'row',
+        height: 66,
+        overflow: 'hidden',
+        position: 'relative',
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    activeIndicator: {
+        backgroundColor: AuthPalettes.customer.accent,
+        borderRadius: 18,
+        left: 0,
+        position: 'absolute',
+        shadowColor: AuthPalettes.customer.accent,
+        shadowOpacity: 0.22,
+        shadowRadius: 5,
+        // Đặt top = 6 để khớp hoàn toàn với vị trí của primaryIcon bên trong thanh bar
+        top: 6,
+        zIndex: 0,
+    },
+    primaryTab: {
+        alignItems: 'center',
+        flex: 1,
+        height: '100%',
+        justifyContent: 'center',
+        gap: 2,
+        zIndex: 1,
+    },
+    primaryIcon: {
+        alignItems: 'center',
+        height: 36,
+        justifyContent: 'center',
+        width: 36,
+    },
+    primaryLabel: {
+        color: '#667085',
+        fontSize: 11.5,
+        fontWeight: '700',
+        textAlign: 'center',
+    },
+    primaryLabelActive: {
+        color: AuthPalettes.customer.accent,
+    },
+    rescueNav: {
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderColor: '#E7EAF0',
+        borderRadius: 33,
+        borderWidth: 1,
+        height: 66,
+        justifyContent: 'center',
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+        width: 66,
+        elevation: 3,
+    },
+    rescueFab: {
+        alignItems: 'center',
+        backgroundColor: '#C62828',
+        borderColor: '#FFFFFF',
+        borderRadius: 25,
+        borderWidth: 3,
+        elevation: 4,
+        height: 50,
+        justifyContent: 'center',
+        shadowColor: '#C62828',
+        shadowOpacity: 0.32,
+        shadowRadius: 7,
+        width: 50,
+    },
 });
