@@ -14,6 +14,7 @@ import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { Order, getOrder } from '../../api/orders';
 import { formatVND } from '../../domain/money';
 import { ORDER_STATUS_LABEL } from '../../domain/status';
+import { OrderPhotoGallery } from '../../components/OrderPhotoGallery';
 
 const customer = AuthPalettes.customer;
 
@@ -66,8 +67,15 @@ export default function OrderDetailScreen() {
                 <Ionicons name="location-outline" size={16} color="#5F6B7A" />
                 <Text style={styles.body}>{order.addressText}</Text>
               </View>
+              {!!order.note && <Text style={styles.body}>Ghi chú: {order.note}</Text>}
               {!!order.partner?.fullName && <Text style={styles.body}>Thợ: {order.partner.fullName}</Text>}
               {!!order.cancellationReason && <Text style={styles.body}>Lý do hủy: {order.cancellationReason}</Text>}
+              <OrderPhotoGallery
+                photoUrls={order.photoUrls}
+                label="Ảnh sự cố đính kèm"
+                thumbSize={72}
+                accentColor={customer.accent}
+              />
             </View>
 
             <View style={styles.card}>

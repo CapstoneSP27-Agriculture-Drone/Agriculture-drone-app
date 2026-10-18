@@ -127,10 +127,54 @@ export async function uploadKycDocument(asset: ImageAsset): Promise<string> {
 }
 
 /**
- * The pilot BE may return localhost when PUBLIC_BASE_URL is not overridden.
- * On a device/emulator, use the same reachable host as the configured API.
+ * Chuẩn hóa URL ảnh đính kèm để hiển thị được trên mọi thiết bị (máy thật, máy ảo, mạng LAN hoặc Render):
+ * - Nếu là đường dẫn tương đối (/uploads/... hoặc /api/v1/uploads/...) -> nối với apiOrigin hiện tại.
+ * - Nếu URL chứa /uploads/... nhưng đang trỏ tới localhost, 127.0.0.1, 10.0.2.2 hoặc IP LAN khác -> tự động
+ *   thay thế bằng apiOrigin hiện tại của thiết bị đang mở app.
+ * - Giữ nguyên các URL đám mây (Supabase Storage, Cloudinary...) hoặc URI cục bộ khi xem trước (file://, data:).
  */
-function resolveUploadUrl(url: string): string {
-  const apiOrigin = apiBaseUrl.replace(/\/api\/v1\/?$/, '');
-  return url.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, apiOrigin);
+export function resolveImageUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('file://') ||
+    trimmed.startsWith('content://') ||
+    trimmed.startsWith('ph://')
+  ) {
+    return trimmed;
+  }
+
+  const apiOrigin = apiBaseUrl.replace(/\/api\/v1\/?$/i, '');
+
+  // Đường dẫn tương đối bắt đầu bằng /
+  if (trimmed.startsWith('/')) {
+    const cleanPath = trimmed.replace(/^\/api\/v1(?=\/uploads\/)/i, '');
+    return `${apiOrigin}${cleanPath}`;
+  }
+
+  // Mọi URL trỏ vào thư mục /uploads/... của Backend đều được đồng bộ về apiOrigin hiện tại của máy đang chạy
+  const uploadsMatch = trimmed.match(/^https?:\/\/[^/]+(?:\/api\/v1)?(\/uploads\/.+)$/i);
+  if (uploadsMatch?.[1]) {
+    return `${apiOrigin}${uploadsMatch[1]}`;
+  }
+
+  return trimmed.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1|10\.0\.2\.2)(?::\d+)?/i, apiOrigin);
 }
+
+export function resolveImageUrls(urls?: (string | null | undefined)[] | null): string[] {
+  if (!Array.isArray(urls)) return [];
+  const result: string[] = [];
+  for (const u of urls) {
+    const resolved = resolveImageUrl(u);
+    if (resolved) result.push(resolved);
+  }
+  return result;
+}
+
+function resolveUploadUrl(url: string): string {
+  return resolveImageUrl(url) ?? url;
+}
+

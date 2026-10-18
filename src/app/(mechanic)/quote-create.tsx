@@ -20,6 +20,7 @@ import { cancelOrder, getOrder, getOrderStatus, QuoteItem } from "../../api/orde
 import { ServiceItem } from "../../types";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
+import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
 
 const partnerPalette = AuthPalettes.partner;
 const POLL_MS = 4000;
@@ -280,12 +281,21 @@ export default function QuoteCreateScreen() {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView contentContainerStyle={[s.scroll, layout.paddedContentStyle]} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {/* Customer */}
+        {/* Customer + Note + Scene Photos */}
         <View style={s.custCard}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, gap: 4 }}>
             <Text style={s.custLabel}>Khách hàng:</Text>
             <Text style={s.custName}>{live.contactName ?? "Khách hàng"} ({live.contactPhone ?? live.orderCode})</Text>
-            <Text style={s.custSub}>{live.orderCode}</Text>
+            <Text style={s.custSub}>{live.orderCode} · {live.addressText}</Text>
+            {!!live.note && (
+              <Text style={s.custSub}>Ghi chú: "{live.note}"</Text>
+            )}
+            <OrderPhotoGallery
+              photoUrls={live.photoUrls}
+              label="Ảnh hiện trường khách gửi"
+              thumbSize={72}
+              accentColor={partnerPalette.accent}
+            />
           </View>
         </View>
 
