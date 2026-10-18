@@ -9,7 +9,8 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-
+import { LogBox } from 'react-native';
+LogBox.ignoreLogs(["Response.blob() is using React Native's Blob"]);
 import { AuthProvider } from '../stores/AuthContext';
 import { CatalogProvider } from '../stores/CatalogContext';
 
