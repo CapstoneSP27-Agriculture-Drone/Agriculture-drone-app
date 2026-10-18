@@ -3,6 +3,8 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    NativeScrollEvent,
+    NativeSyntheticEvent,
     ScrollView,
     StyleSheet,
     Text,
@@ -32,6 +34,61 @@ type LocationStatus = 'idle' | 'locating' | 'ready' | 'denied' | 'unsupported';
 
 const customer = AuthPalettes.customer;
 const CUSTOMER_LOGO = require('../../../assets/logo/logo-customer-transparent.png');
+
+// ── Thiết kế 3 Banner Ưu Đãi đồng bộ nhận diện thương hiệu Fix&Go ────────────
+const BANNER_AUTO_PLAY_MS = 5000;
+interface PromoBannerItem {
+    id: string;
+    badge: string;
+    title: string;
+    subtitle: string;
+    bg: string;
+    borderColor: string;
+    accentColor: string;
+    badgeBg: string;
+    circleBg: string;
+    icon: keyof typeof Ionicons.glyphMap;
+}
+
+const PROMO_BANNERS: PromoBannerItem[] = [
+    {
+        id: 'banner-1',
+        badge: 'ƯU ĐÃI BẠN MỚI',
+        title: 'Giảm ngay 20% phí cứu hộ',
+        subtitle: 'Áp dụng cho cuốc gọi thợ đầu tiên trên Fix&Go',
+        bg: '#FFF4ED',
+        borderColor: '#FFD6AE',
+        accentColor: '#EA580C',
+        badgeBg: '#FFEDD5',
+        circleBg: '#FFEDD5',
+        icon: 'gift',
+    },
+    {
+        id: 'banner-2',
+        badge: 'CAM KẾT MINH BẠCH',
+        title: 'Báo giá trước khi sửa xe',
+        subtitle: 'Thợ đã xác minh KYC · Không lo chặt chém',
+        bg: '#EFF6FF',
+        borderColor: '#BFDBFE',
+        accentColor: '#1D4ED8',
+        badgeBg: '#DBEAFE',
+        circleBg: '#DBEAFE',
+        icon: 'shield-checkmark',
+    },
+    {
+        id: 'banner-3',
+        badge: 'CỨU HỘ 24/7',
+        title: 'Có mặt nhanh chỉ từ 15 phút',
+        subtitle: 'Hỗ trợ tận nơi khắp khu vực TP. Thủ Đức',
+        bg: '#ECFDF5',
+        borderColor: '#A7F3D0',
+        accentColor: '#047857',
+        badgeBg: '#D1FAE5',
+        circleBg: '#D1FAE5',
+        icon: 'flash',
+    },
+];
+
 const serviceIcons: Record<string, keyof typeof Ionicons.glyphMap> = {
     'tire-patch': 'disc-outline',
     'tire-pump': 'speedometer-outline',
@@ -59,6 +116,40 @@ export default function HomeScreen() {
     const [coords, setCoords] = useState<Coords | null>(null);
     const [address, setAddress] = useState('');
     const [checkingServiceId, setCheckingServiceId] = useState<string | null>(null);
+
+    // ── State & Ref cho Banner Carousel ───────────────────────────────────────
+    const bannerScrollRef = useRef<ScrollView | null>(null);
+    const [bannerWidth, setBannerWidth] = useState(0);
+    const [activeBannerIndex, setActiveBannerIndex] = useState(0);
+    const isDraggingBannerRef = useRef(false);
+
+    useEffect(() => {
+        if (bannerWidth <= 0 || PROMO_BANNERS.length <= 1) return;
+
+        const timer = setInterval(() => {
+            if (isDraggingBannerRef.current) return;
+            setActiveBannerIndex((prevIndex) => {
+                const nextIndex = (prevIndex + 1) % PROMO_BANNERS.length;
+                bannerScrollRef.current?.scrollTo({
+                    x: nextIndex * bannerWidth,
+                    animated: true,
+                });
+                return nextIndex;
+            });
+        }, BANNER_AUTO_PLAY_MS);
+
+        return () => clearInterval(timer);
+    }, [bannerWidth, activeBannerIndex]);
+
+    const handleBannerMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        isDraggingBannerRef.current = false;
+        if (bannerWidth <= 0) return;
+        const offsetX = event.nativeEvent.contentOffset.x;
+        const newIndex = Math.round(offsetX / bannerWidth);
+        if (newIndex >= 0 && newIndex < PROMO_BANNERS.length) {
+            setActiveBannerIndex(newIndex);
+        }
+    };
 
     // Đồng bộ lại trạng thái đơn đang hoạt động mỗi khi khách quay về màn hình Trang chủ
     useFocusEffect(
@@ -156,7 +247,6 @@ export default function HomeScreen() {
             );
             return;
         }
-        // Lớp 2: Nếu vừa mở app và đang đợi API kiểm tra đơn active lần đầu, đợi kết quả trước khi cho mở form
         if (isCheckingActiveOrder) {
             setCheckingServiceId(service.id);
             try {
@@ -199,10 +289,11 @@ export default function HomeScreen() {
                         <View style={styles.brandRow}>
                             <Image source={CUSTOMER_LOGO} style={styles.brandLogo} resizeMode="contain" />
                         </View>
-                        <TouchableOpacity accessibilityLabel="Mở tài khoản"
-                                          onPress={() => router.push('/(customer)/profile')}
-                                          style={styles.avatarButton}
-                                          activeOpacity={0.8}
+                        <TouchableOpacity
+                            accessibilityLabel="Mở tài khoản"
+                            onPress={() => router.push('/(customer)/profile')}
+                            style={styles.avatarButton}
+                            activeOpacity={0.8}
                         >
                             <Ionicons name="person-outline" size={21} color="#FFFFFF" />
                         </TouchableOpacity>
@@ -287,6 +378,83 @@ export default function HomeScreen() {
                     </TouchableOpacity>
                 </View>
 
+                {/* ── Compact Promo Carousel (Thiết kế đồng bộ thương hiệu, gọn 94px) ── */}
+                <View
+                    style={[styles.bannerWrapper, { marginHorizontal: layout.gutter }]}
+                    onLayout={(e) => setBannerWidth(e.nativeEvent.layout.width)}
+                >
+                    {bannerWidth > 0 && (
+                        <>
+                            <ScrollView
+                                ref={bannerScrollRef}
+                                horizontal
+                                pagingEnabled
+                                showsHorizontalScrollIndicator={false}
+                                nestedScrollEnabled
+                                decelerationRate="fast"
+                                scrollEventThrottle={16}
+                                onScrollBeginDrag={() => {
+                                    isDraggingBannerRef.current = true;
+                                }}
+                                onScrollEndDrag={() => {
+                                    isDraggingBannerRef.current = false;
+                                }}
+                                onMomentumScrollEnd={handleBannerMomentumEnd}
+                            >
+                                {PROMO_BANNERS.map((banner) => (
+                                    <View
+                                        key={banner.id}
+                                        style={[
+                                            styles.promoCard,
+                                            {
+                                                width: bannerWidth,
+                                                backgroundColor: banner.bg,
+                                                borderColor: banner.borderColor,
+                                            },
+                                        ]}
+                                    >
+                                        <View style={[styles.promoDecorCircle, { backgroundColor: banner.circleBg }]} />
+                                        <View style={styles.promoContent}>
+                                            <View style={[styles.promoBadge, { backgroundColor: banner.badgeBg }]}>
+                                                <Text style={[styles.promoBadgeText, { color: banner.accentColor }]}>
+                                                    {banner.badge}
+                                                </Text>
+                                            </View>
+                                            <Text style={styles.promoTitle} numberOfLines={1}>
+                                                {banner.title}
+                                            </Text>
+                                            <Text style={styles.promoSubtitle} numberOfLines={1}>
+                                                {banner.subtitle}
+                                            </Text>
+                                        </View>
+                                        <View style={[styles.promoIconWrap, { backgroundColor: '#FFFFFF' }]}>
+                                            <Ionicons name={banner.icon} size={28} color={banner.accentColor} />
+                                        </View>
+                                    </View>
+                                ))}
+                            </ScrollView>
+
+                            <View pointerEvents="none" style={styles.bannerDotsRow}>
+                                {PROMO_BANNERS.map((banner, index) => {
+                                    const isActive = index === activeBannerIndex;
+                                    return (
+                                        <View
+                                            key={banner.id}
+                                            style={[
+                                                styles.bannerDot,
+                                                isActive && [
+                                                    styles.bannerDotActive,
+                                                    { backgroundColor: PROMO_BANNERS[activeBannerIndex]?.accentColor ?? customer.accent },
+                                                ],
+                                            ]}
+                                        />
+                                    );
+                                })}
+                            </View>
+                        </>
+                    )}
+                </View>
+
                 <View style={[styles.sectionHeader, { marginHorizontal: layout.gutter }]}>
                     <View style={{ flex: 1 }}>
                         <Text style={styles.sectionTitle}>Chọn dịch vụ cần hỗ trợ</Text>
@@ -357,12 +525,92 @@ const styles = StyleSheet.create({
     mapStatusPill: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.92)' },
     mapStatusText: { color: '#344054', fontSize: 12, fontWeight: '800' },
     mapCenterButton: { position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 11, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 5, elevation: 3 },
+    // ── Styles cho Compact Promo Banner ───────────────────────────────────────
+    bannerWrapper: {
+        marginTop: 12,
+    },
+    promoCard: {
+        height: 92,
+        borderRadius: 16,
+        borderWidth: 1,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        overflow: 'hidden',
+        position: 'relative',
+    },
+    promoDecorCircle: {
+        position: 'absolute',
+        right: -22,
+        bottom: -28,
+        width: 110,
+        height: 110,
+        borderRadius: 55,
+        opacity: 0.65,
+    },
+    promoContent: {
+        flex: 1,
+        paddingRight: 12,
+        gap: 3,
+    },
+    promoBadge: {
+        alignSelf: 'flex-start',
+        paddingHorizontal: 7,
+        paddingVertical: 2.5,
+        borderRadius: 6,
+        marginBottom: 1,
+    },
+    promoBadgeText: {
+        fontSize: 10,
+        fontWeight: '900',
+        letterSpacing: 0.5,
+    },
+    promoTitle: {
+        color: '#0F172A',
+        fontSize: 15,
+        fontWeight: '900',
+        letterSpacing: -0.2,
+    },
+    promoSubtitle: {
+        color: '#475467',
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    promoIconWrap: {
+        width: 52,
+        height: 52,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.06,
+        shadowRadius: 6,
+        elevation: 2,
+    },
+    bannerDotsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        marginTop: 7,
+    },
+    bannerDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#CBD5E1',
+    },
+    bannerDotActive: {
+        width: 18,
+    },
     activeOrderCard: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 12, padding: 13, gap: 10, backgroundColor: '#FFF7ED', borderRadius: 16, borderWidth: 1, borderColor: customer.border },
     activeOrderIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
     activeOrderCopy: { flex: 1, gap: 2 },
     activeOrderTitle: { color: '#172033', fontSize: 13, fontWeight: '800' },
     activeOrderSub: { color: '#667085', fontSize: 12 },
-    sectionHeader: { marginHorizontal: 16, marginTop: 20, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    sectionHeader: { marginHorizontal: 16, marginTop: 12, marginBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { color: '#172033', fontSize: 18, fontWeight: '900', letterSpacing: -0.2 },
     sectionSubtitle: { color: '#5F6B7A', fontSize: 12, marginTop: 2 },
     serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16 },
