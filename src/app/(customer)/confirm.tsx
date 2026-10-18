@@ -27,12 +27,22 @@ import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 import { SERVICES, DEFAULT_CALL_OUT_FEE } from "../../constants/data";
 
+import { ImagePreviewModal } from "../../components/OrderPhotoGallery";
+
 const MAX_PHOTOS = 6;
 const customerPalette = AuthPalettes.customer;
 const FALLBACK_COORDINATE = { latitude: 10.87, longitude: 106.803 };
 const DEFAULT_ADDRESS = "Cổng KTX khu B, Làng Đại học, TP. Thủ Đức";
 
-type PhotoItem = { id: string; uri: string; uploaded: boolean; url?: string };
+type PhotoItem = {
+  id: string;
+  uri: string;
+  base64?: string | null;
+  mimeType?: string | null;
+  fileName?: string | null;
+  uploaded: boolean;
+  url?: string;
+};
 
 export default function ConfirmScreen() {
   const layout = useResponsiveLayout();
@@ -62,6 +72,7 @@ export default function ConfirmScreen() {
   const [note, setNote] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [previewPhotoIdx, setPreviewPhotoIdx] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const resetFormState = useCallback((nextAddress?: string) => {
@@ -69,6 +80,7 @@ export default function ConfirmScreen() {
     setNote("");
     setExtra([]);
     setPhotos([]);
+    setPreviewPhotoIdx(null);
     setSubmitting(false);
   }, []);
 
@@ -114,19 +126,48 @@ export default function ConfirmScreen() {
     Alert.alert("Chọn ảnh", "Bạn muốn dùng ảnh từ đâu?", [
       {
         text: "Chụp ảnh", onPress: async () => {
-          const r = await ImagePicker.launchCameraAsync({ quality: 0.7, aspect: [4, 3] });
-          if (!r.canceled && photos.length < MAX_PHOTOS) {
+          const camPerm = await ImagePicker.requestCameraPermissionsAsync();
+          if (!camPerm.granted) {
+            Toast.show({ type: "error", text1: "Cần cấp quyền máy ảnh để chụp ảnh hiện trường" });
+            return;
+          }
+          const r = await ImagePicker.launchCameraAsync({
+            quality: 0.6,
+            base64: true,
+            aspect: [4, 3],
+          });
+          if (!r.canceled && r.assets[0] && photos.length < MAX_PHOTOS) {
             const asset = r.assets[0];
-            setPhotos((p) => [...p, { id: `${Date.now()}`, uri: asset.uri, uploaded: false }]);
+            setPhotos((p) => [
+              ...p,
+              {
+                id: `${Date.now()}`,
+                uri: asset.uri,
+                base64: asset.base64 ?? null,
+                mimeType: asset.mimeType ?? "image/jpeg",
+                fileName: asset.fileName ?? `photo_${Date.now()}.jpg`,
+                uploaded: false,
+              },
+            ]);
           }
         },
       },
       {
         text: "Chọn từ thư viện", onPress: async () => {
-          const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, allowsMultipleSelection: true });
+          const r = await ImagePicker.launchImageLibraryAsync({
+            quality: 0.6,
+            base64: true,
+            allowsMultipleSelection: true,
+            mediaTypes: ["images"],
+          });
           if (!r.canceled) {
-            const next = r.assets.slice(0, MAX_PHOTOS - photos.length).map((a) => ({
-              id: `${Date.now()}-${a.uri}`, uri: a.uri, uploaded: false,
+            const next = r.assets.slice(0, MAX_PHOTOS - photos.length).map((a, idx) => ({
+              id: `${Date.now()}-${idx}-${a.uri}`,
+              uri: a.uri,
+              base64: a.base64 ?? null,
+              mimeType: a.mimeType ?? "image/jpeg",
+              fileName: a.fileName ?? `photo_${Date.now()}_${idx}.jpg`,
+              uploaded: false,
             }));
             setPhotos((p) => [...p, ...next]);
           }
@@ -140,15 +181,24 @@ export default function ConfirmScreen() {
     if (!service) return;
     setSubmitting(true);
     try {
-      // Upload tất cả ảnh chưa upload
+      // Upload tất cả ảnh đính kèm lên server để lấy URL công khai thật trước khi tạo đơn
       const uploadedUrls: string[] = [];
       for (const p of photos) {
-        if (p.url) { uploadedUrls.push(p.url); continue; }
-        try {
-          const ext = p.uri.split(".").pop() ?? "jpg";
-          const url = await uploadPhoto({ uri: p.uri, name: `photo_${Date.now()}.${ext}`, type: `image/${ext}` });
-          uploadedUrls.push(url);
-        } catch { /* bo qua neu upload anh that bai */ }
+        if (p.url) {
+          uploadedUrls.push(p.url);
+          continue;
+        }
+        const rawExt = (p.mimeType?.split("/")[1] ?? p.uri.split(".").pop() ?? "jpg")
+          .toLowerCase()
+          .replace("jpeg", "jpg");
+        const safeExt = ["jpg", "png", "webp", "heic"].includes(rawExt) ? rawExt : "jpg";
+        const url = await uploadPhoto({
+          uri: p.uri,
+          name: p.fileName ?? `photo_${Date.now()}.${safeExt}`,
+          type: p.mimeType ?? (safeExt === "jpg" ? "image/jpeg" : `image/${safeExt}`),
+          base64: p.base64 ?? null,
+        });
+        uploadedUrls.push(url);
       }
       const created = await createOrder({
         serviceId: service.id,
@@ -166,7 +216,7 @@ export default function ConfirmScreen() {
       setCurrentOrder(order);
       router.replace("/(customer)/searching");
     } catch (e) {
-      const msg = e instanceof ApiError ? e.message : "Không gửi được yêu cầu.";
+      const msg = e instanceof ApiError ? e.message : "Không gửi được yêu cầu hoặc ảnh đính kèm.";
       Toast.show({ type: "error", text1: "Lỗi", text2: msg });
     } finally {
       setSubmitting(false);
@@ -299,11 +349,20 @@ export default function ConfirmScreen() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Ionicons name="camera-outline" size={16} color="#5F6B7A" accessible={false} /><Text style={s.sectionLabel}>Ảnh hiện trường</Text></View>
               <Text style={s.count}>{photos.length}/{MAX_PHOTOS}</Text>
             </View>
-            <Text style={s.photoHint}>Chụp lỗi xe để thợ chuẩn bị đúng đồ nghề</Text>
+            <Text style={s.photoHint}>Chụp lỗi xe để thợ chuẩn bị đúng đồ nghề (chạm ảnh để phóng to)</Text>
             <View style={s.photoRow}>
-              {photos.map((p) => (
+              {photos.map((p, idx) => (
                 <View key={p.id} style={s.photoThumb}>
-                  <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  <TouchableOpacity
+                    accessibilityLabel={`Xem phóng to ảnh ${idx + 1}`}
+                    style={StyleSheet.absoluteFill}
+                    onPress={() => setPreviewPhotoIdx(idx)}
+                  >
+                    <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                    <View style={s.photoZoomHint}>
+                      <Ionicons name="search" size={11} color="#FFF" />
+                    </View>
+                  </TouchableOpacity>
                   <TouchableOpacity accessibilityLabel="Xóa ảnh" style={s.photoRemove} onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}>
                     <Ionicons name="close" size={14} color="#FFF" />
                   </TouchableOpacity>
@@ -317,6 +376,14 @@ export default function ConfirmScreen() {
               )}
             </View>
           </View>
+
+          <ImagePreviewModal
+            visible={previewPhotoIdx !== null}
+            urls={photos.map((p) => p.uri)}
+            initialIndex={previewPhotoIdx ?? 0}
+            title="Ảnh sự cố đính kèm"
+            onClose={() => setPreviewPhotoIdx(null)}
+          />
 
           {/* Phí call-out */}
           <View style={s.feeCard}>
@@ -389,6 +456,7 @@ const s = StyleSheet.create({
   photoHint: { fontSize: 12, color: "#5F6B7A", lineHeight: 18 },
   photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   photoThumb: { width: 64, height: 64, borderRadius: 10, overflow: "hidden", backgroundColor: "#E0E0E0" },
+  photoZoomHint: { position: "absolute", bottom: 3, right: 3, width: 18, height: 18, borderRadius: 9, backgroundColor: "rgba(15,23,42,0.7)", alignItems: "center", justifyContent: "center" },
   photoRemove: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
   addPhoto: { width: 64, height: 64, borderRadius: 10, borderWidth: 1.5, borderColor: customerPalette.accent, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 2 },
   addPhotoText: { fontSize: 12, fontWeight: "700", color: customerPalette.accent },
