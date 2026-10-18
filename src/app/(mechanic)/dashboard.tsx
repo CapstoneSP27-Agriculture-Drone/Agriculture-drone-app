@@ -21,6 +21,7 @@ import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 import { currentPartnerPosition, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
 import { usePartnerPolling } from "../../hooks/use-partner-polling";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
+import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
 
 const partnerPalette = AuthPalettes.partner;
 const OFFER_WINDOW_SECS = 90;
@@ -175,14 +176,24 @@ export default function MechanicDashboardScreen() {
           <View style={s.jobsCard}>
             <Text style={s.jobsTitle}>Đơn đang thực hiện</Text>
             {jobs.map((job) => (
-              <TouchableOpacity key={job.assignmentId} style={s.jobRow} onPress={() => handleOpenJob(job)} activeOpacity={0.8}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.jobName}>{job.serviceName}</Text>
-                  <Text style={s.jobMeta}>{job.orderCode}</Text>
-                  <Text style={s.jobMeta} numberOfLines={1}>{job.addressText}</Text>
-                </View>
-                <Text style={s.jobStatus}>{PARTNER_ORDER_STATUS_LABEL[job.orderStatus] ?? job.orderStatus}</Text>
-              </TouchableOpacity>
+              <View key={job.assignmentId} style={s.jobItemBox}>
+                <TouchableOpacity style={s.jobRow} onPress={() => handleOpenJob(job)} activeOpacity={0.8}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.jobName}>{job.serviceName}</Text>
+                    <Text style={s.jobMeta}>{job.orderCode}</Text>
+                    <Text style={s.jobMeta} numberOfLines={1}>{job.addressText}</Text>
+                  </View>
+                  <Text style={s.jobStatus}>{PARTNER_ORDER_STATUS_LABEL[job.orderStatus] ?? job.orderStatus}</Text>
+                </TouchableOpacity>
+                {(job.photoUrls?.length ?? 0) > 0 && (
+                  <OrderPhotoGallery
+                    photoUrls={job.photoUrls}
+                    label="Ảnh sự cố đính kèm"
+                    thumbSize={62}
+                    accentColor={partnerPalette.accent}
+                  />
+                )}
+              </View>
             ))}
           </View>
         )}
@@ -244,13 +255,21 @@ export default function MechanicDashboardScreen() {
               </View>
             </View>
 
-            {/* Route */}
+            {/* Route + Note + Scene Photos */}
             <View style={s.routeBox}>
               <Ionicons name="navigate" size={18} color={partnerPalette.accent} />
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, gap: 4 }}>
                 <Text style={s.routeRound}>Vòng phát {offer.roundNo}</Text>
                 <Text style={s.routeAddr} numberOfLines={2}>{offer.addressText}</Text>
                 {!!offer.note && <Text style={s.routeNote}>"{offer.note}"</Text>}
+                {(offer.photoUrls?.length ?? 0) > 0 && (
+                  <OrderPhotoGallery
+                    photoUrls={offer.photoUrls}
+                    label="Ảnh hiện trường khách gửi"
+                    thumbSize={72}
+                    accentColor={partnerPalette.accent}
+                  />
+                )}
               </View>
             </View>
 
@@ -337,7 +356,8 @@ const s = StyleSheet.create({
   acceptBtnText: { fontSize: 15, fontWeight: "700", color: "#FFF" },
   jobsCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 14, gap: 10, borderWidth: 1, borderColor: "#E0E0E0" },
   jobsTitle: { fontSize: 14, fontWeight: "700", color: "#212121" },
-  jobRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12 },
+  jobItemBox: { backgroundColor: "#F5F5F5", borderRadius: 12, padding: 12, gap: 6 },
+  jobRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   jobName: { fontSize: 14, fontWeight: "700", color: "#212121" },
   jobMeta: { fontSize: 12, color: "#5F6B7A" },
   jobStatus: { fontSize: 12, fontWeight: "700", color: "#2E7D32", backgroundColor: "#E8F5E9", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },

@@ -10,6 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { OsmMapView, OsmMapViewHandle } from "../../components/OsmMapView";
+import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
 
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
@@ -161,6 +162,16 @@ export default function TrackingScreen() {
               {!!mechanicPhone && <Text style={s.mechRatingCount}>{mechanicPhone}</Text>}
             </View>
           </View>
+
+          {/* Scene photos attached by customer */}
+          {(live?.photoUrls?.length ?? 0) > 0 && (
+            <OrderPhotoGallery
+              photoUrls={live?.photoUrls}
+              label="Ảnh sự cố đính kèm"
+              thumbSize={70}
+              accentColor={customerPalette.accent}
+            />
+          )}
 
           {/* Action buttons */}
           {!!mechanicPhone && (

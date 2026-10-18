@@ -3,10 +3,11 @@
  * Đơn thật thợ vừa nhận: bản đồ điểm đến, liên hệ khách, "Đã tới nơi" → bắt đầu kiểm tra xe.
  */
 import { useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator, Image } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Linking, Alert, ActivityIndicator } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OsmMapView } from "../../components/OsmMapView";
+import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Toast from "react-native-toast-message";
@@ -128,20 +129,15 @@ export default function MechanicNavigationScreen() {
         {/* Note + scene photos */}
         <View style={s.destBox}>
           <Ionicons name="create-outline" size={18} color={partnerPalette.accent} />
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, gap: 4 }}>
             <Text style={s.destLabel}>Ghi chú của khách</Text>
             <Text style={s.destAddr}>{live.note || "—"}</Text>
-            {(live.photoUrls?.length ?? 0) > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  {(live.photoUrls ?? []).map((u) => (
-                    <TouchableOpacity accessibilityLabel="Xem ảnh hiện trường" key={u} onPress={() => Linking.openURL(u)}>
-                      <Image source={{ uri: u }} style={s.photo} />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-            )}
+            <OrderPhotoGallery
+              photoUrls={live.photoUrls}
+              label="Ảnh hiện trường khách gửi"
+              thumbSize={76}
+              accentColor={partnerPalette.accent}
+            />
           </View>
         </View>
 
