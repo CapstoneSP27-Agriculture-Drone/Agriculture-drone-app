@@ -35,6 +35,7 @@ import { useAuth } from '../../stores/AuthContext';
 import { ServiceItem } from '../../types';
 import { Coords, GeoError, getCurrentPosition, reverseGeocode } from '../../domain/geo';
 import { fetchServices } from '../../api/services';
+import { useCustomerNavigation, useCustomerTabScroll } from '../../stores/CustomerNavigationContext';
 
 type LocationStatus = 'idle' | 'locating' | 'ready' | 'denied' | 'unsupported';
 
@@ -115,6 +116,8 @@ const DEFAULT_MAP_REGION = {
 
 export default function HomeScreen() {
     const layout = useResponsiveLayout();
+    const { onScroll, bottomPadding } = useCustomerTabScroll();
+    const { measureRescue, setTutorialActive } = useCustomerNavigation();
     const { tutorial } = useLocalSearchParams<{ tutorial?: string }>();
     const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
     const activeOrder = currentOrder && !isTerminal(currentOrder.status) ? currentOrder : null;
@@ -151,17 +154,21 @@ export default function HomeScreen() {
         });
 
     const startTutorial = useCallback(async () => {
+        setTutorialActive(true);
         // Cuộn lên đầu để toạ độ đo được khớp với những gì người dùng thấy
         pageScrollRef.current?.scrollTo({ y: 0, animated: false });
         await new Promise((r) => setTimeout(r, 80));
-        const [location, services, promo] = await Promise.all([
+        const [location, services, promo, sos] = await Promise.all([
             measureRef(locationBlockRef, layout.gutter, 14),
             measureRef(servicesHeaderRef),
             measureRef(bannerWrapperRef),
+            measureRescue(),
         ]);
-        setTutorialRects({ location, services, promo });
+        setTutorialRects({ location, services, promo, sos });
         setShowTutorial(true);
-    }, [layout.gutter]);
+    }, [layout.gutter, measureRescue, setTutorialActive]);
+
+    useEffect(() => () => setTutorialActive(false), [setTutorialActive]);
 
     useEffect(() => {
         if (tutorial) {
@@ -346,7 +353,9 @@ export default function HomeScreen() {
         <SafeAreaView style={styles.safe} edges={['top']}>
             <ScrollView
                 ref={pageScrollRef}
-                contentContainerStyle={[styles.scroll, layout.contentStyle]}
+                contentContainerStyle={[styles.scroll, layout.contentStyle, { paddingBottom: bottomPadding }]}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 contentInsetAdjustmentBehavior="never"
                 nestedScrollEnabled
@@ -587,7 +596,11 @@ export default function HomeScreen() {
             <CustomerTutorialModal
                 visible={showTutorial}
                 rects={tutorialRects}
-                onClose={() => setShowTutorial(false)}
+                measureSos={measureRescue}
+                onClose={() => {
+                    setShowTutorial(false);
+                    setTutorialActive(false);
+                }}
             />
         </SafeAreaView>
     );

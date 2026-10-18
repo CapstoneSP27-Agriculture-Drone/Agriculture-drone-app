@@ -83,6 +83,27 @@ export const getOrder = (id: string) => api<Order>(`/orders/${id}`);
 export const getOrderStatus = (id: string) =>
   api<{ id: string; orderCode: string; status: OrderStatus; version: number }>(`/orders/${id}/status`);
 export const listMyOrders = () => api<Order[]>('/orders');
+export const getActiveOrder = async () => (await api<Order | undefined>('/orders/active')) ?? null;
+
+export interface OrderHistoryItem {
+  id: string;
+  orderCode: string;
+  status: OrderStatus;
+  serviceId: string;
+  serviceName: string;
+  addressText: string;
+  createdAt: string;
+  partnerName: string | null;
+  totalAmount: number;
+}
+export interface OrderHistoryPage {
+  items: OrderHistoryItem[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+}
+export const listOrderHistory = (page = 0, status?: 'COMPLETED' | 'CANCELLED') =>
+  api<OrderHistoryPage>(`/orders/history?page=${page}&size=20${status ? `&status=${status}` : ''}`);
 export const cancelOrder = (id: string, reason: string) =>
   api<Order>(`/orders/${id}/cancel`, { method: 'POST', body: { reason } });
 export const approveQuote = (orderId: string, quoteId: string) =>

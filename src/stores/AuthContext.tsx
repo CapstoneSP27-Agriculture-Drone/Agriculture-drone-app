@@ -30,7 +30,7 @@ import {
   Order,
   getOrder,
   getOrderStatus,
-  listMyOrders,
+  getActiveOrder,
   cancelOrder,
   confirmOrder,
   createOrder,
@@ -332,24 +332,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const task = (async (): Promise<Order | null> => {
         try {
-          const raw = await listMyOrders();
-          const orders: Order[] = Array.isArray(raw)
-            ? raw
-            : Array.isArray((raw as unknown as { content?: Order[] })?.content)
-              ? (raw as unknown as { content: Order[] }).content
-              : Array.isArray((raw as unknown as { data?: Order[] })?.data)
-                ? (raw as unknown as { data: Order[] }).data
-                : [];
-          const active = orders.find((o) => o && o.status && !isTerminal(o.status));
-          if (active) {
-            let full = active;
-            try {
-              full = await getOrder(active.id);
-            } catch {
-              // Giữ bản tóm tắt nếu getOrder chi tiết tạm lỗi mạng
-            }
-            applyCurrentOrder((prev) => (ordersEqual(prev, full) ? prev : full), explicitUserId);
-            return full;
+          const active = await getActiveOrder();
+          if (active && !isTerminal(active.status)) {
+            applyCurrentOrder((prev) => (ordersEqual(prev, active) ? prev : active), explicitUserId);
+            return active;
           }
           // Server xác nhận không còn đơn active -> xóa khỏi RAM & xóa cache trong SecureStore
           const targetUid = explicitUserId ?? userIdRef.current;

@@ -21,6 +21,7 @@ import { customerRouteFor, CUSTOMER_WATCH_SEGMENTS } from '../../domain/order-ro
 import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
 import { isAdminAccount, useAuth } from '../../stores/AuthContext';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
+import { CustomerNavigationProvider, useCustomerNavigation } from '../../stores/CustomerNavigationContext';
 
 function showActiveOrderAlert(activeOrder: Order) {
     const target = customerRouteFor(activeOrder.status);
@@ -53,6 +54,7 @@ function CustomerTabBar({
     insets: { bottom: number };
 }) {
     const layout = useResponsiveLayout();
+    const { offset, rescueRef } = useCustomerNavigation();
     const pathname = usePathname();
     const { currentOrder, isCheckingActiveOrder, refreshCustomerOrder } = useAuth();
     const [checkingRescue, setCheckingRescue] = useState(false);
@@ -76,6 +78,9 @@ function CustomerTabBar({
 
     const indicatorStyle = useAnimatedStyle(() => ({
         transform: [{ translateX: indicatorX.get() }],
+    }));
+    const barStyle = useAnimatedStyle(() => ({
+        transform: [{ translateY: offset.get() }],
     }));
 
     const hideTabBar = [
@@ -113,8 +118,8 @@ function CustomerTabBar({
     };
 
     return (
-        <View style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-            <View style={[styles.tabBarRow, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
+        <Animated.View pointerEvents="box-none" style={[styles.tabBarOuter, { paddingBottom: Math.max(insets.bottom, 8) }, barStyle]}>
+            <View pointerEvents="box-none" style={[styles.tabBarRow, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
                 <View
                     style={[styles.primaryNav, { height: layout.isCompact ? 70 : 66 }]}
                     onLayout={(event) => setPrimaryWidth(event.nativeEvent.layout.width)}
@@ -154,23 +159,25 @@ function CustomerTabBar({
                     })}
                 </View>
 
-                <TouchableOpacity
-                    style={styles.rescueNav}
-                    onPress={() => void handlePressRescue()}
-                    activeOpacity={0.86}
-                    accessibilityRole="button"
-                    accessibilityLabel="Cứu hộ khẩn cấp"
-                >
-                    <View style={styles.rescueFab}>
-                        {checkingRescue ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                            <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
-                        )}
-                    </View>
-                </TouchableOpacity>
+                <View ref={rescueRef} collapsable={false}>
+                    <TouchableOpacity
+                        style={styles.rescueNav}
+                        onPress={() => void handlePressRescue()}
+                        activeOpacity={0.86}
+                        accessibilityRole="button"
+                        accessibilityLabel="Cứu hộ khẩn cấp"
+                    >
+                        <View style={styles.rescueFab}>
+                            {checkingRescue ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                                <MaterialCommunityIcons name="alarm-light" size={27} color="#FFFFFF" />
+                            )}
+                        </View>
+                    </TouchableOpacity>
+                </View>
             </View>
-        </View>
+        </Animated.View>
     );
 }
 
@@ -220,11 +227,13 @@ export default function CustomerLayout() {
         return <Redirect href="/(mechanic)/admin-kyc" />;
     }
     return (
+        <CustomerNavigationProvider>
         <Tabs
             tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}
             screenOptions={{
                 headerShown: false,
                 animation: 'none',
+                tabBarStyle: { position: 'absolute', backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
             }}
         >
             <Tabs.Screen
@@ -265,11 +274,16 @@ export default function CustomerLayout() {
             <Tabs.Screen name="support" options={{ href: null }} />
             <Tabs.Screen name="account-info" options={{ href: null }} />
         </Tabs>
+        </CustomerNavigationProvider>
     );
 }
 
 const styles = StyleSheet.create({
     tabBarOuter: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
         backgroundColor: 'transparent',
         paddingTop: 8,
         zIndex: 10,

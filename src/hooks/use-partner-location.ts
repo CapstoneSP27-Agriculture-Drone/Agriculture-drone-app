@@ -29,6 +29,36 @@ export async function currentPartnerPosition(): Promise<LatLng | null> {
   }
 }
 
+/** Accept must not wait indefinitely for a GPS fix. The server can use its saved partner position. */
+export async function currentPartnerPositionForAccept(maxWaitMs = 1500): Promise<LatLng | null> {
+  if (!PARTNER_GPS_ENABLED) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const locate = async (): Promise<LatLng | null> => {
+    try {
+      // Permissions are requested when going online, not while an offer is expiring.
+      const permission = await Location.getForegroundPermissionsAsync();
+      if (permission.status !== 'granted') return null;
+      const cached = await Location.getLastKnownPositionAsync({ maxAge: 15_000, requiredAccuracy: 100 })
+        .catch(() => null);
+      const position = cached ?? await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        mayShowUserSettingsDialog: false,
+      });
+      return { lat: position.coords.latitude, lng: position.coords.longitude };
+    } catch {
+      return null;
+    }
+  };
+  try {
+    return await Promise.race([
+      locate(),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), maxWaitMs); }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** Gui vi tri dinh ky khi `online`; chi chay luc app dang mo. */
 export function usePartnerLocationPing(online: boolean): void {
   useEffect(() => {

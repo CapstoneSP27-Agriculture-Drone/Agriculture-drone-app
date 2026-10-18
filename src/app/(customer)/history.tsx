@@ -1,18 +1,20 @@
-import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 
 import { AuthPalettes } from '../../constants/theme';
 import { useResponsiveLayout } from '../../hooks/use-responsive-layout';
 import { formatVND } from '../../domain/money';
 import { ORDER_STATUS_LABEL, isTerminal } from '../../domain/status';
 import { customerRouteFor } from '../../domain/order-route';
-import { Order, listMyOrders } from '../../api/orders';
+import { getOrder, OrderHistoryItem } from '../../api/orders';
 import { useAuth } from '../../stores/AuthContext';
 import { EmptyState, Skeleton } from '../../ui/states';
+import { useCustomerTabScroll } from '../../stores/CustomerNavigationContext';
+import { useOrderHistory } from '../../hooks/use-order-history';
 
 const customer = AuthPalettes.customer;
 
@@ -38,44 +40,40 @@ const safeFormatDate = (val?: unknown): string => {
   }
 };
 
-const amountOf = (o?: Order | null): number => {
+const amountOf = (o?: OrderHistoryItem | null): number => {
   if (!o) return 0;
-  const amt = o.quote && o.quote.status === 'APPROVED' ? o.quote.totalAmount : o.payment ? o.payment.amount : o.callOutFee;
+  const amt = o.totalAmount;
   return typeof amt === 'number' && !isNaN(amt) ? amt : 0;
 };
 
 export default function HistoryScreen() {
   const layout = useResponsiveLayout();
+  const { onScroll, bottomPadding } = useCustomerTabScroll();
   const { setCurrentOrder } = useAuth();
   const [filter, setFilter] = useState<'ALL' | 'COMPLETED' | 'CANCELLED'>('ALL');
-  const [all, setAll] = useState<Order[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [openingOrderId, setOpeningOrderId] = useState<string | null>(null);
+  const { items: all, error, refresh: load, loadMore, refreshing, loadingMore, hasNext } =
+    useOrderHistory(filter === 'ALL' ? undefined : filter);
+  const orders = all ?? [];
 
-  const load = useCallback(() => {
-    setError(null);
-    listMyOrders()
-      .then((raw) => {
-        const list: Order[] = Array.isArray(raw)
-          ? raw
-          : Array.isArray((raw as unknown as { content?: Order[] })?.content)
-            ? (raw as unknown as { content: Order[] }).content
-            : Array.isArray((raw as unknown as { data?: Order[] })?.data)
-              ? (raw as unknown as { data: Order[] }).data
-              : [];
-        setAll(list);
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Không tải được lịch sử.'));
-  }, []);
-  useFocusEffect(load);
-
-  const list = Array.isArray(all) ? all : [];
-  const orders = list.filter((order) => order && (filter === 'ALL' || order.status === filter));
-
-  const openOrder = (order: Order) => {
+  const openOrder = async (order: OrderHistoryItem) => {
+    if (openingOrderId) return;
     if (!isTerminal(order.status)) {
-      setCurrentOrder(order);
-      const target = customerRouteFor(order.status);
-      if (target) router.push(target);
+      setOpeningOrderId(order.id);
+      try {
+        const full = await getOrder(order.id);
+        if (isTerminal(full.status)) {
+          router.push({ pathname: '/(customer)/order-detail', params: { id: full.id } });
+        } else {
+          setCurrentOrder(full);
+          const target = customerRouteFor(full.status);
+          if (target) router.push(target);
+        }
+      } catch (failure) {
+        Alert.alert('Không mở được đơn', failure instanceof Error ? failure.message : 'Vui lòng thử lại.');
+      } finally {
+        setOpeningOrderId(null);
+      }
       return;
     }
     router.push({ pathname: '/(customer)/order-detail', params: { id: order.id } });
@@ -86,9 +84,15 @@ export default function HistoryScreen() {
       <FlatList
         data={orders}
         keyExtractor={(order) => order.id}
-        contentContainerStyle={[styles.list, layout.paddedContentStyle]}
+        contentContainerStyle={[styles.list, layout.paddedContentStyle, { paddingBottom: bottomPadding }]}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
+        refreshing={refreshing && all !== null}
+        onRefresh={load}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.35}
         ListHeaderComponent={
           <>
             <View style={styles.header}>
@@ -128,6 +132,14 @@ export default function HistoryScreen() {
             />
           )
         }
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator color={customer.accent} style={{ padding: 16 }} />
+            : all !== null && (hasNext || error) ? (
+              <TouchableOpacity onPress={error ? load : loadMore} style={{ paddingVertical: 16, alignItems: 'center' }}>
+                <Text style={styles.emptySub}>{error ? 'Tải thêm chưa thành công. Chạm để thử lại.' : 'Xem thêm lịch sử'}</Text>
+              </TouchableOpacity>
+            ) : null
+        }
         renderItem={({ item }) => {
           if (!item) return null;
           const status = item.status ?? 'CANCELLED';
@@ -135,7 +147,7 @@ export default function HistoryScreen() {
           const date = safeFormatDate(item.createdAt);
           const total = amountOf(item);
           return (
-            <TouchableOpacity style={styles.card} onPress={() => openOrder(item)}>
+            <TouchableOpacity style={styles.card} onPress={() => void openOrder(item)} disabled={openingOrderId !== null}>
               <View style={styles.cardTop}>
                 <View style={styles.serviceIcon}><Ionicons name="construct-outline" size={20} color={customer.accent} /></View>
                 <View style={styles.cardCopy}>
@@ -151,7 +163,7 @@ export default function HistoryScreen() {
                 <Text style={styles.address} numberOfLines={1}>{item.addressText}</Text>
               </View>
               <View style={[styles.cardBottom, layout.isCompact && { flexWrap: 'wrap' }]}>
-                <Text style={styles.partnerName}>{item.partner?.fullName ? `Thợ: ${item.partner.fullName}` : 'Không có thợ nhận đơn'}</Text>
+                <Text style={styles.partnerName}>{item.partnerName ? `Thợ: ${item.partnerName}` : 'Không có thợ nhận đơn'}</Text>
                 <View style={styles.amountBox}>
                   {total > 0 && <Text style={styles.amount}>{formatVND(total)}</Text>}
                   <Text style={styles.date}>{date}</Text>

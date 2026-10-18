@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tap as TouchableOpacity } from '../ui/Tap';
@@ -71,12 +71,6 @@ const STEPS: TutorialStep[] = [
     },
 ];
 
-// Nút SOS nằm trong layout tab nên Home không đo được -> ước lượng theo màn hình.
-// Nếu lệch, chỉnh 3 hằng số này.
-const SOS_SIZE = 58;
-const SOS_RIGHT = 16;
-const SOS_BOTTOM_EXTRA = 0; // cộng thêm nếu nút nằm cao hơn mép dưới safe area
-
 const HOLE_PAD = 6;
 const GAP = 10;
 const ARROW = 10;
@@ -86,19 +80,38 @@ interface Props {
     visible: boolean;
     onClose: () => void;
     rects?: TutorialRects;
+    measureSos?: () => Promise<Rect | undefined>;
 }
 
-export function CustomerTutorialModal({ visible, onClose, rects }: Props) {
-    const { width, height } = useWindowDimensions();
+export function CustomerTutorialModal(props: Props) {
+    return props.visible ? <TutorialOverlay {...props} /> : null;
+}
+
+function TutorialOverlay({ onClose, rects, measureSos }: Props) {
+    const window = useWindowDimensions();
     const insets = useSafeAreaInsets();
     const [stepIndex, setStepIndex] = useState(0);
     const [cardH, setCardH] = useState(150);
+    const overlayRef = useRef<View>(null);
+    const [overlayFrame, setOverlayFrame] = useState<Rect | null>(null);
+    const [sosRect, setSosRect] = useState<Rect>();
+    const width = overlayFrame?.width ?? window.width;
+    const height = overlayFrame?.height ?? window.height;
+
+    const measureOverlay = useCallback(() => {
+        overlayRef.current?.measureInWindow((x, y, width, height) => {
+            if (width > 0 && height > 0) setOverlayFrame({ x, y, width, height });
+        });
+    }, []);
 
     useEffect(() => {
-        if (visible) setStepIndex(0);
-    }, [visible]);
-
-    if (!visible) return null;
+        if (STEPS[stepIndex].target !== 'sos' || !measureSos) return;
+        let cancelled = false;
+        void measureSos().then((rect) => {
+            if (!cancelled) setSosRect(rect);
+        });
+        return () => { cancelled = true; };
+    }, [stepIndex, measureSos, window.width, window.height]);
 
     const step = STEPS[stepIndex];
     const isLast = stepIndex === STEPS.length - 1;
@@ -111,22 +124,16 @@ export function CustomerTutorialModal({ visible, onClose, rects }: Props) {
     const handleNext = () => (isLast ? void handleFinish() : setStepIndex((i) => i + 1));
 
     // ── Vùng được làm sáng ───────────────────────────────────────────────────
-    const raw: Rect | undefined =
-        step.target === 'sos'
-            ? rects?.sos ?? {
-            x: width - SOS_RIGHT - SOS_SIZE,
-            y: height - insets.bottom - SOS_BOTTOM_EXTRA - SOS_SIZE,
-            width: SOS_SIZE,
-            height: SOS_SIZE,
-        }
-            : rects?.[step.target];
-
-    const hole = raw && {
-        x: Math.max(4, raw.x - HOLE_PAD),
-        y: Math.max(0, raw.y - HOLE_PAD),
-        w: Math.min(width - 8, raw.width + HOLE_PAD * 2),
-        h: raw.height + HOLE_PAD * 2,
-    };
+    const raw = step.target === 'sos' ? sosRect ?? rects?.sos : rects?.[step.target];
+    // Both measurements use window coordinates; subtract the modal's measured origin.
+    // Its actual bounds may differ from useWindowDimensions on edge-to-edge Android.
+    const left = raw ? Math.max(4, raw.x - (overlayFrame?.x ?? 0) - HOLE_PAD) : 0;
+    const top = raw ? Math.max(0, raw.y - (overlayFrame?.y ?? 0) - HOLE_PAD) : 0;
+    const right = raw ? Math.min(width - 4, raw.x - (overlayFrame?.x ?? 0) + raw.width + HOLE_PAD) : 0;
+    const bottom = raw ? Math.min(height, raw.y - (overlayFrame?.y ?? 0) + raw.height + HOLE_PAD) : 0;
+    const hole = raw && right > left && bottom > top
+        ? { x: left, y: top, w: right - left, h: bottom - top }
+        : undefined;
 
     // ── Vị trí thẻ + mũi tên ─────────────────────────────────────────────────
     const cardW = Math.min(width - 32, 300);
@@ -151,12 +158,12 @@ export function CustomerTutorialModal({ visible, onClose, rects }: Props) {
 
         const cx = hole.x + hole.w / 2;
         arrowLeft = Math.min(Math.max(cx - ARROW, cardLeft + 14), cardLeft + cardW - 14 - ARROW * 2);
-        arrowTop = placeBelow ? holeBottom + GAP : cardTop + cardH;
+        arrowTop = placeBelow ? cardTop - ARROW : cardTop + cardH;
     }
 
     return (
-        <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => void handleFinish()}>
-            <View style={StyleSheet.absoluteFill}>
+        <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onShow={measureOverlay} onRequestClose={() => void handleFinish()}>
+            <View ref={overlayRef} collapsable={false} onLayout={measureOverlay} style={StyleSheet.absoluteFill} accessibilityViewIsModal>
                 {/* Lớp tối: 4 mảnh quanh lỗ sáng (chạm vào vùng sáng bị chặn, tránh bấm nhầm) */}
                 {hole ? (
                     <>
@@ -166,7 +173,7 @@ export function CustomerTutorialModal({ visible, onClose, rects }: Props) {
                         <View style={[styles.dim, { top: hole.y, left: hole.x + hole.w, right: 0, height: hole.h }]} />
                         <View
                             pointerEvents="none"
-                            style={[styles.ring, { top: hole.y, left: hole.x, width: hole.w, height: hole.h }]}
+                            style={[styles.ring, { top: hole.y, left: hole.x, width: hole.w, height: hole.h, borderRadius: step.target === 'sos' ? hole.w / 2 : 16 }]}
                         />
                     </>
                 ) : (

@@ -77,9 +77,9 @@ export default function TrackingScreen() {
 
   return (
     <SafeAreaView key={live?.id ?? "tracking-empty"} style={s.safe}>
-      <ScrollView contentContainerStyle={[layout.contentStyle, { paddingBottom: layout.bottomSpace }]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[s.content, layout.contentStyle]} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         {/* Bản đồ: vị trí khách + thợ (nếu BE đã có toạ độ) */}
-        <View style={[s.mapBox, { height: layout.mapHeight }]}>
+        <View style={[s.mapBox, { flexBasis: layout.mapHeight, minHeight: layout.mapHeight }]}>
           <OsmMapView
             ref={mapRef}
             style={StyleSheet.absoluteFill}
@@ -183,16 +183,22 @@ export default function TrackingScreen() {
           )}
 
           {/* Action buttons */}
-          {!!mechanicPhone && (
-            <TouchableOpacity style={s.callBtn} onPress={() => Linking.openURL(`tel:${mechanicPhone}`)}>
-              <Ionicons name="call" size={22} color="#FFF" />
-              <Text style={s.callBtnText}>Gọi cho thợ</Text>
+          <View style={s.actions}>
+            {!!mechanicPhone && (
+              <TouchableOpacity style={s.callBtn} onPress={() => Linking.openURL(`tel:${mechanicPhone}`)}>
+                <Ionicons name="call" size={22} color="#FFF" />
+                <Text style={s.callBtnText}>Gọi cho thợ</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={s.cancelBtn}
+              onPress={handleCancel}
+              accessibilityRole="button"
+              accessibilityLabel="Hủy yêu cầu cứu hộ"
+            >
+              <Ionicons name="close-circle-outline" size={20} color="#B42318" />
+              <Text style={s.cancelText}>Hủy yêu cầu cứu hộ</Text>
             </TouchableOpacity>
-          )}
-
-          {/* Cancel link */}
-          <View style={s.footRow}>
-            <TouchableOpacity onPress={handleCancel}><Text style={s.cancelText}>Hủy yêu cầu cứu hộ</Text></TouchableOpacity>
           </View>
         </View>
       </ScrollView>
@@ -201,14 +207,15 @@ export default function TrackingScreen() {
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F8F9FA" },
-  mapBox: { height: 260, backgroundColor: "#BBDEFB", position: "relative", alignItems: "center", justifyContent: "center" },
+  safe: { flex: 1, backgroundColor: "#FFF" },
+  content: { flexGrow: 1 },
+  mapBox: { flexGrow: 1, flexShrink: 0, backgroundColor: "#BBDEFB", position: "relative", alignItems: "center", justifyContent: "center" },
   etaPill: { position: "absolute", top: 16, left: 16, right: 60, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,255,255,0.95)", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
   liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#2E7D32" },
   etaText: { fontSize: 14, fontWeight: "700", color: "#212121" },
   addrPill: { position: "absolute", bottom: 12, left: 12, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "80%" },
   addrPillText: { fontSize: 12, color: "#424242", fontWeight: "500" },
-  sheet: { backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -16, padding: 16, gap: 14, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 12, elevation: 6 },
+  sheet: { flexShrink: 0, backgroundColor: "#FFF", borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -16, padding: 16, gap: 14, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 12, elevation: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   subLabel: { fontSize: 12, color: customerPalette.accent, fontWeight: "700", textTransform: "uppercase" },
   etaBig: { fontSize: 24, fontWeight: "800", color: "#212121" },
@@ -229,8 +236,9 @@ const s = StyleSheet.create({
   mechInitialText: { fontSize: 24, fontWeight: "800", color: customerPalette.accent },
   mechName: { flexShrink: 1, fontSize: 17, fontWeight: "700", color: "#212121" },
   mechRatingCount: { fontSize: 12, color: "#5F6B7A", fontWeight: "400" },
-  callBtn: { flex: 1, minHeight: 52, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  actions: { gap: 10 },
+  callBtn: { minHeight: 52, padding: 12, backgroundColor: customerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   callBtnText: { flexShrink: 1, textAlign: 'center', fontSize: 15, fontWeight: "700", color: "#FFF" },
-  footRow: { flexDirection: "row", justifyContent: "flex-start", alignItems: "center" },
-  cancelText: { fontSize: 13, color: "#5F6B7A" },
+  cancelBtn: { minHeight: 48, padding: 12, borderWidth: 1, borderColor: "#FECDCA", backgroundColor: "#FFF5F5", borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  cancelText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: "700", color: "#B42318" },
 });

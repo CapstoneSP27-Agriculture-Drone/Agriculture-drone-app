@@ -19,7 +19,7 @@ import { getOrder, Order } from "../../api/orders";
 import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
-import { currentPartnerPosition, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
+import { currentPartnerPosition, currentPartnerPositionForAccept, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
 import { usePartnerPolling } from "../../hooks/use-partner-polling";
 import PartnerBottomNav from "../../components/PartnerBottomNav";
 import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
@@ -93,17 +93,25 @@ export default function MechanicDashboardScreen() {
     if (!offer || accepting) return;
     setAccepting(true);
     setLiveError(null);
-    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const startedAt = Date.now();
+    const timings: Record<string, number> = {};
     try {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // Moc tinh phi di chuyen = vi tri tho luc bam nhan: GPS that neu co, neu khong BE dung vi tri da luu.
-      const pos = await currentPartnerPosition();
+      const pos = await currentPartnerPositionForAccept();
+      timings.gpsMs = Date.now() - startedAt;
+      const acceptStarted = Date.now();
       const accepted = await acceptOffer(offer.assignmentId, pos ?? undefined);
+      timings.acceptApiMs = Date.now() - acceptStarted;
+      const detailStarted = Date.now();
       const fullOrder = await getOrder(accepted.orderId);
+      timings.detailApiMs = Date.now() - detailStarted;
       await openOrder(fullOrder);
       void refreshPartner();
     } catch (e: unknown) {
       setLiveError(e instanceof Error ? e.message : "Không nhận được đơn.");
     } finally {
+      if (__DEV__) console.info('[accept-order]', { ...timings, totalMs: Date.now() - startedAt });
       setAccepting(false);
     }
   };

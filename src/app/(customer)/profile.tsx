@@ -13,11 +13,13 @@ import { useAuth } from '../../stores/AuthContext';
 import { InvitationsCard } from '../../components/InvitationsCard';
 import { DemoBotStatus, getDemoBotStatus, toggleDemoBot } from '../../api/demo-bot';
 import { resetCustomerTutorial } from '../../components/CustomerTutorialModal';
+import { useCustomerTabScroll } from '../../stores/CustomerNavigationContext';
 
 const customer = AuthPalettes.customer;
 
 export default function ProfileScreen() {
     const layout = useResponsiveLayout();
+    const { onScroll, bottomPadding } = useCustomerTabScroll();
     const { user, handleLogout: logout, refreshAccount } = useAuth();
     const [botStatus, setBotStatus] = useState<DemoBotStatus | null>(null);
     const [togglingBot, setTogglingBot] = useState(false);
@@ -77,7 +79,13 @@ export default function ProfileScreen() {
 
     return (
         <SafeAreaView style={styles.safe} edges={['top']}>
-            <ScrollView contentContainerStyle={[styles.scroll, layout.paddedContentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
+            <ScrollView
+                contentContainerStyle={[styles.scroll, layout.paddedContentStyle, { paddingBottom: bottomPadding }]}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                contentInsetAdjustmentBehavior="never"
+            >
                 <View style={styles.header}>
                     <View>
                         <Text style={styles.eyebrow}>FIX&GO · KHÁCH HÀNG</Text>
