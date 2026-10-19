@@ -2,7 +2,7 @@
   "expo": {
     "name": "Fix&Go",
     "slug": "fixgo_fe",
-    "version": "1.0.0",
+    "version": "1.5.6",
     "orientation": "portrait",
     "icon": "./assets/images/fixgo-app-icon.png",
     "scheme": "fixgo",

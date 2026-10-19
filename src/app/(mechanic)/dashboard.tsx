@@ -3,7 +3,7 @@
  * Dữ liệu thật từ /partner/dashboard (hồ sơ, lời mời, đơn đang làm, thống kê), tự làm mới mỗi 3 giây.
  */
 import { useCallback, useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Alert, ActivityIndicator } from "react-native";
 import { Tap as TouchableOpacity } from "../../ui/Tap";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
@@ -15,8 +15,8 @@ import { useAuth } from "../../stores/AuthContext";
 import { formatVND } from "../../domain/money";
 import { isTerminal } from "../../domain/status";
 import { mechanicRouteFor } from "../../domain/order-route";
-import { getOrder, Order } from "../../api/orders";
-import { acceptOffer, declineOffer, getPartnerMe, Offer, startChecking, updatePresence } from "../../api/partner";
+import { confirmPayment, getOrder, Order } from "../../api/orders";
+import { acceptOffer, declineOffer, getPartnerMe, Offer, PendingCollection, startChecking, updatePresence } from "../../api/partner";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
 import { currentPartnerPosition, currentPartnerPositionForAccept, PARTNER_GPS_ENABLED, usePartnerLocationPing } from "../../hooks/use-partner-location";
@@ -30,9 +30,10 @@ const OFFER_WINDOW_SECS = 90;
 
 export default function MechanicDashboardScreen() {
   const layout = useResponsiveLayout();
-  const { profile, user, stats, offers, jobs, partnerError, refreshPartner, setActiveOrder, handleLogout: logout } = useAuth();
+  const { profile, user, stats, offers, jobs, pendingCollections, partnerError, refreshPartner, setActiveOrder, handleLogout: logout } = useAuth();
   const [accepting, setAccepting] = useState(false);
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
+  const [confirmingCollectionId, setConfirmingCollectionId] = useState<string | null>(null);
   const [togglingReady, setTogglingReady] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -139,6 +140,28 @@ export default function MechanicDashboardScreen() {
     }
   };
 
+  const handleConfirmCollection = async (item: PendingCollection) => {
+    if (confirmingCollectionId) return;
+    setConfirmingCollectionId(item.orderId);
+    try {
+      await confirmPayment(item.orderId);
+      Toast.show({
+        type: "success",
+        text1: "Đã xác nhận thu phí kiểm tra",
+        text2: `Đã thu ${formatVND(item.amount)} tiền mặt từ khách.`,
+      });
+      await refreshPartner();
+    } catch (e: unknown) {
+      Toast.show({
+        type: "error",
+        text1: "Xác nhận thất bại",
+        text2: e instanceof Error ? e.message : "Vui lòng thử lại sau.",
+      });
+    } finally {
+      setConfirmingCollectionId(null);
+    }
+  };
+
   const handleToggleReady = async () => {
     if (togglingReady) return;
     setTogglingReady(true);
@@ -194,6 +217,48 @@ export default function MechanicDashboardScreen() {
             <Text style={s.docsBtnText}>{profile?.verificationStatus === "REJECTED" ? "Gửi lại giấy tờ" : "Bổ sung giấy tờ"}</Text>
           </TouchableOpacity>
         )}
+
+        {/* Cần xác nhận thu phí kiểm tra (khi khách từ chối báo giá) */}
+        {pendingCollections.map((item) => {
+          const isConfirming = confirmingCollectionId === item.orderId;
+          return (
+            <View key={item.orderId} style={s.pendingCollectionCard}>
+              <View style={s.pendingCollectionHeader}>
+                <View style={s.pendingCollectionIconBox}>
+                  <Ionicons name="warning" size={22} color="#D97706" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.pendingCollectionTitle}>
+                    Xác nhận thu phí {formatVND(item.amount)}
+                  </Text>
+                  <Text style={s.pendingCollectionSub}>
+                    Đơn #{item.orderCode} · {item.cancellationReason ?? "Khách từ chối báo giá"}
+                  </Text>
+                </View>
+              </View>
+              <Text style={s.pendingCollectionHint}>
+                Đơn đã bị hủy do khách từ chối báo giá. Bạn có thể yêu cầu {formatVND(item.amount)} tiền phí di chuyển/khám xe từ khách và bấm xác nhận để hoàn tất.
+              </Text>
+              <TouchableOpacity
+                style={[s.pendingCollectionBtn, isConfirming && s.pendingCollectionBtnDisabled]}
+                onPress={() => handleConfirmCollection(item)}
+                disabled={isConfirming}
+                activeOpacity={0.85}
+              >
+                {isConfirming ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="cash-outline" size={18} color="#FFFFFF" />
+                    <Text style={s.pendingCollectionBtnText}>
+                      Đã nhận
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          );
+        })}
 
         {/* Đơn đang thực hiện — Floating Active Order Banner */}
         {activeJobs.map((job) => (
@@ -377,4 +442,61 @@ const s = StyleSheet.create({
   waitingCard: { backgroundColor: "#FFF", borderRadius: 14, padding: 24, alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#E0E0E0" },
   waitingTitle: { fontSize: 18, fontWeight: "700", color: "#212121" },
   waitingSub: { fontSize: 13, color: "#5F6B7A", textAlign: "center" },
+  pendingCollectionCard: {
+    backgroundColor: "#FFFBEB",
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1.5,
+    borderColor: "#F59E0B",
+    shadowColor: "#D97706",
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  pendingCollectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  pendingCollectionIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#FEF3C7",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pendingCollectionTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#92400E",
+  },
+  pendingCollectionSub: {
+    fontSize: 12,
+    color: "#B45309",
+    marginTop: 2,
+  },
+  pendingCollectionHint: {
+    fontSize: 13,
+    color: "#78350F",
+    lineHeight: 18,
+  },
+  pendingCollectionBtn: {
+    height: 48,
+    backgroundColor: "#D97706",
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  pendingCollectionBtnDisabled: {
+    backgroundColor: "#FBBF24",
+  },
+  pendingCollectionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
 });

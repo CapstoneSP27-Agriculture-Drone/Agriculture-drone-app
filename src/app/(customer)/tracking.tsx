@@ -14,6 +14,8 @@ import { OrderPhotoGallery } from "../../components/OrderPhotoGallery";
 
 import { useAuth } from "../../stores/AuthContext";
 import { cancelOrder } from "../../api/orders";
+import { ApiError } from "../../api/client";
+import Toast from "react-native-toast-message";
 import { ORDER_STATUS_LABEL } from "../../domain/status";
 import { AuthPalettes } from "../../constants/theme";
 import { PILOT_LOCATION } from "../../constants/data";
@@ -30,7 +32,7 @@ const STEPS = [
 
 export default function TrackingScreen() {
   const layout = useResponsiveLayout();
-  const { currentOrder: live, setCurrentOrder } = useAuth();
+  const { currentOrder: live, setCurrentOrder, refreshCustomerOrder } = useAuth();
   const mapRef = useRef<OsmMapViewHandle | null>(null);
   const mechanicName = live?.partner?.fullName ?? "Thợ Fix&Go";
   const mechanicPhone = live?.partner?.phone ?? null;
@@ -58,7 +60,12 @@ export default function TrackingScreen() {
     );
   }, [live?.id, live?.lat, live?.lng]);
 
+  // Chỉ cho hủy ở giai đoạn điều phối / thợ đang tới / đang kiểm tra. Từ khi khách duyệt báo giá (APPROVED,
+  // IN_PROGRESS, PAUSED...) server từ chối hủy nên ẩn nút để khách không hiểu nhầm.
+  const canCancel = !!live && ["ASSIGNED", "ARRIVED", "CHECKING"].includes(live.status);
+
   const handleCancel = () => {
+    if (!live || !canCancel) return;
     Alert.alert(
       "Hủy yêu cầu?",
       `Thợ ${mechanicName} đang xử lý đơn này. Bạn có chắc muốn hủy chuyến cứu hộ?`,
@@ -66,9 +73,16 @@ export default function TrackingScreen() {
         { text: "Giữ lại", style: "cancel" },
         {
           text: "Hủy chuyến", style: "destructive", onPress: async () => {
-            if (live) { try { await cancelOrder(live.id, "CUSTOMER_CANCEL"); } catch { /* đơn có thể đã kết thúc */ } }
-            setCurrentOrder(null);
-            router.replace("/(customer)");
+            try {
+              await cancelOrder(live.id, "CUSTOMER_CANCEL");
+              setCurrentOrder(null);
+              router.replace("/(customer)");
+            } catch (e) {
+              // Hủy thất bại (VD: thợ đã bắt đầu sửa): giữ nguyên đơn, báo lỗi rõ ràng và đồng bộ lại trạng thái.
+              const msg = e instanceof ApiError ? e.message : "Không hủy được yêu cầu. Vui lòng thử lại.";
+              Toast.show({ type: "error", text1: "Không thể hủy đơn", text2: msg });
+              void refreshCustomerOrder();
+            }
           },
         },
       ]
@@ -190,15 +204,17 @@ export default function TrackingScreen() {
                 <Text style={s.callBtnText}>Gọi cho thợ</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity
-              style={s.cancelBtn}
-              onPress={handleCancel}
-              accessibilityRole="button"
-              accessibilityLabel="Hủy yêu cầu cứu hộ"
-            >
-              <Ionicons name="close-circle-outline" size={20} color="#B42318" />
-              <Text style={s.cancelText}>Hủy yêu cầu cứu hộ</Text>
-            </TouchableOpacity>
+            {canCancel && (
+              <TouchableOpacity
+                style={s.cancelBtn}
+                onPress={handleCancel}
+                accessibilityRole="button"
+                accessibilityLabel="Hủy yêu cầu cứu hộ"
+              >
+                <Ionicons name="close-circle-outline" size={20} color="#B42318" />
+                <Text style={s.cancelText}>Hủy yêu cầu cứu hộ</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </ScrollView>

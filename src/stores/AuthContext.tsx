@@ -38,6 +38,7 @@ import {
 } from '../api/orders';
 import {
   Offer,
+  PendingCollection,
   PartnerProfile,
   PartnerStats,
   getPartnerDashboard,
@@ -70,6 +71,7 @@ interface AuthContextValue {
   stats: PartnerStats | null;
   offers: Offer[];
   jobs: Offer[];
+  pendingCollections: PendingCollection[];
   activeOrder: Order | null;
   setActiveOrder: (o: Order | null) => void;
   partnerError: string | null;
@@ -248,6 +250,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [jobs, setJobs] = useState<Offer[]>([]);
+  const [pendingCollections, setPendingCollections] = useState<PendingCollection[]>([]);
   const [activeOrder, setActiveOrderState] = useState<Order | null>(null);
   const activeOrderRef = useRef<Order | null>(null);
   const partnerMutationSeqRef = useRef(0);
@@ -376,6 +379,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.log(`[POLLING] Thợ quét đơn: Tìm thấy ${d.offers.length} đơn chờ, ${d.jobs.length} đơn đang làm.`);
       setProfile(d.profile);
       setStats(d.stats);
+      setPendingCollections(d.pendingCollections ?? []);
       setPartnerError(
         d.profile.verificationStatus === 'APPROVED'
           ? null
@@ -555,6 +559,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
     setOffers([]);
     setJobs([]);
+    setPendingCollections([]);
     setActiveOrderState(null);
     router.replace({ pathname: '/(auth)/phone', params: { dest: 'customer' } });
   }, []);
@@ -707,14 +712,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authed, user, role, restoring,
     updateUserProfile,
     currentOrder, setCurrentOrder, isCheckingActiveOrder, refreshCustomerOrder,
-    profile, stats, offers, jobs, activeOrder, setActiveOrder, partnerError, refreshPartner,
+    profile, stats, offers, jobs, pendingCollections, activeOrder, setActiveOrder, partnerError, refreshPartner,
     handlePhoneSubmit, handleVerify, handleLogout, refreshAccount,
     pendingOtp, setPendingOtp,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [
     authed, user, role, restoring,
     currentOrder, isCheckingActiveOrder, refreshCustomerOrder,
-    profile, stats, offers, jobs, activeOrder,
+    profile, stats, offers, jobs, pendingCollections, activeOrder,
     partnerError,
     pendingOtp,
   ]);

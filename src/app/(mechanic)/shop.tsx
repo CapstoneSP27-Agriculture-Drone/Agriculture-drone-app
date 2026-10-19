@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Tap as TouchableOpacity } from '../../ui/Tap';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -14,8 +14,8 @@ import { usePartnerPolling } from '../../hooks/use-partner-polling';
 import { formatVND } from '../../domain/money';
 import { isTerminal } from '../../domain/status';
 import { mechanicRouteFor } from '../../domain/order-route';
-import { getOrder } from '../../api/orders';
-import { Offer, startChecking } from '../../api/partner';
+import { confirmPayment, getOrder } from '../../api/orders';
+import { Offer, PendingCollection, startChecking } from '../../api/partner';
 import { useAuth } from '../../stores/AuthContext';
 import { ShopStaffSection } from '../../components/ShopStaffSection';
 
@@ -23,8 +23,9 @@ const partnerPalette = AuthPalettes.partner;
 
 export default function ShopOwnerScreen() {
   const layout = useResponsiveLayout();
-  const { profile, stats, jobs, refreshPartner, setActiveOrder } = useAuth();
+  const { profile, stats, jobs, pendingCollections, refreshPartner, setActiveOrder } = useAuth();
   const [openingJobId, setOpeningJobId] = useState<string | null>(null);
+  const [confirmingCollectionId, setConfirmingCollectionId] = useState<string | null>(null);
   usePartnerPolling();
 
   useFocusEffect(
@@ -66,6 +67,28 @@ export default function ShopOwnerScreen() {
     }
   };
 
+  const handleConfirmCollection = async (item: PendingCollection) => {
+    if (confirmingCollectionId) return;
+    setConfirmingCollectionId(item.orderId);
+    try {
+      await confirmPayment(item.orderId);
+      Toast.show({
+        type: 'success',
+        text1: 'Đã xác nhận thu phí kiểm tra',
+        text2: `Đã thu ${formatVND(item.amount)} tiền mặt từ khách.`,
+      });
+      await refreshPartner();
+    } catch (e: unknown) {
+      Toast.show({
+        type: 'error',
+        text1: 'Xác nhận thất bại',
+        text2: e instanceof Error ? e.message : 'Vui lòng thử lại sau.',
+      });
+    } finally {
+      setConfirmingCollectionId(null);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={[styles.scroll, layout.contentStyle]} showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
@@ -88,6 +111,52 @@ export default function ShopOwnerScreen() {
               {profile?.verificationStatus === 'REJECTED' ? 'Gửi lại giấy tờ KYC' : 'Bổ sung giấy tờ KYC'}
             </Text>
           </TouchableOpacity>
+        )}
+
+        {/* Cần xác nhận thu phí kiểm tra (khi khách từ chối báo giá) */}
+        {pendingCollections.length > 0 && (
+          <View style={{ marginHorizontal: layout.gutter, gap: 10 }}>
+            {pendingCollections.map((item) => {
+              const isConfirming = confirmingCollectionId === item.orderId;
+              return (
+                <View key={item.orderId} style={styles.pendingCollectionCard}>
+                  <View style={styles.pendingCollectionHeader}>
+                    <View style={styles.pendingCollectionIconBox}>
+                      <Ionicons name="warning" size={22} color="#D97706" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.pendingCollectionTitle}>
+                        Cần xác nhận thu phí {formatVND(item.amount)}
+                      </Text>
+                      <Text style={styles.pendingCollectionSub}>
+                        Đơn #{item.orderCode} · {item.cancellationReason ?? 'Khách từ chối báo giá'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.pendingCollectionHint}>
+                    Đơn đã bị hủy do khách từ chối báo giá. Vui lòng nhận {formatVND(item.amount)} tiền mặt từ khách và bấm xác nhận để hoàn tất cuốc.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.pendingCollectionBtn, isConfirming && styles.pendingCollectionBtnDisabled]}
+                    onPress={() => handleConfirmCollection(item)}
+                    disabled={isConfirming}
+                    activeOpacity={0.85}
+                  >
+                    {isConfirming ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Ionicons name="cash-outline" size={18} color="#FFFFFF" />
+                        <Text style={styles.pendingCollectionBtnText}>
+                          Xác nhận đã thu {formatVND(item.amount)}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
         )}
 
         {activeJobs.length > 0 && (
@@ -157,4 +226,61 @@ const styles = StyleSheet.create({
   jobTitle: { color: '#172033', fontSize: 13, fontWeight: '900' },
   jobAddress: { color: '#667085', fontSize: 12 },
   jobSub: { color: partnerPalette.accent, fontSize: 12, fontWeight: '700' },
+  pendingCollectionCard: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    shadowColor: '#D97706',
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  pendingCollectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pendingCollectionIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingCollectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  pendingCollectionSub: {
+    fontSize: 12,
+    color: '#B45309',
+    marginTop: 2,
+  },
+  pendingCollectionHint: {
+    fontSize: 13,
+    color: '#78350F',
+    lineHeight: 18,
+  },
+  pendingCollectionBtn: {
+    height: 48,
+    backgroundColor: '#D97706',
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  pendingCollectionBtnDisabled: {
+    backgroundColor: '#FBBF24',
+  },
+  pendingCollectionBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
 });

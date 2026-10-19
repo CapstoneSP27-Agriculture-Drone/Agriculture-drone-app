@@ -60,15 +60,15 @@ interface PromoBannerItem {
 const PROMO_BANNERS: PromoBannerItem[] = [
     {
         id: 'banner-1',
-        badge: 'ƯU ĐÃI BẠN MỚI',
-        title: 'Giảm ngay 20% phí cứu hộ',
-        subtitle: 'Áp dụng cho cuốc gọi thợ đầu tiên trên Fix&Go',
+        badge: 'ĐIỀU PHỐI THÔNG MINH',
+        title: ' Sử dụng GPS phân công thợ',
+        subtitle: 'Tìm thợ sửa xe gần nhất trong bán kính khoảng 2–3 km',
         bg: '#FFF4ED',
         borderColor: '#FFD6AE',
         accentColor: '#EA580C',
         badgeBg: '#FFEDD5',
         circleBg: '#FFEDD5',
-        icon: 'gift',
+        icon: 'navigate-outline',
     },
     {
         id: 'banner-2',

@@ -16,7 +16,7 @@ import { useCatalog } from "../../stores/CatalogContext";
 import { formatVND } from "../../domain/money";
 import { ORDER_STATUS_LABEL, isTerminal } from "../../domain/status";
 import { sendQuote, completeOrder, QuoteLineInput } from "../../api/partner";
-import { cancelOrder, getOrder, getOrderStatus, Order, QuoteItem } from "../../api/orders";
+import { cancelOrder, confirmPayment, getOrder, getOrderStatus, Order, QuoteItem } from "../../api/orders";
 import { ServiceItem } from "../../types";
 import { AuthPalettes } from "../../constants/theme";
 import { useResponsiveLayout } from "../../hooks/use-responsive-layout";
@@ -80,6 +80,9 @@ export default function QuoteCreateScreen() {
   const { activeOrder, setActiveOrder, refreshPartner, profile, jobs } = useAuth();
   const [cachedOrder, setCachedOrder] = useState<Order | null>(() => activeOrder);
   const [recovering, setRecovering] = useState(false);
+  // Đơn bị hủy do khách từ chối báo giá, còn khoản phí kiểm tra chờ thợ xác nhận đã thu.
+  const [declined, setDeclined] = useState<Order | null>(null);
+  const [collecting, setCollecting] = useState(false);
   const { findService } = useCatalog();
   const homeRoute = profile?.partnerType === "SHOP" ? "/(mechanic)/shop" : "/(mechanic)/dashboard";
 
@@ -160,6 +163,12 @@ export default function QuoteCreateScreen() {
       try {
         if ((await getOrderStatus(live.id)).status === live.status) return;
         const o = await getOrder(live.id);
+        if (o.status === "CANCELLED" && o.payment?.status === "PENDING" && (o.cancellationReason ?? "").startsWith("QUOTE_DECLINED")) {
+          setDeclined(o);
+          setCachedOrder(null);
+          setActiveOrder(null);
+          return;
+        }
         setCachedOrder(o);
         setActiveOrder(o);
         if (isTerminal(o.status) || o.status === "REQUESTED") {
@@ -175,6 +184,46 @@ export default function QuoteCreateScreen() {
     }, POLL_MS);
     return () => clearInterval(id);
   }, [live?.id, live?.status, homeRoute, refreshPartner, setActiveOrder]);
+
+  if (declined) {
+    const fee = declined.payment?.amount ?? declined.callOutFee;
+    const rawReason = (declined.cancellationReason ?? "").replace(/^QUOTE_DECLINED:?\s*/, "").trim();
+    const handleCollect = async () => {
+      setCollecting(true);
+      try {
+        await confirmPayment(declined.id);
+        Toast.show({ type: "success", text1: "Đã ghi nhận thu phí kiểm tra", text2: `${formatVND(fee)} đã được cộng vào thu nhập.` });
+        setDeclined(null);
+        void refreshPartner();
+        router.replace(homeRoute);
+      } catch (e: any) {
+        Toast.show({ type: "error", text1: "Không xác nhận được", text2: e?.message ?? "Vui lòng thử lại." });
+      } finally {
+        setCollecting(false);
+      }
+    };
+    return (
+      <SafeAreaView style={[s.safe, { alignItems: "center", justifyContent: "center", gap: 14, padding: 24 }]}>
+        <Ionicons name="close-circle" size={56} color="#B42318" />
+        <Text style={{ fontSize: 20, fontWeight: "800", color: "#172033", textAlign: "center" }}>
+          Khách từ chối báo giá – Thu phí kiểm tra {formatVND(fee)}
+        </Text>
+        <Text style={{ color: "#5F6B7A", textAlign: "center" }}>
+          Đơn {declined.orderCode} đã hủy. {rawReason ? `Lý do khách nêu: ${rawReason}.` : "Khách không đồng ý với báo giá đã gửi."}
+          {"\n"}Hãy thu tiền mặt từ khách rồi bấm xác nhận để khoản này được tính vào thu nhập.
+        </Text>
+        <TouchableOpacity
+          onPress={handleCollect}
+          disabled={collecting}
+          style={{ alignSelf: "stretch", minHeight: 52, borderRadius: 14, backgroundColor: partnerPalette.accent, alignItems: "center", justifyContent: "center" }}
+        >
+          {collecting ? <ActivityIndicator color="#FFF" /> : (
+            <Text style={{ color: "#FFF", fontWeight: "800", fontSize: 15 }}>ĐÃ THU {formatVND(fee)}</Text>
+          )}
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   if (!live) {
     if (recovering || fallbackOrderId) {

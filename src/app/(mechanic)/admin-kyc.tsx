@@ -90,7 +90,7 @@ export default function AdminKycScreen() {
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.header, layout.contentStyle, { paddingHorizontal: layout.gutter }]}>
         <View style={{ flex: 1 }}>
-          <Text style={s.eyebrow}>FIX&GO · QUẢN TRỊ VIÊN (ADMIN)</Text>
+          <Text style={s.eyebrow}>FIX&GO · QUẢN TRỊ VIÊN</Text>
           <Text style={s.title}>Duyệt hồ sơ KYC Đối tác</Text>
           <Text style={s.sub}>Đăng nhập: {user?.fullName ?? 'FixGo Admin'} ({user?.phone ?? 'ADMIN'})</Text>
         </View>
@@ -225,7 +225,7 @@ export default function AdminKycScreen() {
                       onPress={() => handleVerify(partner, 'APPROVED')}
                     >
                       <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                      <Text style={s.approveText}>{busy ? 'Đang xử lý...' : 'Duyệt KYC (APPROVE)'}</Text>
+                      <Text style={s.approveText}>{busy ? 'Đang xử lý...' : 'Duyệt KYC'}</Text>
                     </TouchableOpacity>
                   )}
                 </View>

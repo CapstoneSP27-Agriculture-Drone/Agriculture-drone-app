@@ -67,11 +67,19 @@ export interface PartnerStats {
   activeJobs: number;
 }
 export const getPartnerStats = () => api<PartnerStats>('/partner/stats');
+/** Khoản phí thợ còn phải xác nhận đã thu (đơn đã hủy do khách từ chối báo giá, payment PENDING). */
+export interface PendingCollection {
+  orderId: string;
+  orderCode: string;
+  amount: number;
+  cancellationReason?: string | null;
+}
 export interface PartnerDashboard {
   profile: PartnerProfile;
   offers: Offer[];
   jobs: Offer[];
   stats: PartnerStats;
+  pendingCollections?: PendingCollection[];
 }
 /** Một request cho cả màn dashboard (hồ sơ + lời mời + đơn đang làm + thống kê). */
 export const getPartnerDashboard = () => api<PartnerDashboard>('/partner/dashboard');
