@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ViewInstance } from 'react-native';
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tap as TouchableOpacity } from '../ui/Tap';
@@ -92,7 +93,7 @@ function TutorialOverlay({ onClose, rects, measureSos }: Props) {
     const insets = useSafeAreaInsets();
     const [stepIndex, setStepIndex] = useState(0);
     const [cardH, setCardH] = useState(150);
-    const overlayRef = useRef<View>(null);
+    const overlayRef = useRef<ViewInstance>(null);
     const [overlayFrame, setOverlayFrame] = useState<Rect | null>(null);
     const [sosRect, setSosRect] = useState<Rect>();
     const width = overlayFrame?.width ?? window.width;

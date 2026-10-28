@@ -9,7 +9,8 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { TextInputInstance } from 'react-native';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
     Easing,
@@ -53,7 +54,7 @@ export default function PhoneScreen() {
     const resolvedDest: EntryDestination = dest ?? 'customer';
 
     const { handlePhoneSubmit, setPendingOtp } = useAuth();
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<TextInputInstance>(null);
 
     const [phone, setPhone] = useState('');
     const [sending, setSending] = useState(false);

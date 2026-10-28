@@ -13,7 +13,7 @@ import Toast from "react-native-toast-message";
 
 import { useAuth, isPartnerOrderActive } from "../../stores/AuthContext";
 import { useCatalog } from "../../stores/CatalogContext";
-import { formatVND } from "../../domain/money";
+import { formatVND, calcCommissionFee, PLATFORM_COMMISSION_RATE } from "../../domain/money";
 import { ORDER_STATUS_LABEL, isTerminal } from "../../domain/status";
 import { sendQuote, completeOrder, QuoteLineInput } from "../../api/partner";
 import { cancelOrder, confirmPayment, getOrder, getOrderStatus, Order, QuoteItem } from "../../api/orders";
@@ -452,6 +452,10 @@ export default function QuoteCreateScreen() {
             <Text style={s.totalLabel}>Tổng báo giá gửi khách</Text>
             <Text style={s.totalAmount}>{formatVND(totalPrice)}</Text>
           </View>
+          <View style={s.commissionRow}>
+            <Text style={s.commissionLabel}>Chiết khấu hệ thống ({Math.round(PLATFORM_COMMISSION_RATE * 100)}%)</Text>
+            <Text style={s.commissionAmount}>-{formatVND(calcCommissionFee(totalPrice))}</Text>
+          </View>
         </View>
 
         {/* Action buttons */}
@@ -561,6 +565,9 @@ const s = StyleSheet.create({
   totalBox: { flexWrap: 'wrap', gap: 8, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#F5F5F5", borderRadius: 12, padding: 14, marginTop: 8 },
   totalLabel: { fontSize: 12, color: "#5F6B7A", fontWeight: "700", textTransform: "uppercase" },
   totalAmount: { fontSize: 24, fontWeight: "800", color: partnerPalette.accent },
+  commissionRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, paddingTop: 8 },
+  commissionLabel: { fontSize: 12, color: "#9E9E9E" },
+  commissionAmount: { fontSize: 13, fontWeight: "600", color: "#F59E0B" },
   errorBox: { backgroundColor: "#FFEBEE", borderRadius: 10, padding: 12 },
   errorText: { fontSize: 13, color: "#C62828" },
   sendBtn: { height: 56, backgroundColor: partnerPalette.accent, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 16, shadowColor: partnerPalette.accent, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },

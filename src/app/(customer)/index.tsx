@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import {
     ActivityIndicator,
     Alert,
@@ -131,14 +132,14 @@ export default function HomeScreen() {
     const [showTutorial, setShowTutorial] = useState(false);
     const [tutorialRects, setTutorialRects] = useState<TutorialRects>({});
 
-    const pageScrollRef = useRef<ScrollView | null>(null);
-    const locationBlockRef = useRef<View>(null);
-    const servicesHeaderRef = useRef<View>(null);
-    const bannerWrapperRef = useRef<View>(null);
+    const pageScrollRef = useRef<ScrollViewInstance | null>(null);
+    const locationBlockRef = useRef<ViewInstance>(null);
+    const servicesHeaderRef = useRef<ViewInstance>(null);
+    const bannerWrapperRef = useRef<ViewInstance>(null);
 
     // insetX: thu hẹp hai bên (margin ngang của phần tử con)
     // insetTop: bỏ phần margin trên của phần tử con đầu tiên (margin không "gộp" trong RN)
-    const measureRef = (ref: React.RefObject<View | null>, insetX = 0, insetTop = 0) =>
+    const measureRef = (ref: React.RefObject<ViewInstance | null>, insetX = 0, insetTop = 0) =>
         new Promise<Rect | undefined>((resolve) => {
             const node = ref.current;
             if (!node) return resolve(undefined);
@@ -191,7 +192,7 @@ export default function HomeScreen() {
     }, [tutorial, startTutorial]);
 
     // ── State & Ref cho Banner Carousel ───────────────────────────────────────
-    const bannerScrollRef = useRef<ScrollView | null>(null);
+    const bannerScrollRef = useRef<ScrollViewInstance | null>(null);
     const [bannerWidth, setBannerWidth] = useState(0);
     const [activeBannerIndex, setActiveBannerIndex] = useState(0);
     const isDraggingBannerRef = useRef(false);

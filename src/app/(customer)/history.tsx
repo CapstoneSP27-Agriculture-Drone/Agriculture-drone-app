@@ -138,7 +138,7 @@ export default function HistoryScreen() {
               <TouchableOpacity onPress={error ? load : loadMore} style={{ paddingVertical: 16, alignItems: 'center' }}>
                 <Text style={styles.emptySub}>{error ? 'Tải thêm chưa thành công. Chạm để thử lại.' : 'Xem thêm lịch sử'}</Text>
               </TouchableOpacity>
-            ) : null
+            ) : undefined
         }
         renderItem={({ item }) => {
           if (!item) return null;

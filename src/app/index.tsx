@@ -3,7 +3,7 @@
  * Thay the logic "if (!authed)" trong App.tsx web.
  */
 import { Redirect } from 'expo-router';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, Image, StyleSheet } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { isAdminAccount, useAuth } from '../stores/AuthContext';
@@ -21,6 +21,7 @@ export default function Index() {
   if (restoring) {
     return (
       <View style={styles.center}>
+        <Image source={require('../../assets/images/fixgo-app-icon.png')} style={styles.logo} resizeMode="contain" />
         <ActivityIndicator size="large" color="#1565C0" />
       </View>
     );
@@ -47,5 +48,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
+    gap: 24,
   },
+  logo: { width: 120, height: 120, borderRadius: 28 },
 });

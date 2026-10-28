@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import type { ViewInstance } from 'react-native';
 import { type NativeScrollEvent, type NativeSyntheticEvent, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +10,7 @@ import type { Rect } from '../components/CustomerTutorialModal';
 interface CustomerNavigationValue {
     offset: SharedValue<number>;
     barHeight: number;
-    rescueRef: RefObject<View | null>;
+    rescueRef: RefObject<ViewInstance | null>;
     tutorialActive: RefObject<boolean>;
     setTutorialActive: (active: boolean) => void;
     measureRescue: () => Promise<Rect | undefined>;
@@ -21,7 +22,7 @@ export function CustomerNavigationProvider({ children }: { children: ReactNode }
     const layout = useResponsiveLayout();
     const insets = useSafeAreaInsets();
     const offset = useSharedValue(0);
-    const rescueRef = useRef<View>(null);
+    const rescueRef = useRef<ViewInstance>(null);
     const tutorialActive = useRef(false);
     const barHeight = (layout.isCompact ? 70 : 66) + 8 + Math.max(insets.bottom, 8);
 

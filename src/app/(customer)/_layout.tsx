@@ -229,7 +229,7 @@ export default function CustomerLayout() {
     return (
         <CustomerNavigationProvider>
         <Tabs
-            tabBar={(props) => <CustomerTabBar navigation={props.navigation} insets={props.insets} />}
+            tabBar={(props) => <CustomerTabBar navigation={{ navigate: (name) => { const route = props.state.routes.find((r) => r.name === name); if (route) props.navigateToTab(route.key); } }} insets={props.insets} />}
             screenOptions={{
                 headerShown: false,
                 animation: 'none',
@@ -240,39 +240,38 @@ export default function CustomerLayout() {
                 name="index"
                 options={{
                     title: 'Trang chủ',
-                    tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
+                    tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color as string} />,
                 }}
             />
             <Tabs.Screen
                 name="history"
                 options={{
                     title: 'Lịch sử',
-                    tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color} />,
+                    tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color as string} />,
                 }}
             />
             <Tabs.Screen
                 name="rescue"
                 options={{
                     title: 'Cứu hộ khẩn cấp',
-                    href: null,
                 }}
             />
             <Tabs.Screen
                 name="profile"
                 options={{
                     title: 'Hồ sơ',
-                    tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color} />,
+                    tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={color as string} />,
                 }}
             />
-            {/* Man Stack an tab bar */}
-            <Tabs.Screen name="confirm" options={{ href: null }} />
-            <Tabs.Screen name="searching" options={{ href: null }} />
-            <Tabs.Screen name="tracking" options={{ href: null }} />
-            <Tabs.Screen name="quote-review" options={{ href: null }} />
-            <Tabs.Screen name="completed" options={{ href: null }} />
-            <Tabs.Screen name="order-detail" options={{ href: null }} />
-            <Tabs.Screen name="support" options={{ href: null }} />
-            <Tabs.Screen name="account-info" options={{ href: null }} />
+            {/* Man an tab bar (custom tabBar chi hien 3 tab). KHONG dung `href: null`: SDK 58 map thanh `hidden`, va tab hidden dang focus se bi redirect ve Home. */}
+            <Tabs.Screen name="confirm" options={{}} />
+            <Tabs.Screen name="searching" options={{}} />
+            <Tabs.Screen name="tracking" options={{}} />
+            <Tabs.Screen name="quote-review" options={{}} />
+            <Tabs.Screen name="completed" options={{}} />
+            <Tabs.Screen name="order-detail" options={{}} />
+            <Tabs.Screen name="support" options={{}} />
+            <Tabs.Screen name="account-info" options={{}} />
         </Tabs>
         </CustomerNavigationProvider>
     );

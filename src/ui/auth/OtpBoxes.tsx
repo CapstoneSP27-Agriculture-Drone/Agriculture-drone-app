@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { TextInputInstance } from 'react-native';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -31,7 +32,7 @@ export function OtpBoxes({
   /** Rejected code: red boxes (plus the message the screen shows next to them). */
   error: boolean;
   busy: boolean;
-  inputRef: RefObject<TextInput | null>;
+  inputRef: RefObject<TextInputInstance | null>;
   onSubmit: () => void;
   /** Bump this (e.g. a failed-attempt counter) to replay the shake. 0 = never shake. */
   shakeKey: number;

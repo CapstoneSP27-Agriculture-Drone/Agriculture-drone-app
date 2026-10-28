@@ -1,6 +1,9 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { WebView, type WebViewProps } from 'react-native-webview';
+
+// RN 0.88 / webview 14 type WebView as a function component without ref; runtime still forwards the ref.
+const RefWebView = WebView as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<WebView> }>;
 
 export interface OsmRegion {
     latitude: number;
@@ -294,7 +297,7 @@ export const OsmMapView = forwardRef<OsmMapViewHandle, OsmMapViewProps>(function
 
     return (
         <View style={[styles.container, style]}>
-            <WebView
+            <RefWebView
                 ref={webRef}
                 originWhitelist={['*']}
                 // ĐIỂM CHỐNG BỊ CHẶN: Đặt baseUrl là trang chủ OSM
