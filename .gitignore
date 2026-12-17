@@ -1,0 +1,19 @@
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# (Tùy chọn) Bỏ trùng thư mục junction trên Windows
+.agents/
