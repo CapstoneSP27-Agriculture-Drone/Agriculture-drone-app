@@ -1,4 +1,4 @@
-# Test profile: real PostgreSQL + PostGIS (Testcontainers, or an external DB via TEST_DB_*), private schema fixgo_test.
+# Test profile: real PostgreSQL + PostGIS (Testcontainers, or an external DB via TEST_DB_*), private schema agri_drone_test.
 spring:
   datasource:
     url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/postgres}
@@ -6,14 +6,14 @@ spring:
     password: ${TEST_DB_PASSWORD:postgres}
     hikari:
       maximum-pool-size: 4
-      connection-init-sql: SET search_path TO fixgo_test, extensions, public
+      connection-init-sql: SET search_path TO agri_drone_test, extensions, public
   jpa:
     properties:
       hibernate:
-        default_schema: fixgo_test
+        default_schema: agri_drone_test
   flyway:
-    schemas: fixgo_test
-    default-schema: fixgo_test
+    schemas: agri_drone_test
+    default-schema: agri_drone_test
     clean-disabled: false
 fixgo:
   uploads:
@@ -23,15 +23,6 @@ fixgo:
     otp-dev-echo: true
     otp-max-per-target-per-hour: 50
     otp-max-per-ip-per-hour: 1000
-  catalog:
-    disabled-codes: ""          # the dispatch-radius test dispatches a towing order
-  dispatch:
-    scheduler-enabled: false
-    pending-confirmation-ttl: 10m
   bootstrap-admin:
     phone: "+84900000009"
     full-name: Test Admin
-  demo-bot:
-    enabled: false
-    delay-seconds: 20
-

@@ -21,7 +21,7 @@ Chi tiết kết nối: `docs/supabase-setup.md`. API: `docs/api.md`. Triển kh
 
 ## Cấu trúc
 ```
-com.fixgo
+com.droneapp
   auth/       OTP, thiết bị, refresh token xoay vòng, JWT (security/)
   user/       app_users, user_identities
   partner/    hồ sơ đối tác, KYC, tiệm & nhân viên, vị trí

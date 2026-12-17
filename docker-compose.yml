@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: fixgo-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: fixgo
+      POSTGRES_USER: fixgo
+      POSTGRES_PASSWORD: fixgo
+    volumes:
+      - fixgo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fixgo -d fixgo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fixgo_pgdata:

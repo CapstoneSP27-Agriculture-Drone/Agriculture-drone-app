@@ -54,7 +54,7 @@ Dán vào biến `JWT_SECRET` của IntelliJ ở bước tiếp theo. Giữ nguy
 
 Mở project `D:\IdeaProjects\BE_EXE201` dưới dạng Maven, dùng JDK 21.
 
-Vào **Run > Edit Configurations**, chọn cấu hình chạy `com.fixgo.FixGoApplication` (Application hoặc Spring Boot). Nếu trường chưa hiện, dùng **Modify options** để hiện Program arguments/Environment variables. Cấu hình môi trường được hỗ trợ trong [IntelliJ run configuration](https://www.jetbrains.com/help/idea/run-debug-configuration-spring-boot.html).
+Vào **Run > Edit Configurations**, chọn cấu hình chạy `com.droneapp.DroneAppApplication` (Application hoặc Spring Boot). Nếu trường chưa hiện, dùng **Modify options** để hiện Program arguments/Environment variables. Cấu hình môi trường được hỗ trợ trong [IntelliJ run configuration](https://www.jetbrains.com/help/idea/run-debug-configuration-spring-boot.html).
 
 **Program arguments**:
 
