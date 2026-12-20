@@ -5,10 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * {@code provider}: {@code local} keeps files on this machine's disk (development only: Render's disk is wiped on
- * every deploy), {@code supabase} uses Supabase Storage with the project's service key (backend only).
+ * {@code provider}: {@code local} keeps files on this machine's disk (development only),
+ * {@code supabase} uses Supabase Storage with the project's service role key (backend only).
  */
-@ConfigurationProperties("fixgo.storage")
+@ConfigurationProperties("agridrone.storage")
 public record StorageProperties(String provider, String privateDir, Supabase supabase) {
 
     public StorageProperties {
@@ -22,8 +22,8 @@ public record StorageProperties(String provider, String privateDir, Supabase sup
     public record Supabase(String url, String serviceKey, String publicBucket, String privateBucket, Duration timeout) {
         public Supabase {
             url = url == null ? "" : url.strip().replaceAll("/+$", "");
-            publicBucket = publicBucket == null || publicBucket.isBlank() ? "fixgo-public" : publicBucket.strip();
-            privateBucket = privateBucket == null || privateBucket.isBlank() ? "fixgo-kyc" : privateBucket.strip();
+            publicBucket = publicBucket == null || publicBucket.isBlank() ? "agridrone-public" : publicBucket.strip();
+            privateBucket = privateBucket == null || privateBucket.isBlank() ? "agridrone-private" : privateBucket.strip();
             timeout = timeout == null ? Duration.ofSeconds(10) : timeout;
         }
     }

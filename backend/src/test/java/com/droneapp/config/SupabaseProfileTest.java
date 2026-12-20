@@ -14,7 +14,7 @@ class SupabaseProfileTest {
                     "DB_URL=jdbc:postgresql://example.invalid:5432/postgres?sslmode=require",
                     "DB_USERNAME=profile-test-user",
                     "DB_PASSWORD=profile-test-password",
-                    "JWT_SECRET=profile-test-secret-not-used-for-signing");
+                    "SUPABASE_URL=https://example.supabase.co");
 
     @Test
     void usesExplicitPostgresCredentialsWithoutStartingAConnection() {
@@ -43,10 +43,12 @@ class SupabaseProfileTest {
     }
 
     @Test
-    void secureDefaults() {
+    void supabaseAndPoolDefaults() {
         runner.run(context -> {
             var env = context.getEnvironment();
-            assertThat(env.getProperty("fixgo.auth.otp-dev-echo", Boolean.class)).isFalse();
+            assertThat(env.getProperty("supabase.url")).isEqualTo("https://example.supabase.co");
+            assertThat(env.getProperty("agridrone.storage.supabase.public-bucket")).isEqualTo("agridrone-public");
+            assertThat(env.getProperty("agridrone.storage.supabase.private-bucket")).isEqualTo("agridrone-private");
             assertThat(env.getProperty("spring.datasource.hikari.maximum-pool-size", Integer.class)).isEqualTo(5);
         });
     }

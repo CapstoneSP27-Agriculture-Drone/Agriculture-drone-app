@@ -15,14 +15,14 @@ spring:
     schemas: agri_drone_test
     default-schema: agri_drone_test
     clean-disabled: false
-fixgo:
+
+supabase:
+  url: https://example.supabase.co
+  jwt-secret: agridrone-test-only-supabase-jwt-secret-min-32-bytes
+
+agridrone:
   uploads:
     dir: target/test-uploads
-  auth:
-    jwt-secret: Zml4Z28tdGVzdC1vbmx5LWtleS0zMi1ieXRlcy1taW5pbXVtLWxvbmc=
-    otp-dev-echo: true
-    otp-max-per-target-per-hour: 50
-    otp-max-per-ip-per-hour: 1000
   bootstrap-admin:
     phone: "+84900000009"
     full-name: Test Admin

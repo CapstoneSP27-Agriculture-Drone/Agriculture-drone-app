@@ -22,7 +22,7 @@ import java.util.Optional;
  * GET /storage/v1/object/authenticated/{bucket}/{key}, public URLs under /storage/v1/object/public/{bucket}/{key}.
  */
 @Component
-@ConditionalOnProperty(name = "fixgo.storage.provider", havingValue = "supabase")
+@ConditionalOnProperty(name = "agridrone.storage.provider", havingValue = "supabase")
 public class SupabaseObjectStorage implements ObjectStorage {
     private static final Logger log = LoggerFactory.getLogger(SupabaseObjectStorage.class);
     private static final long MAX_BYTES = 10L * 1024 * 1024;

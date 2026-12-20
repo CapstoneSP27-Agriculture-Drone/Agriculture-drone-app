@@ -77,18 +77,18 @@ class SupabaseObjectStorageTest {
         String photo = StorageKeys.photoKey("image/png");
         storage.put(ObjectStorage.Visibility.PRIVATE, doc, JPEG, "image/jpeg");
         storage.put(ObjectStorage.Visibility.PUBLIC, photo, JPEG, "image/png");
-        assertThat(objects).containsKeys("fixgo-kyc/" + doc, "fixgo-public/" + photo);
+        assertThat(objects).containsKeys("agridrone-private/" + doc, "agridrone-public/" + photo);
         assertThat(calls).noneMatch(c -> c.contains("UNAUTHORISED"));
         assertThat(buckets).hasSize(2);                        // created once each, not on every upload
-        assertThat(buckets.get(0)).contains("\"name\":\"fixgo-public\"").contains("\"public\":true");
-        assertThat(buckets.get(1)).contains("\"name\":\"fixgo-kyc\"").contains("\"public\":false");
+        assertThat(buckets.get(0)).contains("\"name\":\"agridrone-public\"").contains("\"public\":true");
+        assertThat(buckets.get(1)).contains("\"name\":\"agridrone-private\"").contains("\"public\":false");
     }
 
     @Test
     void publicUrlsPointAtThePublicBucketAndPrivateOnesAreNeverLinked() {
         var storage = storage();
         String photo = StorageKeys.photoKey("image/jpeg");
-        assertThat(storage.publicUrl(photo)).endsWith("/storage/v1/object/public/fixgo-public/" + photo);
+        assertThat(storage.publicUrl(photo)).endsWith("/storage/v1/object/public/agridrone-public/" + photo);
     }
 
     @Test

@@ -56,7 +56,7 @@ server:
     include-message: never
     include-stacktrace: never
 
-# Centralized Supabase configuration (Storage + optional Supabase Auth/JWT)
+# Centralized Supabase configuration (Auth JWT/JWKS + Storage)
 supabase:
   url: ${SUPABASE_URL:}
   anon-key: ${SUPABASE_ANON_KEY:}
@@ -67,31 +67,9 @@ supabase:
     private-bucket: ${SUPABASE_PRIVATE_BUCKET:agridrone-private}
     timeout: ${SUPABASE_TIMEOUT:10s}
 
-fixgo:
+agridrone:
   auth:
-    issuer: agridrone
-    audience: agridrone-api
-    jwt-secret: ${JWT_SECRET}
-    access-token-ttl: 15m
-    refresh-token-ttl: 30d
-    otp-ttl: 5m
-    otp-max-attempts: 5
-    otp-max-per-target-per-hour: ${OTP_MAX_PER_TARGET_PER_HOUR:5}
-    otp-max-per-ip-per-hour: ${OTP_MAX_PER_IP_PER_HOUR:30}
-    otp-dev-echo: ${OTP_DEV_ECHO:false}
     trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:0}
-  sms:
-    # log = only log the delivery attempt (local dev, with OTP_DEV_ECHO) | esms = eSMS.vn REST API
-    provider: ${SMS_PROVIDER:log}
-    esms:
-      url: ${ESMS_URL:}
-      api-key: ${ESMS_API_KEY:}
-      secret-key: ${ESMS_SECRET_KEY:}
-      brandname: ${ESMS_BRANDNAME:}
-      sms-type: ${ESMS_SMS_TYPE:2}
-      sandbox: ${ESMS_SANDBOX:false}
-      content-template: ${ESMS_CONTENT_TEMPLATE:}
-      timeout: ${ESMS_TIMEOUT:5s}
   storage:
     # local = this machine's disk (dev only) | supabase = Supabase Storage
     provider: ${STORAGE_PROVIDER:local}

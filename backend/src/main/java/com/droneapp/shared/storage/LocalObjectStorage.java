@@ -12,7 +12,7 @@ import java.util.Optional;
 
 /** Development storage on local disk. PUBLIC objects are served at /uploads/**, PRIVATE ones never are. */
 @Component
-@ConditionalOnProperty(name = "fixgo.storage.provider", havingValue = "local", matchIfMissing = true)
+@ConditionalOnProperty(name = "agridrone.storage.provider", havingValue = "local", matchIfMissing = true)
 public class LocalObjectStorage implements ObjectStorage {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LocalObjectStorage.class);
     private final Path publicDir;

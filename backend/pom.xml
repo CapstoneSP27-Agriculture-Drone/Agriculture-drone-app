@@ -9,11 +9,11 @@
         <version>3.5.16</version>
         <relativePath/>
     </parent>
-    <groupId>com.fixgo</groupId>
-    <artifactId>fixgo-backend</artifactId>
+    <groupId>com.droneapp</groupId>
+    <artifactId>agridrone-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>Fix&amp;Go Backend</name>
-    <description>Fix&amp;Go — OTP auth, rescue orders, dispatch, quotes (ERD v4.1)</description>
+    <name>AgriDrone Backend</name>
+    <description>AgriDrone — Smart Agriculture Drone Service Marketplace</description>
     <properties>
         <java.version>21</java.version>
     </properties>

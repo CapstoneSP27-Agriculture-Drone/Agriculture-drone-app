@@ -123,7 +123,7 @@ public class UploadController {
 
     public record KycUploadResponse(String storageKey) { }
 
-    @ConfigurationProperties("fixgo.uploads")
+    @ConfigurationProperties("agridrone.uploads")
     public record UploadProperties(String dir, String publicBaseUrl) { }
 
     /** Serves the locally stored public files (development). */
