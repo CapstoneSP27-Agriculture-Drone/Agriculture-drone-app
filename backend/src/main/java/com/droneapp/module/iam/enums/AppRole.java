@@ -2,10 +2,6 @@ package com.droneapp.module.iam.enums;
 
 import com.droneapp.module.partner.enums.PartnerType;
 
-/**
- * Role code the client app switches navigation on. Derived from app_users.role plus
- * partner_profiles.partner_type; never stored.
- */
 public enum AppRole {
     FARMER, P_IND, P_BIZ, PILOT, ADMIN;
 

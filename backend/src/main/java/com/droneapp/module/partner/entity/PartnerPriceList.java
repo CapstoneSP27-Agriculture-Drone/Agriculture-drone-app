@@ -1,11 +1,15 @@
 package com.droneapp.module.partner.entity;
 
-import com.droneapp.module.partner.enums.PartnerPricingUnit;
+import com.droneapp.module.catalog.entity.ServiceCatalog;
+import com.droneapp.module.catalog.enums.ServicePricingUnit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -17,41 +21,51 @@ import java.util.UUID;
 public class PartnerPriceList {
     @Id
     private UUID id;
-    @Column(name = "partner_id", nullable = false)
-    private UUID partnerId;
-    @Column(name = "service_id")
-    private UUID serviceId;
-    @Column(name = "addon_id")
-    private UUID addonId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "partner_id", nullable = false)
+    private PartnerProfile partner;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "service_id", nullable = false)
+    private ServiceCatalog service;
+
     @Enumerated(EnumType.STRING)
-    @Column(name = "pricing_unit", nullable = false, length = 10)
-    private PartnerPricingUnit pricingUnit;
+    @Column(name = "pricing_unit", nullable = false, length = 20)
+    private ServicePricingUnit pricingUnit;
+
     @Column(name = "unit_price", precision = 14, scale = 0)
     private BigDecimal unitPrice;
+
     @Column(name = "percent_rate", precision = 5, scale = 4)
     private BigDecimal percentRate;
+
     @Column(name = "min_charge_amount", nullable = false, precision = 14, scale = 0)
     private BigDecimal minChargeAmount = BigDecimal.ZERO;
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
     @Column(name = "effective_from", nullable = false)
     private Instant effectiveFrom;
+
     @Column(name = "effective_to")
     private Instant effectiveTo;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
     protected PartnerPriceList() { }
 
-    public PartnerPriceList(UUID partnerId, UUID serviceId, UUID addonId, PartnerPricingUnit pricingUnit,
+    public PartnerPriceList(PartnerProfile partner, ServiceCatalog service, ServicePricingUnit pricingUnit,
                             BigDecimal unitPrice, BigDecimal percentRate, BigDecimal minChargeAmount,
                             Instant effectiveFrom, Instant effectiveTo, Instant now) {
         this.id = UUID.randomUUID();
-        this.partnerId = partnerId;
-        this.serviceId = serviceId;
-        this.addonId = addonId;
+        this.partner = partner;
+        this.service = service;
         this.pricingUnit = pricingUnit;
         this.unitPrice = unitPrice;
         this.percentRate = percentRate;
@@ -64,10 +78,9 @@ public class PartnerPriceList {
     }
 
     public UUID getId() { return id; }
-    public UUID getPartnerId() { return partnerId; }
-    public UUID getServiceId() { return serviceId; }
-    public UUID getAddonId() { return addonId; }
-    public PartnerPricingUnit getPricingUnit() { return pricingUnit; }
+    public PartnerProfile getPartner() { return partner; }
+    public ServiceCatalog getService() { return service; }
+    public ServicePricingUnit getPricingUnit() { return pricingUnit; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public BigDecimal getPercentRate() { return percentRate; }
     public BigDecimal getMinChargeAmount() { return minChargeAmount; }

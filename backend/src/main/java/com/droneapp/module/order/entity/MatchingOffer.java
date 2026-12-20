@@ -1,13 +1,18 @@
 package com.droneapp.module.order.entity;
 
+import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.order.enums.DeclineReasonCode;
 import com.droneapp.module.order.enums.MatchingOfferSource;
 import com.droneapp.module.order.enums.MatchingOfferStatus;
+import com.droneapp.module.partner.entity.PartnerProfile;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -19,50 +24,71 @@ import java.util.UUID;
 public class MatchingOffer {
     @Id
     private UUID id;
-    @Column(name = "order_id", nullable = false)
-    private UUID orderId;
-    @Column(name = "round_id")
-    private UUID roundId;
-    @Column(name = "partner_id", nullable = false)
-    private UUID partnerId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "order_id", nullable = false)
+    private ServiceOrder order;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "partner_id", nullable = false)
+    private PartnerProfile partner;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private MatchingOfferSource source;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private MatchingOfferStatus status = MatchingOfferStatus.OFFERED;
+
+    @Column(name = "round_no")
+    private Short roundNo;
+
+    @Column(name = "search_radius_km", precision = 6, scale = 2)
+    private BigDecimal searchRadiusKm;
+
     @Column(name = "rank_no")
     private Short rankNo;
+
     @Column(name = "distance_km", nullable = false, precision = 8, scale = 2)
     private BigDecimal distanceKm;
+
     @Column(name = "match_score", precision = 6, scale = 4)
     private BigDecimal matchScore;
+
     @Column(name = "rating_snapshot", precision = 3, scale = 2)
     private BigDecimal ratingSnapshot;
+
     @Column(name = "estimated_amount", precision = 14, scale = 0)
     private BigDecimal estimatedAmount;
+
     @Column(name = "offered_at", nullable = false)
     private Instant offeredAt;
+
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+
     @Column(name = "responded_at")
     private Instant respondedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "decline_reason_code", length = 15)
     private DeclineReasonCode declineReasonCode;
+
     @Column(name = "decline_note", columnDefinition = "TEXT")
     private String declineNote;
-    @Column(name = "assigned_by")
-    private UUID assignedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_by")
+    private User assignedBy;
 
     protected MatchingOffer() { }
 
-    public MatchingOffer(UUID orderId, UUID roundId, UUID partnerId, MatchingOfferSource source,
+    public MatchingOffer(ServiceOrder order, PartnerProfile partner, MatchingOfferSource source,
                          BigDecimal distanceKm, Instant offeredAt, Instant expiresAt) {
         this.id = UUID.randomUUID();
-        this.orderId = orderId;
-        this.roundId = roundId;
-        this.partnerId = partnerId;
+        this.order = order;
+        this.partner = partner;
         this.source = source;
         this.status = MatchingOfferStatus.OFFERED;
         this.distanceKm = distanceKm;
@@ -71,11 +97,12 @@ public class MatchingOffer {
     }
 
     public UUID getId() { return id; }
-    public UUID getOrderId() { return orderId; }
-    public UUID getRoundId() { return roundId; }
-    public UUID getPartnerId() { return partnerId; }
+    public ServiceOrder getOrder() { return order; }
+    public PartnerProfile getPartner() { return partner; }
     public MatchingOfferSource getSource() { return source; }
     public MatchingOfferStatus getStatus() { return status; }
+    public Short getRoundNo() { return roundNo; }
+    public BigDecimal getSearchRadiusKm() { return searchRadiusKm; }
     public Short getRankNo() { return rankNo; }
     public BigDecimal getDistanceKm() { return distanceKm; }
     public BigDecimal getMatchScore() { return matchScore; }
@@ -86,5 +113,5 @@ public class MatchingOffer {
     public Instant getRespondedAt() { return respondedAt; }
     public DeclineReasonCode getDeclineReasonCode() { return declineReasonCode; }
     public String getDeclineNote() { return declineNote; }
-    public UUID getAssignedBy() { return assignedBy; }
+    public User getAssignedBy() { return assignedBy; }
 }

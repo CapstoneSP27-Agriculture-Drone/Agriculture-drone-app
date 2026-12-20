@@ -13,22 +13,31 @@ import java.util.UUID;
 public class HardwareGroup {
     @Id
     private UUID id;
+
     @Column(nullable = false, unique = true, length = 40)
     private String code;
+
     @Column(nullable = false, length = 100)
     private String name;
+
     @Column(columnDefinition = "TEXT")
     private String description;
+
     @Column(name = "icon_url", columnDefinition = "TEXT")
     private String iconUrl;
+
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 

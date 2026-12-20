@@ -3,7 +3,6 @@ package com.droneapp.module.admin.service;
 import com.droneapp.module.iam.dto.UserResponse;
 import com.droneapp.module.iam.enums.AccountStatus;
 import com.droneapp.module.iam.enums.Role;
-import com.droneapp.module.iam.repository.UserDeviceRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.UserService;
 import com.droneapp.shared.exception.ApiException;
@@ -12,7 +11,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,14 +18,10 @@ import java.util.UUID;
 public class AdminUserService {
     private final UserRepository users;
     private final UserService userService;
-    private final UserDeviceRepository devices;
-    private final Clock clock;
 
-    public AdminUserService(UserRepository users, UserService userService, UserDeviceRepository devices, Clock clock) {
+    public AdminUserService(UserRepository users, UserService userService) {
         this.users = users;
         this.userService = userService;
-        this.devices = devices;
-        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -42,7 +36,6 @@ public class AdminUserService {
         return userService.toResponse(users.findById(id).orElseThrow(UserService::notFound));
     }
 
-    /** Locking an account revokes every device so existing tokens stop working immediately. */
     @Transactional
     public UserResponse changeStatus(UUID adminId, UUID id, AccountStatus status) {
         var user = users.lockById(id).orElseThrow(UserService::notFound);
@@ -51,9 +44,6 @@ public class AdminUserService {
         }
         if (user.getStatus() != status) {
             user.changeStatus(status);
-            if (status == AccountStatus.LOCKED) {
-                devices.revokeAllForUser(id, clock.instant(), adminId);
-            }
         }
         return userService.toResponse(user);
     }

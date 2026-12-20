@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface PartnerDocumentRepository extends JpaRepository<PartnerDocument, UUID> {
-    List<PartnerDocument> findByPartnerIdOrderByCreatedAtAsc(UUID partnerId);
+    List<PartnerDocument> findByPartnerUserIdOrderByCreatedAtAsc(UUID partnerId);
 
-    void deleteByPartnerId(UUID partnerId);
+    void deleteByPartnerUserId(UUID partnerId);
 }

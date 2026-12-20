@@ -1,12 +1,16 @@
 package com.droneapp.module.partner.entity;
 
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.partner.enums.DocumentReviewStatus;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
-import com.droneapp.module.partner.enums.VerificationStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
@@ -18,52 +22,90 @@ import java.util.UUID;
 public class PartnerDocument {
     @Id
     private UUID id;
-    @Column(name = "partner_id", nullable = false)
-    private UUID partnerId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "partner_id", nullable = false)
+    private PartnerProfile partner;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pilot_user_id")
+    private User pilotUser;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "document_type", nullable = false, length = 30)
     private PartnerDocumentType documentType;
-    @Column(name = "document_no", length = 50)
+
+    @Column(name = "document_no", length = 60)
     private String documentNo;
+
+    @Column(name = "issuing_authority", length = 150)
+    private String issuingAuthority;
+
+    @Column(name = "issued_date")
+    private LocalDate issuedDate;
+
+    @Column(name = "expiry_date")
+    private LocalDate expiryDate;
+
     @Column(name = "storage_key", nullable = false, columnDefinition = "TEXT")
     private String storageKey;
-    @Column(name = "expires_at")
-    private LocalDate expiresAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "review_status", nullable = false, length = 10)
-    private VerificationStatus reviewStatus = VerificationStatus.PENDING;
+    private DocumentReviewStatus reviewStatus = DocumentReviewStatus.PENDING;
+
     @Column(name = "review_note", columnDefinition = "TEXT")
     private String reviewNote;
-    @Column(name = "reviewed_by")
-    private UUID reviewedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by")
+    private User reviewedBy;
+
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     protected PartnerDocument() { }
 
-    public PartnerDocument(UUID partnerId, PartnerDocumentType documentType, String documentNo, String storageKey,
-                           LocalDate expiresAt, Instant now) {
+    public PartnerDocument(PartnerProfile partner, User pilotUser, PartnerDocumentType documentType,
+                           String documentNo, String issuingAuthority, LocalDate issuedDate, LocalDate expiryDate,
+                           String storageKey, Instant now) {
         this.id = UUID.randomUUID();
-        this.partnerId = partnerId;
+        this.partner = partner;
+        this.pilotUser = pilotUser;
         this.documentType = documentType;
         this.documentNo = documentNo;
+        this.issuingAuthority = issuingAuthority;
+        this.issuedDate = issuedDate;
+        this.expiryDate = expiryDate;
         this.storageKey = storageKey;
-        this.expiresAt = expiresAt;
-        this.reviewStatus = VerificationStatus.PENDING;
+        this.reviewStatus = DocumentReviewStatus.PENDING;
         this.createdAt = now;
+        this.updatedAt = now;
     }
 
     public UUID getId() { return id; }
-    public UUID getPartnerId() { return partnerId; }
+    public PartnerProfile getPartner() { return partner; }
+    public User getPilotUser() { return pilotUser; }
     public PartnerDocumentType getDocumentType() { return documentType; }
     public String getDocumentNo() { return documentNo; }
+    public String getIssuingAuthority() { return issuingAuthority; }
+    public LocalDate getIssuedDate() { return issuedDate; }
+    public LocalDate getExpiryDate() { return expiryDate; }
     public String getStorageKey() { return storageKey; }
-    public LocalDate getExpiresAt() { return expiresAt; }
-    public VerificationStatus getReviewStatus() { return reviewStatus; }
+    public DocumentReviewStatus getReviewStatus() { return reviewStatus; }
     public String getReviewNote() { return reviewNote; }
-    public UUID getReviewedBy() { return reviewedBy; }
+    public User getReviewedBy() { return reviewedBy; }
     public Instant getReviewedAt() { return reviewedAt; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getDeletedAt() { return deletedAt; }
 }

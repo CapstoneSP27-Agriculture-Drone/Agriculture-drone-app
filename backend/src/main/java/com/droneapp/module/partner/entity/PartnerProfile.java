@@ -1,16 +1,25 @@
 package com.droneapp.module.partner.entity;
 
+import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.partner.enums.Availability;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerType;
 import com.droneapp.module.partner.enums.VerificationStatus;
+import com.droneapp.module.partner.enums.WalletStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -22,89 +31,158 @@ public class PartnerProfile {
     @Id
     @Column(name = "user_id")
     private UUID userId;
+
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId
+    @JoinColumn(name = "user_id")
+    private User user;
+
     @Enumerated(EnumType.STRING)
-    @Column(name = "partner_type", nullable = false, length = 15)
+    @Column(name = "partner_type", nullable = false, length = 10)
     private PartnerType partnerType;
+
     @Column(name = "display_name", nullable = false, length = 150)
     private String displayName;
+
     @Column(name = "business_name", length = 200)
     private String businessName;
+
     @Column(name = "tax_code", length = 20)
     private String taxCode;
+
     @Column(name = "business_license_no", length = 50)
     private String businessLicenseNo;
+
     @Column(name = "representative_name", length = 100)
     private String representativeName;
+
     @Column(name = "contact_phone", nullable = false, length = 20)
     private String contactPhone;
+
     @Column(name = "contact_email", length = 254)
     private String contactEmail;
+
     @Column(columnDefinition = "TEXT")
     private String bio;
-    @Column(name = "area_code", length = 10)
-    private String areaCode;
+
+    @Column(length = 100)
+    private String province;
+
     @Column(name = "address_text", columnDefinition = "TEXT")
     private String addressText;
+
     @Column(name = "base_lat")
     private Double baseLat;
+
     @Column(name = "base_lng")
     private Double baseLng;
+
     @Column(name = "service_radius_km", nullable = false, precision = 6, scale = 2)
     private BigDecimal serviceRadiusKm = BigDecimal.valueOf(20);
+
     @Column(name = "current_lat")
     private Double currentLat;
+
     @Column(name = "current_lng")
     private Double currentLng;
+
     @Column(name = "location_updated_at")
     private Instant locationUpdatedAt;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
+    private String schedule = "{\"weekly\":[],\"time_off\":[]}";
+
     @Enumerated(EnumType.STRING)
     @Column(name = "verification_status", nullable = false, length = 10)
     private VerificationStatus verificationStatus = VerificationStatus.PENDING;
+
     @Column(name = "verification_note", columnDefinition = "TEXT")
     private String verificationNote;
-    @Column(name = "verified_by")
-    private UUID verifiedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "verified_by")
+    private User verifiedBy;
+
     @Column(name = "verified_at")
     private Instant verifiedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private Availability availability = Availability.OFFLINE;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "operational_status", nullable = false, length = 20)
     private OperationalStatus operationalStatus = OperationalStatus.ACTIVE;
+
     @Column(name = "operational_status_until")
     private Instant operationalStatusUntil;
+
     @Column(name = "rating_avg", nullable = false, precision = 3, scale = 2)
     private BigDecimal ratingAvg = BigDecimal.ZERO;
+
     @Column(name = "rating_count", nullable = false)
     private int ratingCount;
+
     @Column(name = "completed_order_count", nullable = false)
     private int completedOrderCount;
+
+    @Column(name = "commission_rate_override", precision = 5, scale = 4)
+    private BigDecimal commissionRateOverride;
+
+    @Column(name = "wallet_balance", nullable = false, precision = 14, scale = 0)
+    private BigDecimal walletBalance = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "wallet_status", nullable = false, length = 10)
+    private WalletStatus walletStatus = WalletStatus.ACTIVE;
+
+    @Column(name = "bank_code", length = 20)
+    private String bankCode;
+
+    @Column(name = "bank_name", length = 100)
+    private String bankName;
+
+    @Column(name = "bank_account_number", length = 30)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_account_holder", length = 100)
+    private String bankAccountHolder;
+
+    @Column(name = "bank_verified_at")
+    private Instant bankVerifiedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
     @Version
     @Column(nullable = false)
-    private long version;
+    private Long version;
 
     protected PartnerProfile() { }
 
-    public PartnerProfile(UUID userId, PartnerType partnerType, String displayName, String contactPhone, Instant now) {
-        this.userId = userId;
+    public PartnerProfile(User user, PartnerType partnerType, String displayName, String contactPhone, Instant now) {
+        this.user = user;
+        this.userId = user.getId();
         this.partnerType = partnerType;
         this.displayName = displayName;
         this.contactPhone = contactPhone;
         this.verificationStatus = VerificationStatus.PENDING;
         this.availability = Availability.OFFLINE;
         this.operationalStatus = OperationalStatus.ACTIVE;
+        this.walletStatus = WalletStatus.ACTIVE;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     public UUID getUserId() { return userId; }
+    public User getUser() { return user; }
     public PartnerType getPartnerType() { return partnerType; }
     public String getDisplayName() { return displayName; }
     public String getBusinessName() { return businessName; }
@@ -114,7 +192,7 @@ public class PartnerProfile {
     public String getContactPhone() { return contactPhone; }
     public String getContactEmail() { return contactEmail; }
     public String getBio() { return bio; }
-    public String getAreaCode() { return areaCode; }
+    public String getProvince() { return province; }
     public String getAddressText() { return addressText; }
     public Double getBaseLat() { return baseLat; }
     public Double getBaseLng() { return baseLng; }
@@ -122,9 +200,10 @@ public class PartnerProfile {
     public Double getCurrentLat() { return currentLat; }
     public Double getCurrentLng() { return currentLng; }
     public Instant getLocationUpdatedAt() { return locationUpdatedAt; }
+    public String getSchedule() { return schedule; }
     public VerificationStatus getVerificationStatus() { return verificationStatus; }
     public String getVerificationNote() { return verificationNote; }
-    public UUID getVerifiedBy() { return verifiedBy; }
+    public User getVerifiedBy() { return verifiedBy; }
     public Instant getVerifiedAt() { return verifiedAt; }
     public Availability getAvailability() { return availability; }
     public OperationalStatus getOperationalStatus() { return operationalStatus; }
@@ -132,8 +211,16 @@ public class PartnerProfile {
     public BigDecimal getRatingAvg() { return ratingAvg; }
     public int getRatingCount() { return ratingCount; }
     public int getCompletedOrderCount() { return completedOrderCount; }
+    public BigDecimal getCommissionRateOverride() { return commissionRateOverride; }
+    public BigDecimal getWalletBalance() { return walletBalance; }
+    public WalletStatus getWalletStatus() { return walletStatus; }
+    public String getBankCode() { return bankCode; }
+    public String getBankName() { return bankName; }
+    public String getBankAccountNumber() { return bankAccountNumber; }
+    public String getBankAccountHolder() { return bankAccountHolder; }
+    public Instant getBankVerifiedAt() { return bankVerifiedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getDeletedAt() { return deletedAt; }
-    public long getVersion() { return version; }
+    public Long getVersion() { return version; }
 }
