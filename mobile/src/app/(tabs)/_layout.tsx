@@ -30,6 +30,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="drones"
+        options={{
+          title: 'Drone',
+          headerShown: false,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="airplane-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="map"
         options={{
           title: 'Ruộng',

@@ -5,6 +5,7 @@ import com.droneapp.shared.util.Actor;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -133,7 +134,7 @@ public class UploadController {
         StaticUploads(UploadProperties properties) { this.properties = properties; }
 
         @Override
-        public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        public void addResourceHandlers(@NonNull ResourceHandlerRegistry registry) {
             String location = Path.of(properties.dir()).toAbsolutePath().toUri().toString();
             String normalizedLocation = location.endsWith("/") ? location : location + "/";
             registry.addResourceHandler("/uploads/**", "/api/v1/uploads/**")
