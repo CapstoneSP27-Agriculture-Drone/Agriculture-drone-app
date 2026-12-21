@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 
 import { AgriColors } from '../../constants/theme';
+import { Typography } from '../../constants/typography';
 
 export default function TabsLayout() {
   return (
@@ -9,6 +10,7 @@ export default function TabsLayout() {
       screenOptions={{
         tabBarActiveTintColor: AgriColors.primary,
         tabBarInactiveTintColor: AgriColors.textSecondary,
+        tabBarLabelStyle: Typography.tabLabel,
         headerStyle: { backgroundColor: AgriColors.surface },
         headerTintColor: AgriColors.text,
       }}
@@ -16,36 +18,53 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Trang chủ',
+          title: 'Dữ liệu',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="bookings"
-        options={{
-          title: 'Lịch bay',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
+            <Ionicons
+              name="bar-chart-outline"
+              size={size}
+              color={typeof color === 'string' ? color : AgriColors.textSecondary}
+            />
           ),
         }}
       />
       <Tabs.Screen
         name="map"
         options={{
-          title: 'Bản đồ',
+          title: 'Ruộng',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="map-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
+            <Ionicons
+              name="map-outline"
+              size={size}
+              color={typeof color === 'string' ? color : AgriColors.textSecondary}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="bookings"
+        options={{
+          title: 'Thiết bị',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="hardware-chip-outline"
+              size={size}
+              color={typeof color === 'string' ? color : AgriColors.textSecondary}
+            />
           ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Tài khoản',
+          title: 'Hồ sơ',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
+            <Ionicons
+              name="person-outline"
+              size={size}
+              color={typeof color === 'string' ? color : AgriColors.textSecondary}
+            />
           ),
         }}
       />
