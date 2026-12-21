@@ -11,7 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { AuthPalettes } from '../constants/theme';
+import { AgriColors } from '../constants/theme';
 import { Motion } from './motion';
 import { Tap } from './Tap';
 import { UI } from './tokens';
@@ -63,7 +63,7 @@ export function EmptyState({
   message,
   actionLabel,
   onAction,
-  accent = AuthPalettes.customer.accent,
+  accent = AgriColors.primary,
 }: {
   icon?: IconName;
   title: string;
@@ -93,7 +93,7 @@ export function ErrorState({
   title = 'Không tải được dữ liệu',
   message = 'Kiểm tra kết nối mạng rồi thử lại.',
   onRetry,
-  accent = AuthPalettes.customer.accent,
+  accent = AgriColors.primary,
 }: {
   title?: string;
   message?: string;

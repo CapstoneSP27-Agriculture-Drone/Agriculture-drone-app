@@ -1,45 +1,40 @@
-﻿/**
- * Root Layout — boc AuthProvider, xu ly splash screen, va Guard dieu huong.
- * Thay the App.tsx cua web.
- */
-import { useEffect } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
-import { LogBox } from 'react-native';
-LogBox.ignoreLogs(["Response.blob() is using React Native's Blob"]);
-import { AuthProvider } from '../stores/AuthContext';
-import { CatalogProvider } from '../stores/CatalogContext';
 
-// Giu splash screen den khi AuthProvider da restore xong session
-SplashScreen.preventAutoHideAsync();
+import { agriDroneTheme } from '../constants/theme';
 
 export default function RootLayout() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: 1,
+            staleTime: 30_000,
+          },
+        },
+      }),
+  );
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <CatalogProvider>
-          <AuthProvider>
-            <RootNavigator />
-            <Toast />
+        <QueryClientProvider client={queryClient}>
+          <PaperProvider theme={agriDroneTheme}>
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="(auth)" />
+              <Stack.Screen name="(tabs)" />
+            </Stack>
             <StatusBar style="auto" />
-          </AuthProvider>
-        </CatalogProvider>
+          </PaperProvider>
+        </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
-  );
-}
-
-function RootNavigator() {
-  return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(customer)" />
-      <Stack.Screen name="(mechanic)" />
-    </Stack>
   );
 }

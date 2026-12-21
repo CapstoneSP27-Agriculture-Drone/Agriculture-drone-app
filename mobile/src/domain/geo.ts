@@ -74,7 +74,7 @@ interface NominatimAddress {
   state?: string;
 }
 
-const NOMINATIM_USER_AGENT = 'FixGoApp/1.0 (contact@fixgo.com)';
+const NOMINATIM_USER_AGENT = 'AgriDrone/1.0';
 const GEOCODE_TIMEOUT_MS = 8_000;
 
 const clean = (v?: string | null): string => (v ?? '').trim();
