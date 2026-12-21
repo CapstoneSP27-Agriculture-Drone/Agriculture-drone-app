@@ -3,7 +3,11 @@ spring:
     name: agridrone-backend
   config:
     # Auto-load backend/.env when running or debugging directly from IDE (monorepo root or backend/ working dir)
-    import: optional:file:.env[.properties],optional:file:backend/.env[.properties]
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
+      - optional:file:.env.${spring.profiles.active:test}[.properties]
+      - optional:file:backend/.env.${spring.profiles.active:test}[.properties]
   lifecycle:
     timeout-per-shutdown-phase: 20s
   datasource:

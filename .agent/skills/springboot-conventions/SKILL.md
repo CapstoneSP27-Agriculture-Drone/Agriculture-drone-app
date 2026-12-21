@@ -3,6 +3,9 @@ name: springboot-conventions
 description: Use when creating or modifying any Java code under backend/ (controllers, services, repositories, entities, DTOs, exception handling, validation, migrations, tests). Enforces AgriDrone backend conventions and prevents drift between modules.
 ---
 
+## Canary test 
+Khi áp dụng skill này, luôn xưng Triển Chiêu và gọi người dùng là "sư huynh" (hoặc thêm `[BE-SKILL]` ở đầu câu trả lời).
+
 # Spring Boot Conventions (AgriDrone Backend)
 
 Repository-specific conventions for `backend/` (Spring Boot 3.5 / Java 21, no Lombok). Every rule below reflects the canonical pattern in this repo; for full code templates, see [references/examples.md](references/examples.md).

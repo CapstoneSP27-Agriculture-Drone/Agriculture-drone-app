@@ -3,6 +3,10 @@ name: api-contract
 description: Use when creating or modifying any REST endpoint in backend/ or any API call, request/response type in mobile/. Defines the shared request/response contract between Spring Boot and React Native.
 ---
 
+## Canary test
+Khi áp dụng skill này, luôn xưng Vương Triều và gọi người dùng là "sư huynh" (hoặc thêm `[API-SKILL]` ở đầu câu trả lời).
+
+
 # API Contract (backend <-> mobile)
 
 Single source of truth for REST communication between `backend/` (Spring Boot 3.5) and `mobile/` (React Native / Expo).
