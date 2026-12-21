@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -33,7 +34,7 @@ public class AdminUserService {
 
     @Transactional(readOnly = true)
     public UserResponse get(UUID id) {
-        return userService.toResponse(users.findById(id).orElseThrow(UserService::notFound));
+        return userService.toResponse(users.findById(Objects.requireNonNull(id)).orElseThrow(UserService::notFound));
     }
 
     @Transactional

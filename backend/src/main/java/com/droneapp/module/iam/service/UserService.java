@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -26,7 +27,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public UserResponse get(UUID id) {
-        return toResponse(users.findById(id).orElseThrow(UserService::notFound));
+        return toResponse(users.findById(Objects.requireNonNull(id)).orElseThrow(UserService::notFound));
     }
 
     @Transactional
@@ -41,7 +42,7 @@ public class UserService {
 
     @Transactional
     public UserResponse updateProfile(UUID id, String fullName, String email,
-                                      String avatarUrl, String province, String addressText) {
+            String avatarUrl, String province, String addressText) {
         var user = users.lockById(id).orElseThrow(UserService::notFound);
         if (!user.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "This account is locked.");
@@ -52,9 +53,13 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public UserResponse toResponse(User user) {
-        PartnerType type = user.getRole() == Role.PARTNER
-                ? partners.findById(user.getId()).map(PartnerProfile::getPartnerType).orElse(null)
-                : null;
+        PartnerType type = null;
+        if (user.getRole() == Role.PARTNER) {
+            PartnerProfile profile = partners.findById(Objects.requireNonNull(user.getId())).orElse(null);
+            if (profile != null) {
+                type = profile.getPartnerType();
+            }
+        }
         return UserResponse.from(user, type);
     }
 
