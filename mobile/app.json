@@ -63,7 +63,8 @@
           "photosPermission": "AgriDrone can truy cap anh de tai len hinh anh thua ruong."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,
