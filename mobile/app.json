@@ -12,7 +12,7 @@
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.agridrone.app",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "AgriDrone can vi tri GPS de dinh vi thua ruong va theo doi chuyen bay.",
+        "NSLocationWhenInUseUsageDescription": "AgriDrone cần vị trí GPS để định vị địa chỉ, cập nhật thời tiết bay và ranh giới thửa ruộng.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "AgriDrone can vi tri nen de phi cong cap nhat toa do chuyen bay realtime.",
         "NSPhotoLibraryUsageDescription": "AgriDrone can truy cap thu vien anh de tai len hinh anh thua ruong / nghiem thu.",
         "NSCameraUsageDescription": "AgriDrone can camera de chup anh thua ruong va ban giao chuyen bay."
@@ -54,7 +54,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "AgriDrone can vi tri GPS de dinh vi thua ruong va theo doi chuyen bay."
+          "locationWhenInUsePermission": "AgriDrone cần vị trí GPS để định vị địa chỉ, cập nhật thời tiết bay và ranh giới thửa ruộng."
         }
       ],
       [
@@ -63,7 +63,9 @@
           "photosPermission": "AgriDrone can truy cap anh de tai len hinh anh thua ruong."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-video",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true,
