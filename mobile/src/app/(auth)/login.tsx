@@ -24,8 +24,10 @@ import {
 } from '../../features/auth/components/SocialBrandIcons';
 import {
     loginEmailSchema,
+    mapSupabaseAuthError,
     type LoginEmailFormValues,
 } from '../../features/auth/schema';
+import { supabase, supabaseConfigured } from '../../lib/supabase';
 
 const SHOW_APPLE_ON_ANDROID = true;
 const ACCENT_COLOR = '#0F766E';
@@ -73,13 +75,48 @@ export default function LoginScreen() {
     const isSubmitDisabled = !acceptedTerms || isSubmitting;
 
     const onSubmit = async (values: LoginEmailFormValues) => {
-        // Placeholder until Supabase Auth email/OTP step is wired
-        Toast.show({
-            type: 'success',
-            text1: 'Đã xác nhận email',
-            text2: values.email,
-        });
-        router.replace('/(tabs)');
+        if (!supabaseConfigured) {
+            Toast.show({
+                type: 'error',
+                text1: 'Chưa cấu hình Supabase',
+                text2: 'Kiểm tra EXPO_PUBLIC_SUPABASE_URL và EXPO_PUBLIC_SUPABASE_ANON_KEY trong mobile/.env.',
+            });
+            return;
+        }
+
+        const normalizedEmail = values.email.trim().toLowerCase();
+        try {
+            const { error } = await supabase.auth.signInWithOtp({
+                email: normalizedEmail,
+                options: { shouldCreateUser: true },
+            });
+
+            if (error) {
+                Toast.show({
+                    type: 'error',
+                    text1: 'Không thể gửi mã xác nhận',
+                    text2: mapSupabaseAuthError(error),
+                });
+                return;
+            }
+
+            Toast.show({
+                type: 'success',
+                text1: 'Đã gửi mã xác nhận',
+                text2: `Vui lòng kiểm tra mã OTP 6 chữ số trong hộp thư ${normalizedEmail}.`,
+            });
+
+            router.push({
+                pathname: '/(auth)/verify-otp' as never,
+                params: { email: normalizedEmail },
+            } as never);
+        } catch {
+            Toast.show({
+                type: 'error',
+                text1: 'Lỗi kết nối',
+                text2: 'Không thể kết nối tới máy chủ xác thực. Vui lòng thử lại.',
+            });
+        }
     };
 
     const handleForgotPassword = () => {
