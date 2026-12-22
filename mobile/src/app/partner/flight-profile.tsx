@@ -1,0 +1,862 @@
+import { Ionicons } from '@expo/vector-icons';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+
+import {
+  extractApiErrorMessage,
+  fetchMyPartnerProfile,
+  registerPartnerProfile,
+  updatePartnerProfile,
+  type LicenseClass,
+} from '../../api/partner';
+import { AgriColors } from '../../constants/theme';
+import { pickAndUploadKycDocument, type PickSource } from '../../features/partner/imagePickerUpload';
+import {
+  flightProfileSchema,
+  type FlightProfileFormValues,
+} from '../../features/partner/schemas';
+import { UI } from '../../ui/tokens';
+
+export default function FlightProfileScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [uploadingLicense, setUploadingLicense] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+
+  const profileQuery = useQuery({
+    queryKey: ['partner-me'],
+    queryFn: fetchMyPartnerProfile,
+    retry: false,
+  });
+
+  const existing = profileQuery.data;
+  const isRegistered = Boolean(existing?.registered);
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<FlightProfileFormValues>({
+    resolver: zodResolver(flightProfileSchema),
+    defaultValues: {
+      displayName: '',
+      contactPhone: '',
+      dateOfBirth: '1998-01-01',
+      licenseNo: '',
+      licenseClass: 'EQUIPMENT_CONTROL',
+      licenseIssuedDate: '',
+      licenseExpiryDate: '2028-12-31',
+      licenseStorageKey: '',
+      issuingAuthority: '',
+      baseLat: '10.0452',
+      baseLng: '105.7469',
+      serviceRadiusKm: '30',
+      province: '',
+      addressText: '',
+    },
+  });
+
+  useEffect(() => {
+    if (!existing) return;
+    reset({
+      displayName: existing.displayName ?? '',
+      contactPhone: existing.contactPhone ?? '',
+      dateOfBirth: existing.dateOfBirth ?? '1998-01-01',
+      licenseNo: existing.license?.documentNo ?? '',
+      licenseClass: existing.license?.licenseClass ?? 'EQUIPMENT_CONTROL',
+      licenseIssuedDate: existing.license?.issuedDate ?? '',
+      licenseExpiryDate: existing.license?.expiryDate ?? '2028-12-31',
+      licenseStorageKey: existing.license?.storageKey ?? '',
+      issuingAuthority: existing.license?.issuingAuthority ?? '',
+      baseLat: existing.baseLat != null ? String(existing.baseLat) : '10.0452',
+      baseLng: existing.baseLng != null ? String(existing.baseLng) : '105.7469',
+      serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '30',
+      province: existing.province ?? '',
+      addressText: existing.addressText ?? '',
+    });
+  }, [existing, reset]);
+
+  const submitMutation = useMutation({
+    mutationFn: async (values: FlightProfileFormValues) => {
+      const payload = {
+        displayName: values.displayName.trim(),
+        contactPhone: values.contactPhone.trim(),
+        dateOfBirth: values.dateOfBirth.trim(),
+        licenseNo: values.licenseNo.trim(),
+        licenseClass: values.licenseClass,
+        licenseIssuedDate: values.licenseIssuedDate?.trim() || null,
+        licenseExpiryDate: values.licenseExpiryDate.trim(),
+        licenseStorageKey: values.licenseStorageKey.trim(),
+        issuingAuthority: values.issuingAuthority?.trim() || null,
+        baseLat: Number(values.baseLat),
+        baseLng: Number(values.baseLng),
+        serviceRadiusKm: Number(values.serviceRadiusKm),
+        province: values.province?.trim() || null,
+        addressText: values.addressText?.trim() || null,
+      };
+      return isRegistered ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+      Toast.show({
+        type: 'success',
+        text1: 'Đã gửi hồ sơ bay',
+        text2: 'Hồ sơ của bạn đang ở trạng thái Chờ duyệt (SUBMITTED).',
+      });
+      router.back();
+    },
+    onError: (err) => {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể gửi hồ sơ bay',
+        text2: extractApiErrorMessage(err),
+      });
+    },
+  });
+
+  const handleUploadLicense = async (source: PickSource) => {
+    try {
+      setUploadingLicense(true);
+      const uploaded = await pickAndUploadKycDocument(source);
+      if (uploaded) {
+        setValue('licenseStorageKey', uploaded.remoteValue, { shouldValidate: true });
+        Toast.show({
+          type: 'success',
+          text1: 'Đã tải ảnh giấy phép',
+          text2: 'Tệp đã được lưu an toàn trên hệ thống.',
+        });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Tải ảnh thất bại',
+        text2: extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép lên máy chủ.'),
+      });
+    } finally {
+      setUploadingLicense(false);
+    }
+  };
+
+  const handleUseCurrentGps = async () => {
+    try {
+      setLocatingGps(true);
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Toast.show({
+          type: 'error',
+          text1: 'Chưa cấp quyền vị trí',
+          text2: 'Vui lòng cấp quyền GPS hoặc nhập tọa độ thủ công.',
+        });
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setValue('baseLat', pos.coords.latitude.toFixed(6), { shouldValidate: true });
+      setValue('baseLng', pos.coords.longitude.toFixed(6), { shouldValidate: true });
+      Toast.show({
+        type: 'success',
+        text1: 'Đã lấy tọa độ GPS',
+        text2: `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
+      });
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Không lấy được vị trí GPS',
+        text2: 'Vui lòng kiểm tra dịch vụ định vị trên thiết bị.',
+      });
+    } finally {
+      setLocatingGps(false);
+    }
+  };
+
+  const selectedClass = watch('licenseClass');
+  const licenseKey = watch('licenseStorageKey');
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            onPress={() => router.back()}
+            style={styles.backBtn}
+          >
+            <Ionicons name="arrow-back" size={22} color={UI.color.text} />
+          </Pressable>
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {isRegistered ? 'Hồ sơ bay đối tác' : 'Trở thành đối tác'}
+          </Text>
+          <View style={styles.topBarRightPlaceholder} />
+        </View>
+
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.container}>
+            {existing?.stateLabel === 'DOC_REJECTED' ? (
+              <View style={styles.rejectedBanner}>
+                <Ionicons name="alert-circle" size={20} color={UI.color.danger} />
+                <View style={styles.bannerTextWrap}>
+                  <Text style={styles.rejectedTitle}>Hồ sơ bị từ chối (DOC_REJECTED)</Text>
+                  <Text style={styles.rejectedBody}>
+                    Lý do: {existing.verificationNote || 'Giấy tờ chưa hợp lệ. Vui lòng chỉnh sửa và gửi lại.'}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {existing?.expiryWarnings && existing.expiryWarnings.length > 0 ? (
+              <View style={styles.warningBanner}>
+                <Ionicons name="warning-outline" size={20} color={UI.color.warning} />
+                <View style={styles.bannerTextWrap}>
+                  {existing.expiryWarnings.map((w) => (
+                    <Text key={w} style={styles.warningBody}>
+                      • {w}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Nhóm 1: Thông tin cá nhân / đội bay */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>1. Thông tin chủ drone</Text>
+
+              <FormField label="Tên đối tác / Đội bay *" error={errors.displayName?.message}>
+                <Controller
+                  control={control}
+                  name="displayName"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ví dụ: Đội bay Nông nghiệp Mekong"
+                      placeholderTextColor="#9CA3AF"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField label="Số điện thoại liên hệ *" error={errors.contactPhone?.message}>
+                <Controller
+                  control={control}
+                  name="contactPhone"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="0901234567"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="phone-pad"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ngày sinh (YYYY-MM-DD, đủ 18 tuổi) *"
+                error={errors.dateOfBirth?.message}
+              >
+                <Controller
+                  control={control}
+                  name="dateOfBirth"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="1998-05-20"
+                      placeholderTextColor="#9CA3AF"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+            </View>
+
+            {/* Nhóm 2: Giấy phép điều khiển UAV */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>2. Giấy phép điều khiển bay</Text>
+
+              <FormField label="Số giấy phép điều khiển *" error={errors.licenseNo?.message}>
+                <Controller
+                  control={control}
+                  name="licenseNo"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="UAV-VN-2026-00123"
+                      placeholderTextColor="#9CA3AF"
+                      autoCapitalize="characters"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField label="Hạng giấy phép *" error={errors.licenseClass?.message}>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      {
+                        value: 'EQUIPMENT_CONTROL' as LicenseClass,
+                        title: 'Hạng thiết bị (≥ 2 kg)',
+                        sub: 'Phù hợp drone phun nông nghiệp',
+                      },
+                      {
+                        value: 'BASIC_UNDER_2KG' as LicenseClass,
+                        title: 'Hạng cơ bản (< 2 kg)',
+                        sub: 'Chỉ dùng cho drone nhỏ dưới 2 kg',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = selectedClass === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setValue('licenseClass', opt.value, { shouldValidate: true })}
+                        style={[styles.classChip, active && styles.classChipActive]}
+                      >
+                        <Text style={[styles.classChipTitle, active && styles.classChipTitleActive]}>
+                          {opt.title}
+                        </Text>
+                        <Text style={styles.classChipSub}>{opt.sub}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </FormField>
+
+              <View style={styles.twoCol}>
+                <View style={styles.col}>
+                  <FormField label="Ngày cấp" error={errors.licenseIssuedDate?.message}>
+                    <Controller
+                      control={control}
+                      name="licenseIssuedDate"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="2025-01-15"
+                          placeholderTextColor="#9CA3AF"
+                          value={value ?? ''}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+
+                <View style={styles.col}>
+                  <FormField label="Ngày hết hạn *" error={errors.licenseExpiryDate?.message}>
+                    <Controller
+                      control={control}
+                      name="licenseExpiryDate"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="2028-12-31"
+                          placeholderTextColor="#9CA3AF"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              <FormField label="Cơ quan cấp" error={errors.issuingAuthority?.message}>
+                <Controller
+                  control={control}
+                  name="issuingAuthority"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Cục Tác chiến"
+                      placeholderTextColor="#9CA3AF"
+                      value={value ?? ''}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ảnh giấy phép điều khiển *"
+                error={errors.licenseStorageKey?.message}
+              >
+                <View style={styles.uploadBox}>
+                  <View style={styles.uploadStatusRow}>
+                    <Ionicons
+                      name={licenseKey ? 'checkmark-circle' : 'document-attach-outline'}
+                      size={20}
+                      color={licenseKey ? AgriColors.primary : UI.color.textSubtle}
+                    />
+                    <Text style={styles.uploadStatusText} numberOfLines={1}>
+                      {licenseKey ? 'Đã đính kèm ảnh giấy phép' : 'Chưa tải ảnh giấy phép'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.uploadActions}>
+                    <Pressable
+                      disabled={uploadingLicense}
+                      onPress={() => void handleUploadLicense('camera')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="camera-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Chụp ảnh</Text>
+                    </Pressable>
+
+                    <Pressable
+                      disabled={uploadingLicense}
+                      onPress={() => void handleUploadLicense('library')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="images-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Thư viện</Text>
+                    </Pressable>
+                  </View>
+                  {uploadingLicense ? (
+                    <ActivityIndicator size="small" color={AgriColors.primary} />
+                  ) : null}
+                </View>
+              </FormField>
+            </View>
+
+            {/* Nhóm 3: Khu vực phục vụ */}
+            <View style={styles.card}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>3. Khu vực phục vụ</Text>
+                <Pressable
+                  disabled={locatingGps}
+                  onPress={() => void handleUseCurrentGps()}
+                  style={styles.gpsBtn}
+                >
+                  {locatingGps ? (
+                    <ActivityIndicator size="small" color={AgriColors.primary} />
+                  ) : (
+                    <Ionicons name="locate-outline" size={16} color={AgriColors.primary} />
+                  )}
+                  <Text style={styles.gpsBtnText}>Lấy GPS hiện tại</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.twoCol}>
+                <View style={styles.col}>
+                  <FormField label="Vĩ độ tâm (Lat) *" error={errors.baseLat?.message}>
+                    <Controller
+                      control={control}
+                      name="baseLat"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="10.0452"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+
+                <View style={styles.col}>
+                  <FormField label="Kinh độ tâm (Lng) *" error={errors.baseLng?.message}>
+                    <Controller
+                      control={control}
+                      name="baseLng"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="105.7469"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              <FormField label="Bán kính phục vụ (km) *" error={errors.serviceRadiusKm?.message}>
+                <Controller
+                  control={control}
+                  name="serviceRadiusKm"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="30"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="decimal-pad"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField label="Tỉnh / Thành phố" error={errors.province?.message}>
+                <Controller
+                  control={control}
+                  name="province"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Cần Thơ"
+                      placeholderTextColor="#9CA3AF"
+                      value={value ?? ''}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField label="Địa chỉ chi tiết" error={errors.addressText?.message}>
+                <Controller
+                  control={control}
+                  name="addressText"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Xã / Huyện / Điểm tập kết thiết bị"
+                      placeholderTextColor="#9CA3AF"
+                      value={value ?? ''}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+            </View>
+
+            <Pressable
+              disabled={submitMutation.isPending || uploadingLicense}
+              onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
+              style={({ pressed }) => [
+                styles.submitBtn,
+                (submitMutation.isPending || uploadingLicense) && styles.submitBtnDisabled,
+                pressed && styles.submitBtnPressed,
+              ]}
+            >
+              {submitMutation.isPending ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  {existing?.stateLabel === 'DOC_REJECTED'
+                    ? 'Cập nhật & Gửi lại hồ sơ'
+                    : isRegistered
+                      ? 'Lưu & Gửi duyệt hồ sơ bay'
+                      : 'Gửi hồ sơ Trở thành đối tác'}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function FormField({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.fieldWrap}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {children}
+      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F5F6F8',
+  },
+  flex: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  topBarRightPlaceholder: {
+    width: 40,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 36,
+  },
+  container: {
+    width: '100%',
+    maxWidth: 430,
+    alignSelf: 'center',
+    gap: 14,
+  },
+  rejectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: UI.color.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: UI.color.warningSoft,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  bannerTextWrap: {
+    flex: 1,
+    gap: 3,
+  },
+  rejectedTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: UI.color.danger,
+  },
+  rejectedBody: {
+    fontSize: 13,
+    color: '#7F1D1D',
+    lineHeight: 18,
+  },
+  warningBody: {
+    fontSize: 12,
+    color: '#92400E',
+    lineHeight: 17,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 16,
+    gap: 12,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  fieldWrap: {
+    gap: 5,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  input: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111827',
+  },
+  fieldError: {
+    fontSize: 12,
+    color: UI.color.dangerText,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  col: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chipRow: {
+    gap: 8,
+  },
+  classChip: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    padding: 12,
+    gap: 2,
+  },
+  classChipActive: {
+    borderColor: AgriColors.primary,
+    backgroundColor: '#ECFDF5',
+  },
+  classChipTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  classChipTitleActive: {
+    color: AgriColors.primaryDark,
+  },
+  classChipSub: {
+    fontSize: 12,
+    color: UI.color.textSubtle,
+  },
+  uploadBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    padding: 12,
+    gap: 10,
+  },
+  uploadStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadStatusText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#374151',
+    fontWeight: '500',
+  },
+  uploadActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  uploadBtn: {
+    flex: 1,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    paddingHorizontal: 10,
+  },
+  uploadBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  gpsBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: AgriColors.primary,
+  },
+  submitBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: AgriColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  submitBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitBtnPressed: {
+    opacity: 0.88,
+  },
+  submitBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});

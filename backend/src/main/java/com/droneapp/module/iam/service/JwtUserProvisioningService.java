@@ -1,0 +1,119 @@
+package com.droneapp.module.iam.service;
+
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.shared.config.BootstrapAdminProperties;
+import com.droneapp.shared.util.PhoneNumbers;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Tự động đồng bộ / tạo bản ghi app_users ngay lần đầu tiên một người dùng đăng nhập qua Supabase Auth (OTP Email / SĐT).
+ */
+@Service
+public class JwtUserProvisioningService {
+    private final UserRepository users;
+    private final BootstrapAdminProperties bootstrapAdmin;
+    private final Clock clock;
+
+    public JwtUserProvisioningService(UserRepository users,
+                                      BootstrapAdminProperties bootstrapAdmin,
+                                      Clock clock) {
+        this.users = users;
+        this.bootstrapAdmin = bootstrapAdmin;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public User resolveOrProvision(UUID userId, Jwt jwt) {
+        UUID id = Objects.requireNonNull(userId);
+        var existing = users.findById(id);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        Instant now = clock.instant();
+        String email = trimToNull(jwt.getClaimAsString("email"));
+        String rawPhone = trimToNull(jwt.getClaimAsString("phone"));
+        String normalizedPhone = normalizePhoneSafe(rawPhone);
+
+        // Tránh trùng unique index nếu SĐT hoặc email đã thuộc user khác (ví dụ admin bootstrap cũ)
+        if (normalizedPhone != null && users.findByPhoneAndDeletedAtIsNull(normalizedPhone).isPresent()) {
+            normalizedPhone = null;
+        }
+        if (email != null && users.findByEmailIgnoreCaseAndDeletedAtIsNull(email).isPresent()) {
+            email = null;
+        }
+        // Đảm bảo thỏa mãn ck_app_users_contact (phone IS NOT NULL OR email IS NOT NULL)
+        if (normalizedPhone == null && email == null) {
+            email = id + "@auth.agridrone.local";
+        }
+
+        String fullName = extractFullName(jwt);
+        Role role = isBootstrapAdminPhone(normalizedPhone) ? Role.ADMIN : Role.FARMER;
+
+        User created = new User(id, role, fullName, normalizedPhone, email, now);
+        created.recordLogin(now);
+        if (role == Role.ADMIN) {
+            created.approveKyc(created, "Bootstrap Admin", now);
+        }
+
+        try {
+            return users.saveAndFlush(created);
+        } catch (DataIntegrityViolationException ex) {
+            return users.findById(id).orElseThrow(() -> ex);
+        }
+    }
+
+    private boolean isBootstrapAdminPhone(String normalizedPhone) {
+        if (normalizedPhone == null || bootstrapAdmin == null || bootstrapAdmin.phone() == null
+                || bootstrapAdmin.phone().isBlank()) {
+            return false;
+        }
+        String adminPhone = normalizePhoneSafe(bootstrapAdmin.phone());
+        return adminPhone != null && adminPhone.equals(normalizedPhone);
+    }
+
+    private static String extractFullName(Jwt jwt) {
+        Object metaObj = jwt.getClaims().get("user_metadata");
+        if (metaObj instanceof Map<?, ?> meta) {
+            Object fn = meta.get("full_name");
+            if (fn instanceof String s && !s.isBlank()) {
+                return s.strip();
+            }
+            Object name = meta.get("name");
+            if (name instanceof String s && !s.isBlank()) {
+                return s.strip();
+            }
+        }
+        return null;
+    }
+
+    private static String normalizePhoneSafe(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw.strip();
+        if (!cleaned.startsWith("+") && cleaned.matches("84[0-9]{8,10}")) {
+            cleaned = "+" + cleaned;
+        }
+        try {
+            return PhoneNumbers.toE164(cleaned);
+        } catch (RuntimeException ex) {
+            return cleaned.length() <= 20 ? cleaned : cleaned.substring(0, 20);
+        }
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+}

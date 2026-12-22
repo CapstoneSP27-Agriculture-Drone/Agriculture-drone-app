@@ -1,0 +1,763 @@
+import { Ionicons } from '@expo/vector-icons';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+
+import {
+  createPartnerDrone,
+  extractApiErrorMessage,
+  fetchMyDroneDetail,
+  fetchMyPartnerProfile,
+  updatePartnerDrone,
+} from '../../api/partner';
+import { AgriColors } from '../../constants/theme';
+import {
+  pickAndUploadKycDocument,
+  pickAndUploadPublicPhoto,
+  type PickSource,
+} from '../../features/partner/imagePickerUpload';
+import { createDroneFormSchema, type DroneFormValues } from '../../features/partner/schemas';
+import { UI } from '../../ui/tokens';
+
+export default function DroneFormScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const droneId = typeof params.id === 'string' && params.id.length > 0 ? params.id : undefined;
+
+  const [uploadingRegDoc, setUploadingRegDoc] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const profileQuery = useQuery({
+    queryKey: ['partner-me'],
+    queryFn: fetchMyPartnerProfile,
+    retry: false,
+  });
+
+  const droneQuery = useQuery({
+    queryKey: ['partner-drone', droneId],
+    queryFn: () => fetchMyDroneDetail(droneId!),
+    enabled: Boolean(droneId),
+    retry: false,
+  });
+
+  const partnerLicenseClass = profileQuery.data?.license?.licenseClass ?? null;
+  const schema = useMemo(
+    () => createDroneFormSchema(partnerLicenseClass),
+    [partnerLicenseClass],
+  );
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<DroneFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      brand: 'DJI',
+      modelName: '',
+      serialNumber: '',
+      registrationNo: '',
+      registrationExpiryDate: '2028-12-31',
+      registrationDocKey: '',
+      nickname: '',
+      maxTakeoffWeightKg: '',
+      tankCapacityL: '',
+      swathWidthM: '',
+      productivityHaPerHour: '',
+      imageUrl: '',
+    },
+  });
+
+  useEffect(() => {
+    const d = droneQuery.data;
+    if (!d) return;
+    reset({
+      brand: d.brand,
+      modelName: d.modelName,
+      serialNumber: d.serialNumber,
+      registrationNo: d.registrationNo ?? '',
+      registrationExpiryDate: d.registrationExpiryDate ?? '2028-12-31',
+      registrationDocKey: d.registrationDocKey ?? '',
+      nickname: d.nickname ?? '',
+      maxTakeoffWeightKg: d.maxTakeoffWeightKg != null ? String(d.maxTakeoffWeightKg) : '',
+      tankCapacityL: d.tankCapacityL != null ? String(d.tankCapacityL) : '',
+      swathWidthM: d.swathWidthM != null ? String(d.swathWidthM) : '',
+      productivityHaPerHour: d.productivityHaPerHour != null ? String(d.productivityHaPerHour) : '',
+      imageUrl: d.imageUrl ?? '',
+    });
+  }, [droneQuery.data, reset]);
+
+  const submitMutation = useMutation({
+    mutationFn: async (values: DroneFormValues) => {
+      const payload = {
+        brand: values.brand.trim(),
+        modelName: values.modelName.trim(),
+        serialNumber: values.serialNumber.trim(),
+        registrationNo: values.registrationNo.trim(),
+        registrationExpiryDate: values.registrationExpiryDate.trim(),
+        registrationDocKey: values.registrationDocKey.trim(),
+        nickname: values.nickname?.trim() || null,
+        maxTakeoffWeightKg: Number(values.maxTakeoffWeightKg),
+        tankCapacityL: Number(values.tankCapacityL),
+        swathWidthM: Number(values.swathWidthM),
+        productivityHaPerHour: Number(values.productivityHaPerHour),
+        imageUrl: values.imageUrl.trim(),
+      };
+      return droneId ? updatePartnerDrone(droneId, payload) : createPartnerDrone(payload);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+      if (droneId) {
+        await queryClient.invalidateQueries({ queryKey: ['partner-drone', droneId] });
+      }
+      Toast.show({
+        type: 'success',
+        text1: droneId ? 'Đã cập nhật hồ sơ drone' : 'Đã thêm drone mới',
+        text2: 'Drone đang ở trạng thái Chờ duyệt (SUBMITTED).',
+      });
+      router.back();
+    },
+    onError: (err) => {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể lưu thông tin drone',
+        text2: extractApiErrorMessage(err),
+      });
+    },
+  });
+
+  const handleUploadRegDoc = async (source: PickSource) => {
+    try {
+      setUploadingRegDoc(true);
+      const uploaded = await pickAndUploadKycDocument(source);
+      if (uploaded) {
+        setValue('registrationDocKey', uploaded.remoteValue, { shouldValidate: true });
+        Toast.show({ type: 'success', text1: 'Đã tải ảnh giấy chứng nhận đăng ký' });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Tải ảnh thất bại',
+        text2: extractApiErrorMessage(err),
+      });
+    } finally {
+      setUploadingRegDoc(false);
+    }
+  };
+
+  const handleUploadDronePhoto = async (source: PickSource) => {
+    try {
+      setUploadingPhoto(true);
+      const uploaded = await pickAndUploadPublicPhoto(source);
+      if (uploaded) {
+        setValue('imageUrl', uploaded.remoteValue, { shouldValidate: true });
+        Toast.show({ type: 'success', text1: 'Đã tải ảnh máy drone' });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Tải ảnh máy thất bại',
+        text2: extractApiErrorMessage(err),
+      });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const regDocKey = watch('registrationDocKey');
+  const imageUrl = watch('imageUrl');
+  const existingDrone = droneQuery.data;
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            onPress={() => router.back()}
+            style={styles.backBtn}
+          >
+            <Ionicons name="arrow-back" size={22} color={UI.color.text} />
+          </Pressable>
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {droneId ? 'Chỉnh sửa hồ sơ Drone' : 'Thêm Drone mới'}
+          </Text>
+          <View style={styles.topBarRightPlaceholder} />
+        </View>
+
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.container}>
+            {existingDrone?.stateLabel === 'DOC_REJECTED' ? (
+              <View style={styles.rejectedBanner}>
+                <Ionicons name="alert-circle" size={20} color={UI.color.danger} />
+                <View style={styles.bannerTextWrap}>
+                  <Text style={styles.rejectedTitle}>Drone bị từ chối (DOC_REJECTED)</Text>
+                  <Text style={styles.rejectedBody}>
+                    Lý do: {existingDrone.reviewNote || 'Vui lòng kiểm tra lại giấy tờ và gửi lại.'}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {partnerLicenseClass === 'BASIC_UNDER_2KG' ? (
+              <View style={styles.infoBanner}>
+                <Ionicons name="information-circle-outline" size={20} color="#0369A1" />
+                <Text style={styles.infoBody}>
+                  Hồ sơ bay của bạn đang ở hạng cơ bản (&lt; 2 kg). Để đăng ký drone từ 2 kg trở lên,
+                  vui lòng nâng hạng giấy phép sang Điều khiển bằng thiết bị.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Nhóm 1: Định danh & Giấy đăng ký */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>1. Định danh & Giấy chứng nhận đăng ký</Text>
+
+              <View style={styles.twoCol}>
+                <View style={styles.col}>
+                  <FormField label="Hãng *" error={errors.brand?.message}>
+                    <Controller
+                      control={control}
+                      name="brand"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="DJI"
+                          placeholderTextColor="#9CA3AF"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+
+                <View style={styles.col}>
+                  <FormField label="Model *" error={errors.modelName?.message}>
+                    <Controller
+                      control={control}
+                      name="modelName"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Agras T50"
+                          placeholderTextColor="#9CA3AF"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              <FormField label="Số Serial máy (không trùng) *" error={errors.serialNumber?.message}>
+                <Controller
+                  control={control}
+                  name="serialNumber"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="SN-T50-2026001"
+                      placeholderTextColor="#9CA3AF"
+                      autoCapitalize="characters"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Số giấy chứng nhận đăng ký *"
+                error={errors.registrationNo?.message}
+              >
+                <Controller
+                  control={control}
+                  name="registrationNo"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="VN-DRONE-00891"
+                      placeholderTextColor="#9CA3AF"
+                      autoCapitalize="characters"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ngày hết hạn giấy đăng ký (YYYY-MM-DD) *"
+                error={errors.registrationExpiryDate?.message}
+              >
+                <Controller
+                  control={control}
+                  name="registrationExpiryDate"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="2028-12-31"
+                      placeholderTextColor="#9CA3AF"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ảnh giấy chứng nhận đăng ký *"
+                error={errors.registrationDocKey?.message}
+              >
+                <View style={styles.uploadBox}>
+                  <View style={styles.uploadStatusRow}>
+                    <Ionicons
+                      name={regDocKey ? 'checkmark-circle' : 'document-text-outline'}
+                      size={20}
+                      color={regDocKey ? AgriColors.primary : UI.color.textSubtle}
+                    />
+                    <Text style={styles.uploadStatusText} numberOfLines={1}>
+                      {regDocKey ? 'Đã đính kèm giấy chứng nhận đăng ký' : 'Chưa tải ảnh giấy đăng ký'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.uploadActions}>
+                    <Pressable
+                      disabled={uploadingRegDoc}
+                      onPress={() => void handleUploadRegDoc('camera')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="camera-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Chụp ảnh</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={uploadingRegDoc}
+                      onPress={() => void handleUploadRegDoc('library')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="images-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Thư viện</Text>
+                    </Pressable>
+                  </View>
+                  {uploadingRegDoc ? (
+                    <ActivityIndicator size="small" color={AgriColors.primary} />
+                  ) : null}
+                </View>
+              </FormField>
+            </View>
+
+            {/* Nhóm 2: Thông số kỹ thuật phun */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>2. Thông số kỹ thuật & Năng suất</Text>
+
+              <View style={styles.twoCol}>
+                <View style={styles.col}>
+                  <FormField
+                    label="KL cất cánh (kg) *"
+                    error={errors.maxTakeoffWeightKg?.message}
+                  >
+                    <Controller
+                      control={control}
+                      name="maxTakeoffWeightKg"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="92.5"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+
+                <View style={styles.col}>
+                  <FormField label="Dung tích bình (L) *" error={errors.tankCapacityL?.message}>
+                    <Controller
+                      control={control}
+                      name="tankCapacityL"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="40"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              <View style={styles.twoCol}>
+                <View style={styles.col}>
+                  <FormField label="Bề rộng phun (m) *" error={errors.swathWidthM?.message}>
+                    <Controller
+                      control={control}
+                      name="swathWidthM"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="9.0"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+
+                <View style={styles.col}>
+                  <FormField
+                    label="Năng suất (ha/giờ) *"
+                    error={errors.productivityHaPerHour?.message}
+                  >
+                    <Controller
+                      control={control}
+                      name="productivityHaPerHour"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <TextInput
+                          style={styles.input}
+                          placeholder="21.0"
+                          placeholderTextColor="#9CA3AF"
+                          keyboardType="decimal-pad"
+                          value={value}
+                          onBlur={onBlur}
+                          onChangeText={onChange}
+                        />
+                      )}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              <FormField label="Ảnh thực tế máy Drone *" error={errors.imageUrl?.message}>
+                <View style={styles.uploadBox}>
+                  {imageUrl ? (
+                    <Image
+                      source={{ uri: imageUrl }}
+                      style={styles.previewImage}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <View style={styles.uploadStatusRow}>
+                      <Ionicons name="image-outline" size={20} color={UI.color.textSubtle} />
+                      <Text style={styles.uploadStatusText}>Chưa có ảnh máy drone</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.uploadActions}>
+                    <Pressable
+                      disabled={uploadingPhoto}
+                      onPress={() => void handleUploadDronePhoto('camera')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="camera-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Chụp ảnh máy</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={uploadingPhoto}
+                      onPress={() => void handleUploadDronePhoto('library')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="images-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Chọn ảnh</Text>
+                    </Pressable>
+                  </View>
+                  {uploadingPhoto ? (
+                    <ActivityIndicator size="small" color={AgriColors.primary} />
+                  ) : null}
+                </View>
+              </FormField>
+            </View>
+
+            <Pressable
+              disabled={submitMutation.isPending || uploadingRegDoc || uploadingPhoto}
+              onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
+              style={({ pressed }) => [
+                styles.submitBtn,
+                (submitMutation.isPending || uploadingRegDoc || uploadingPhoto) &&
+                  styles.submitBtnDisabled,
+                pressed && styles.submitBtnPressed,
+              ]}
+            >
+              {submitMutation.isPending ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  {existingDrone?.stateLabel === 'DOC_REJECTED'
+                    ? 'Cập nhật & Gửi duyệt lại Drone'
+                    : droneId
+                      ? 'Lưu thay đổi Drone'
+                      : 'Gửi hồ sơ Drone'}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function FormField({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.fieldWrap}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {children}
+      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F5F6F8',
+  },
+  flex: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  topBarRightPlaceholder: {
+    width: 40,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 36,
+  },
+  container: {
+    width: '100%',
+    maxWidth: 430,
+    alignSelf: 'center',
+    gap: 14,
+  },
+  rejectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: UI.color.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+  },
+  bannerTextWrap: {
+    flex: 1,
+    gap: 3,
+  },
+  rejectedTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: UI.color.danger,
+  },
+  rejectedBody: {
+    fontSize: 13,
+    color: '#7F1D1D',
+    lineHeight: 18,
+  },
+  infoBody: {
+    flex: 1,
+    fontSize: 12,
+    color: '#0C4A6E',
+    lineHeight: 17,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 16,
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  fieldWrap: {
+    gap: 5,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  input: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111827',
+  },
+  fieldError: {
+    fontSize: 12,
+    color: UI.color.dangerText,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  col: {
+    flex: 1,
+    minWidth: 0,
+  },
+  uploadBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    padding: 12,
+    gap: 10,
+  },
+  previewImage: {
+    width: '100%',
+    height: 150,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+  },
+  uploadStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadStatusText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#374151',
+    fontWeight: '500',
+  },
+  uploadActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  uploadBtn: {
+    flex: 1,
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    paddingHorizontal: 10,
+  },
+  uploadBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  submitBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: AgriColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  submitBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitBtnPressed: {
+    opacity: 0.88,
+  },
+  submitBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});

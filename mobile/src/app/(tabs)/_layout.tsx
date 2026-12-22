@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 
+import { DroneTabIcon } from '../../components/dashboard';
 import { AgriColors } from '../../constants/theme';
 import { Typography } from '../../constants/typography';
 
@@ -35,7 +36,10 @@ export default function TabsLayout() {
           title: 'Drone',
           headerShown: false,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="airplane-outline" size={size} color={typeof color === 'string' ? color : AgriColors.textSecondary} />
+            <DroneTabIcon
+              size={size}
+              color={typeof color === 'string' ? color : AgriColors.textSecondary}
+            />
           ),
         }}
       />

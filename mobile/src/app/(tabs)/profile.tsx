@@ -10,11 +10,20 @@ export default function ProfileTab() {
   return (
     <View style={styles.container}>
       <Card style={styles.card}>
-        <Card.Title title="Tài khoản" subtitle="Hồ sơ Nông dân / Phi công" />
+        <Card.Title title="Tài khoản" subtitle="Hồ sơ Nông dân / Đối tác bay" />
         <Card.Content style={styles.content}>
-          <Text variant="bodyMedium">Chưa đăng nhập phiên Supabase Auth.</Text>
+          <Text variant="bodyMedium">
+            Đăng nhập tài khoản để quản lý vườn hoặc đăng ký trở thành đối tác vận hành drone.
+          </Text>
           <Button mode="contained" onPress={() => router.push('/(auth)/login')}>
             Mở màn hình Đăng nhập
+          </Button>
+          <Button
+            mode="outlined"
+            textColor={AgriColors.primary}
+            onPress={() => router.push('/partner/flight-profile' as never)}
+          >
+            Trở thành đối tác / Hồ sơ bay
           </Button>
         </Card.Content>
       </Card>

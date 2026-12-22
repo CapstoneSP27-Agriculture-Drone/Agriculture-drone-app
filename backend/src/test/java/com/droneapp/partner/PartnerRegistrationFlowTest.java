@@ -1,0 +1,489 @@
+package com.droneapp.partner;
+
+import com.droneapp.module.admin.dto.AdminPartnerDtos;
+import com.droneapp.module.admin.service.AdminPartnerService;
+import com.droneapp.module.iam.entity.AuditLog;
+import com.droneapp.module.iam.entity.Notification;
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.repository.AuditLogRepository;
+import com.droneapp.module.iam.repository.NotificationRepository;
+import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.partner.dto.PartnerDtos;
+import com.droneapp.module.partner.entity.Drone;
+import com.droneapp.module.partner.entity.PartnerDocument;
+import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneStatus;
+import com.droneapp.module.partner.enums.LicenseClass;
+import com.droneapp.module.partner.enums.OperationalStatus;
+import com.droneapp.module.partner.enums.PartnerDocumentType;
+import com.droneapp.module.partner.enums.ReviewDecision;
+import com.droneapp.module.partner.enums.VerificationStatus;
+import com.droneapp.module.partner.repository.DroneRepository;
+import com.droneapp.module.partner.repository.PartnerDocumentRepository;
+import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.module.partner.service.PartnerDocumentExpiryScheduler;
+import com.droneapp.module.partner.service.PartnerService;
+import com.droneapp.shared.exception.ApiException;
+import com.droneapp.shared.storage.ObjectStorage;
+import com.droneapp.shared.storage.StorageKeys;
+import com.droneapp.shared.util.Actor;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+@SuppressWarnings("null")
+class PartnerRegistrationFlowTest {
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-22T03:00:00Z");
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
+
+    private Clock clock;
+    private UserRepository users;
+    private PartnerProfileRepository partners;
+    private PartnerDocumentRepository documents;
+    private DroneRepository drones;
+    private AuditLogRepository auditLogs;
+    private NotificationRepository notifications;
+    private InMemoryStorage storage;
+
+    private final Map<UUID, User> userStore = new HashMap<>();
+    private final Map<UUID, PartnerProfile> profileStore = new LinkedHashMap<>();
+    private final Map<UUID, PartnerDocument> docStore = new LinkedHashMap<>();
+    private final Map<UUID, Drone> droneStore = new LinkedHashMap<>();
+    private final List<AuditLog> recordedAudits = new ArrayList<>();
+    private final List<Notification> recordedNotifications = new ArrayList<>();
+
+    private PartnerService partnerService;
+    private AdminPartnerService adminPartnerService;
+    private PartnerDocumentExpiryScheduler expiryScheduler;
+
+    private User applicant;
+    private User admin;
+
+    @BeforeEach
+    void setUp() {
+        clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+        users = mock(UserRepository.class);
+        partners = mock(PartnerProfileRepository.class);
+        documents = mock(PartnerDocumentRepository.class);
+        drones = mock(DroneRepository.class);
+        auditLogs = mock(AuditLogRepository.class);
+        notifications = mock(NotificationRepository.class);
+        storage = new InMemoryStorage();
+
+        applicant = new User(UUID.randomUUID(), Role.FARMER, "Nguyễn Văn A", "0901234567", "a@agridrone.vn", FIXED_NOW);
+        admin = new User(UUID.randomUUID(), Role.ADMIN, "Admin", "0909999999", "admin@agridrone.vn", FIXED_NOW);
+        applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
+        userStore.put(applicant.getId(), applicant);
+        userStore.put(admin.getId(), admin);
+
+        when(users.findById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+        when(users.lockById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+
+        when(partners.findById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
+        when(partners.lockById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
+        when(partners.save(any())).thenAnswer(inv -> {
+            PartnerProfile p = inv.getArgument(0);
+            profileStore.put(p.getUserId(), p);
+            return p;
+        });
+
+        when(documents.save(any())).thenAnswer(inv -> {
+            PartnerDocument d = inv.getArgument(0);
+            docStore.put(d.getId(), d);
+            return d;
+        });
+        when(documents.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(any())).thenAnswer(inv -> {
+            UUID pid = inv.getArgument(0);
+            return docStore.values().stream()
+                    .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDeletedAt() == null)
+                    .toList();
+        });
+        when(documents.findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(any(), any()))
+                .thenAnswer(inv -> {
+                    UUID pid = inv.getArgument(0);
+                    PartnerDocumentType type = inv.getArgument(1);
+                    return docStore.values().stream()
+                            .filter(d -> d.getPartner().getUserId().equals(pid)
+                                    && d.getDocumentType() == type
+                                    && d.getDeletedAt() == null)
+                            .findFirst();
+                });
+        when(documents.existsByDocumentTypeAndDocumentNoIgnoreCaseAndPartnerUserIdNotAndDeletedAtIsNullAndReviewStatusNot(
+                any(), any(), any(), any())).thenAnswer(inv -> {
+            PartnerDocumentType type = inv.getArgument(0);
+            String docNo = inv.getArgument(1);
+            UUID excludePartner = inv.getArgument(2);
+            DocumentReviewStatus excludedStatus = inv.getArgument(3);
+            return docStore.values().stream().anyMatch(d ->
+                    d.getDocumentType() == type
+                            && d.getDocumentNo() != null
+                            && d.getDocumentNo().equalsIgnoreCase(docNo)
+                            && !d.getPartner().getUserId().equals(excludePartner)
+                            && d.getDeletedAt() == null
+                            && d.getReviewStatus() != excludedStatus);
+        });
+        when(documents.findExpiredPilotLicenses(any())).thenAnswer(inv -> {
+            LocalDate today = inv.getArgument(0);
+            return docStore.values().stream()
+                    .filter(d -> d.getDocumentType() == PartnerDocumentType.UAV_PILOT_LICENSE
+                            && d.getExpiryDate() != null
+                            && d.getExpiryDate().isBefore(today)
+                            && d.getReviewStatus() != DocumentReviewStatus.EXPIRED
+                            && d.getReviewStatus() != DocumentReviewStatus.REJECTED)
+                    .toList();
+        });
+        when(documents.findExpiringPilotLicenses(any(), any())).thenAnswer(inv -> {
+            LocalDate today = inv.getArgument(0);
+            LocalDate warnUntil = inv.getArgument(1);
+            return docStore.values().stream()
+                    .filter(d -> d.getDocumentType() == PartnerDocumentType.UAV_PILOT_LICENSE
+                            && d.getExpiryDate() != null
+                            && !d.getExpiryDate().isBefore(today)
+                            && !d.getExpiryDate().isAfter(warnUntil)
+                            && d.getExpiryNotifiedAt() == null
+                            && d.getReviewStatus() != DocumentReviewStatus.REJECTED)
+                    .toList();
+        });
+
+        when(drones.save(any())).thenAnswer(inv -> {
+            Drone d = inv.getArgument(0);
+            droneStore.put(d.getId(), d);
+            return d;
+        });
+        when(drones.lockById(any())).thenAnswer(inv -> Optional.ofNullable(droneStore.get(inv.<UUID>getArgument(0))));
+        when(drones.findByIdAndPartnerUserIdAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> {
+            UUID id = inv.getArgument(0);
+            UUID pid = inv.getArgument(1);
+            return Optional.ofNullable(droneStore.get(id))
+                    .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDeletedAt() == null);
+        });
+        when(drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(any())).thenAnswer(inv -> {
+            UUID pid = inv.getArgument(0);
+            return droneStore.values().stream()
+                    .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDeletedAt() == null)
+                    .toList();
+        });
+        when(drones.existsBySerialNumberIgnoreCaseAndDeletedAtIsNull(any())).thenAnswer(inv -> {
+            String serial = inv.getArgument(0);
+            return droneStore.values().stream()
+                    .anyMatch(d -> d.getSerialNumber().equalsIgnoreCase(serial) && d.getDeletedAt() == null);
+        });
+        when(drones.existsBySerialNumberIgnoreCaseAndIdNotAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> {
+            String serial = inv.getArgument(0);
+            UUID excludeId = inv.getArgument(1);
+            return droneStore.values().stream()
+                    .anyMatch(d -> !d.getId().equals(excludeId)
+                            && d.getSerialNumber().equalsIgnoreCase(serial)
+                            && d.getDeletedAt() == null);
+        });
+        when(drones.existsByRegistrationNoIgnoreCaseAndDeletedAtIsNull(any())).thenAnswer(inv -> {
+            String reg = inv.getArgument(0);
+            return droneStore.values().stream()
+                    .anyMatch(d -> reg.equalsIgnoreCase(d.getRegistrationNo()) && d.getDeletedAt() == null);
+        });
+        when(drones.existsByRegistrationNoIgnoreCaseAndIdNotAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> {
+            String reg = inv.getArgument(0);
+            UUID excludeId = inv.getArgument(1);
+            return droneStore.values().stream()
+                    .anyMatch(d -> !d.getId().equals(excludeId)
+                            && reg.equalsIgnoreCase(d.getRegistrationNo())
+                            && d.getDeletedAt() == null);
+        });
+        when(drones.findExpiredActiveDrones(any())).thenAnswer(inv -> {
+            LocalDate today = inv.getArgument(0);
+            return droneStore.values().stream()
+                    .filter(d -> d.getStatus() == DroneStatus.ACTIVE
+                            && d.getRegistrationExpiryDate() != null
+                            && d.getRegistrationExpiryDate().isBefore(today))
+                    .toList();
+        });
+        when(drones.findExpiringActiveDrones(any(), any())).thenAnswer(inv -> {
+            LocalDate today = inv.getArgument(0);
+            LocalDate warnUntil = inv.getArgument(1);
+            return droneStore.values().stream()
+                    .filter(d -> d.getStatus() == DroneStatus.ACTIVE
+                            && d.getRegistrationExpiryDate() != null
+                            && !d.getRegistrationExpiryDate().isBefore(today)
+                            && !d.getRegistrationExpiryDate().isAfter(warnUntil)
+                            && d.getRegistrationExpiryNotifiedAt() == null)
+                    .toList();
+        });
+
+        when(auditLogs.save(any())).thenAnswer(inv -> {
+            AuditLog log = inv.getArgument(0);
+            recordedAudits.add(log);
+            return log;
+        });
+        when(notifications.save(any())).thenAnswer(inv -> {
+            Notification n = inv.getArgument(0);
+            recordedNotifications.add(n);
+            return n;
+        });
+
+        ObjectMapper objectMapper = new ObjectMapper();
+        partnerService = new PartnerService(users, partners, documents, drones, storage, objectMapper, clock);
+        adminPartnerService = new AdminPartnerService(
+                users, partners, documents, drones, auditLogs, notifications,
+                partnerService, storage, objectMapper, clock);
+        expiryScheduler = new PartnerDocumentExpiryScheduler(
+                documents, partners, drones, notifications, auditLogs, clock);
+    }
+
+    @Test
+    void happyPathRegistersPartnerAndDroneThenAdminApprovesBothIntoEligiblePool() {
+        var applicantActor = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKey = putPrivateKyc(applicant.getId());
+        String regDocKey = putPrivateKyc(applicant.getId());
+
+        // Bước 1 & 2: Khai hồ sơ bay -> SUBMITTED
+        var submitted = partnerService.submitFlightProfile(applicantActor, validProfileRequest(
+                LocalDate.of(1998, 5, 10), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), licenseKey));
+        assertThat(submitted.registered()).isTrue();
+        assertThat(submitted.stateLabel()).isEqualTo("SUBMITTED");
+        assertThat(submitted.verificationStatus()).isEqualTo(VerificationStatus.PENDING);
+        assertThat(submitted.eligibleForOrders()).isFalse();
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+
+        // Bước 3: Thêm drone >= 2 kg với giấy phép EQUIPMENT_CONTROL -> SUBMITTED
+        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        var addedDrone = partnerService.addDrone(partnerActor, validDroneRequest(
+                "SN-T50-001", "VN-UAV-001", new BigDecimal("92.5"), TODAY.plusYears(1), regDocKey));
+        assertThat(addedDrone.stateLabel()).isEqualTo("SUBMITTED");
+        assertThat(addedDrone.reviewStatus()).isEqualTo(VerificationStatus.PENDING);
+
+        // Bước 6a: Admin duyệt hồ sơ đối tác -> Partner ACTIVE, ghi AuditLog
+        var adminActor = new Actor(admin.getId(), Role.ADMIN);
+        var approvedPartner = adminPartnerService.reviewPartner(
+                adminActor, applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, "Giấy phép hợp lệ"),
+                "127.0.0.1");
+        assertThat(approvedPartner.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(approvedPartner.eligibleForOrders()).isFalse(); // chưa có drone APPROVED
+
+        // Bước 6b: Admin duyệt drone -> Drone APPROVED, Partner sẵn sàng nhận đơn
+        var approvedDrone = adminPartnerService.reviewDrone(
+                adminActor, addedDrone.id(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, "Đạt tiêu chuẩn"),
+                "127.0.0.1");
+        assertThat(approvedDrone.stateLabel()).isEqualTo("APPROVED");
+
+        var finalProfile = partnerService.getMyProfile(partnerActor);
+        assertThat(finalProfile.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(finalProfile.eligibleForOrders()).isTrue();
+        assertThat(recordedAudits).extracting(AuditLog::getAction)
+                .containsExactly("PARTNER_APPROVED", "DRONE_APPROVED");
+    }
+
+    @Test
+    void exceptionE1BlocksUnderageExpiredDocsDuplicateSerialAndInsufficientLicenseClass() {
+        var actor = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKey = putPrivateKyc(applicant.getId());
+
+        // Chưa đủ 18 tuổi
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(actor, validProfileRequest(
+                TODAY.minusYears(17), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(1), licenseKey)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("UNDERAGE_PILOT");
+
+        // Giấy phép đã hết hạn
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(actor, validProfileRequest(
+                LocalDate.of(1995, 1, 1), LicenseClass.EQUIPMENT_CONTROL, TODAY, licenseKey)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("LICENSE_EXPIRED");
+
+        // Khai hồ sơ hạng BASIC_UNDER_2KG (< 2 kg)
+        partnerService.submitFlightProfile(actor, validProfileRequest(
+                LocalDate.of(1995, 1, 1), LicenseClass.BASIC_UNDER_2KG, TODAY.plusYears(1), licenseKey));
+
+        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        String regDocKey = putPrivateKyc(applicant.getId());
+
+        // Drone >= 2 kg bị chặn khi bằng chỉ là BASIC_UNDER_2KG
+        assertThatThrownBy(() -> partnerService.addDrone(partnerActor, validDroneRequest(
+                "SN-HEAVY-01", "VN-REG-01", new BigDecimal("2.00"), TODAY.plusYears(1), regDocKey)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("LICENSE_CLASS_INSUFFICIENT");
+
+        // Drone < 2 kg được chấp nhận, nhưng trùng serial ở lần thêm kế tiếp thì bị chặn
+        partnerService.addDrone(partnerActor, validDroneRequest(
+                "SN-LIGHT-01", "VN-REG-02", new BigDecimal("1.80"), TODAY.plusYears(1), regDocKey));
+
+        assertThatThrownBy(() -> partnerService.addDrone(partnerActor, validDroneRequest(
+                "sn-light-01", "VN-REG-03", new BigDecimal("1.50"), TODAY.plusYears(1), regDocKey)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DUPLICATE_DRONE_SERIAL");
+    }
+
+    @Test
+    void exceptionE2RequiresRejectionReasonAndAllowsPartnerToResubmit() {
+        var actor = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKey = putPrivateKyc(applicant.getId());
+        partnerService.submitFlightProfile(actor, validProfileRequest(
+                LocalDate.of(1996, 3, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), licenseKey));
+
+        var adminActor = new Actor(admin.getId(), Role.ADMIN);
+
+        // Từ chối không ghi lý do -> bị chặn
+        assertThatThrownBy(() -> adminPartnerService.reviewPartner(
+                adminActor, applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.REJECTED, "   "),
+                "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REJECTION_REASON_REQUIRED");
+
+        // Từ chối có lý do -> DOC_REJECTED
+        var rejected = adminPartnerService.reviewPartner(
+                adminActor, applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.REJECTED, "Ảnh bằng lái bị mờ"),
+                "127.0.0.1");
+        assertThat(rejected.stateLabel()).isEqualTo("DOC_REJECTED");
+        assertThat(rejected.verificationNote()).isEqualTo("Ảnh bằng lái bị mờ");
+
+        // Đối tác cập nhật ảnh mới và gửi lại -> SUBMITTED, xóa ghi chú từ chối cũ
+        String newLicenseKey = putPrivateKyc(applicant.getId());
+        var resubmitted = partnerService.submitFlightProfile(
+                new Actor(applicant.getId(), Role.PARTNER),
+                validProfileRequest(LocalDate.of(1996, 3, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), newLicenseKey));
+        assertThat(resubmitted.stateLabel()).isEqualTo("SUBMITTED");
+        assertThat(resubmitted.verificationNote()).isNull();
+    }
+
+    @Test
+    void exceptionsE3AndE4HandleExpiryWarningsAutoSuspensionAndAdminSuspension() {
+        var actor = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKey = putPrivateKyc(applicant.getId());
+        String regDocKey = putPrivateKyc(applicant.getId());
+
+        // Giấy phép còn 15 ngày, giấy đăng ký drone còn 10 ngày -> cả hai nằm trong ngưỡng nhắc 30 ngày
+        partnerService.submitFlightProfile(actor, validProfileRequest(
+                LocalDate.of(1992, 8, 20), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusDays(15), licenseKey));
+        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        var drone = partnerService.addDrone(partnerActor, validDroneRequest(
+                "SN-EXP-01", "VN-EXP-01", new BigDecimal("45.0"), TODAY.plusDays(10), regDocKey));
+
+        var adminActor = new Actor(admin.getId(), Role.ADMIN);
+        adminPartnerService.reviewPartner(adminActor, applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, null), "127.0.0.1");
+        adminPartnerService.reviewDrone(adminActor, drone.id(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, null), "127.0.0.1");
+
+        // E3a: Nhắc trước 30 ngày
+        var warnSweep = expiryScheduler.runDailyCheck();
+        assertThat(warnSweep.expiringLicenses()).isEqualTo(1);
+        assertThat(warnSweep.expiringDrones()).isEqualTo(1);
+
+        // E4: Admin khóa đối tác vi phạm -> bắt buộc lý do -> SUSPENDED
+        var suspended = adminPartnerService.updateOperationalStatus(
+                adminActor, applicant.getId(),
+                new AdminPartnerDtos.UpdateOperationalStatusRequest(OperationalStatus.SUSPENDED, "Hủy đơn nhiều lần"),
+                "127.0.0.1");
+        assertThat(suspended.stateLabel()).isEqualTo("SUSPENDED");
+        assertThat(suspended.eligibleForOrders()).isFalse();
+
+        // Mở khóa lại, sau đó tua thời gian qua hạn của cả giấy phép và giấy đăng ký drone (E3b)
+        adminPartnerService.updateOperationalStatus(
+                adminActor, applicant.getId(),
+                new AdminPartnerDtos.UpdateOperationalStatusRequest(OperationalStatus.ACTIVE, "Đã khắc phục"),
+                "127.0.0.1");
+
+        Clock futureClock = Clock.fixed(Instant.parse("2027-01-15T03:00:00Z"), ZoneOffset.UTC);
+        PartnerDocumentExpiryScheduler futureScheduler = new PartnerDocumentExpiryScheduler(
+                documents, partners, drones, notifications, auditLogs, futureClock);
+        var expiredSweep = futureScheduler.runDailyCheck();
+        assertThat(expiredSweep.expiredLicenses()).isEqualTo(1);
+        assertThat(expiredSweep.expiredDrones()).isEqualTo(1);
+
+        assertThat(profileStore.get(applicant.getId()).getOperationalStatus()).isEqualTo(OperationalStatus.SUSPENDED);
+        assertThat(droneStore.get(drone.id()).getStatus()).isEqualTo(DroneStatus.INACTIVE);
+    }
+
+    private String putPrivateKyc(UUID ownerId) {
+        String key = StorageKeys.kycKey(ownerId, "image/jpeg");
+        storage.put(ObjectStorage.Visibility.PRIVATE, key, new byte[]{1, 2, 3}, "image/jpeg");
+        return key;
+    }
+
+    private static PartnerDtos.SubmitFlightProfileRequest validProfileRequest(
+            LocalDate dob, LicenseClass licenseClass, LocalDate expiry, String storageKey) {
+        return new PartnerDtos.SubmitFlightProfileRequest(
+                "Đội bay Mekong",
+                "0901234567",
+                dob,
+                "UAV-VN-2026-888",
+                licenseClass,
+                LocalDate.of(2025, 1, 1),
+                expiry,
+                storageKey,
+                "Cục Tác chiến",
+                10.0452,
+                105.7469,
+                new BigDecimal("35.0"),
+                null,
+                "Cần Thơ",
+                "Ninh Kiều, Cần Thơ"
+        );
+    }
+
+    private static PartnerDtos.SubmitDroneRequest validDroneRequest(
+            String serial, String regNo, BigDecimal takeoffKg, LocalDate regExpiry, String regDocKey) {
+        return new PartnerDtos.SubmitDroneRequest(
+                "DJI",
+                "Agras T50",
+                serial,
+                regNo,
+                regExpiry,
+                regDocKey,
+                "T50-Mekong-1",
+                takeoffKg,
+                new BigDecimal("40.0"),
+                new BigDecimal("9.0"),
+                new BigDecimal("21.0"),
+                "https://cdn.agridrone.vn/photos/t50.jpg"
+        );
+    }
+
+    private static final class InMemoryStorage implements ObjectStorage {
+        private final Map<String, StoredObject> objects = new HashMap<>();
+
+        @Override
+        public void put(Visibility visibility, String key, byte[] bytes, String contentType) {
+            objects.put(visibility + ":" + key, new StoredObject(bytes, contentType));
+        }
+
+        @Override
+        public Optional<StoredObject> get(Visibility visibility, String key) {
+            return Optional.ofNullable(objects.get(visibility + ":" + key));
+        }
+
+        @Override
+        public boolean exists(Visibility visibility, String key) {
+            return objects.containsKey(visibility + ":" + key);
+        }
+
+        @Override
+        public String publicUrl(String key) {
+            return "http://localhost:8080/uploads/" + key;
+        }
+    }
+}

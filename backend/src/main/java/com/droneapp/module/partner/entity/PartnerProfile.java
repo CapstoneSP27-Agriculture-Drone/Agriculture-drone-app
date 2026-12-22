@@ -23,6 +23,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -62,6 +63,9 @@ public class PartnerProfile {
     @Column(name = "contact_email", length = 254)
     private String contactEmail;
 
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
     @Column(columnDefinition = "TEXT")
     private String bio;
 
@@ -79,6 +83,10 @@ public class PartnerProfile {
 
     @Column(name = "service_radius_km", nullable = false, precision = 6, scale = 2)
     private BigDecimal serviceRadiusKm = BigDecimal.valueOf(20);
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "service_area_geojson", columnDefinition = "jsonb")
+    private String serviceAreaGeojson;
 
     @Column(name = "current_lat")
     private Double currentLat;
@@ -171,14 +179,70 @@ public class PartnerProfile {
         this.user = user;
         this.userId = user.getId();
         this.partnerType = partnerType;
-        this.displayName = displayName;
-        this.contactPhone = contactPhone;
+        this.displayName = displayName.strip();
+        this.contactPhone = contactPhone.strip();
         this.verificationStatus = VerificationStatus.PENDING;
         this.availability = Availability.OFFLINE;
         this.operationalStatus = OperationalStatus.ACTIVE;
         this.walletStatus = WalletStatus.ACTIVE;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    public void submitFlightProfile(String displayName, String contactPhone, LocalDate dateOfBirth,
+                                    Double baseLat, Double baseLng, BigDecimal serviceRadiusKm,
+                                    String serviceAreaGeojson, String province, String addressText, Instant now) {
+        this.displayName = displayName.strip();
+        this.contactPhone = contactPhone.strip();
+        this.dateOfBirth = dateOfBirth;
+        this.baseLat = baseLat;
+        this.baseLng = baseLng;
+        this.serviceRadiusKm = serviceRadiusKm;
+        this.serviceAreaGeojson = normalize(serviceAreaGeojson);
+        this.province = normalize(province);
+        this.addressText = normalize(addressText);
+        this.verificationStatus = VerificationStatus.PENDING;
+        this.verificationNote = null;
+        this.verifiedBy = null;
+        this.verifiedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void approve(User admin, String note, Instant now) {
+        this.verificationStatus = VerificationStatus.APPROVED;
+        this.operationalStatus = OperationalStatus.ACTIVE;
+        this.verificationNote = normalize(note);
+        this.verifiedBy = admin;
+        this.verifiedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void reject(User admin, String reason, Instant now) {
+        this.verificationStatus = VerificationStatus.REJECTED;
+        this.verificationNote = normalize(reason);
+        this.verifiedBy = admin;
+        this.verifiedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void suspend(String reason, Instant now) {
+        this.operationalStatus = OperationalStatus.SUSPENDED;
+        if (reason != null && !reason.isBlank()) {
+            this.verificationNote = reason.strip();
+        }
+        this.updatedAt = now;
+    }
+
+    public void reactivate(String note, Instant now) {
+        this.operationalStatus = OperationalStatus.ACTIVE;
+        if (note != null && !note.isBlank()) {
+            this.verificationNote = note.strip();
+        }
+        this.updatedAt = now;
+    }
+
+    private static String normalize(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     public UUID getUserId() { return userId; }
@@ -191,12 +255,14 @@ public class PartnerProfile {
     public String getRepresentativeName() { return representativeName; }
     public String getContactPhone() { return contactPhone; }
     public String getContactEmail() { return contactEmail; }
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
     public String getBio() { return bio; }
     public String getProvince() { return province; }
     public String getAddressText() { return addressText; }
     public Double getBaseLat() { return baseLat; }
     public Double getBaseLng() { return baseLng; }
     public BigDecimal getServiceRadiusKm() { return serviceRadiusKm; }
+    public String getServiceAreaGeojson() { return serviceAreaGeojson; }
     public Double getCurrentLat() { return currentLat; }
     public Double getCurrentLng() { return currentLng; }
     public Instant getLocationUpdatedAt() { return locationUpdatedAt; }

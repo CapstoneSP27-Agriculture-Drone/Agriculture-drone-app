@@ -3,6 +3,7 @@ package com.droneapp.module.iam.dto;
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.AccountStatus;
 import com.droneapp.module.iam.enums.AppRole;
+import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.partner.enums.PartnerType;
 
@@ -18,6 +19,13 @@ public record UserResponse(
         Role role,
         AppRole appRole,
         AccountStatus status,
+        KycStatus kycStatus,
+        String kycIdNumber,
+        String kycFrontKey,
+        String kycBackKey,
+        String kycSelfieKey,
+        String kycNote,
+        Instant kycReviewedAt,
         String province,
         String addressText,
         Instant createdAt) {
@@ -32,6 +40,13 @@ public record UserResponse(
                 user.getRole(),
                 AppRole.of(user.getRole(), partnerType),
                 user.getStatus(),
+                user.getKycStatus(),
+                user.getKycIdNumber(),
+                user.getKycFrontKey(),
+                user.getKycBackKey(),
+                user.getKycSelfieKey(),
+                user.getKycNote(),
+                user.getKycReviewedAt(),
                 user.getProvince(),
                 user.getAddressText(),
                 user.getCreatedAt());
