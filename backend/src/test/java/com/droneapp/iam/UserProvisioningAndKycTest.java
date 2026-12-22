@@ -1,0 +1,208 @@
+package com.droneapp.iam;
+
+import com.droneapp.module.admin.service.AdminUserService;
+import com.droneapp.module.iam.dto.KycDtos;
+import com.droneapp.module.iam.entity.AuditLog;
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.KycStatus;
+import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.repository.AuditLogRepository;
+import com.droneapp.module.iam.repository.NotificationRepository;
+import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.iam.service.JwtUserProvisioningService;
+import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.partner.enums.ReviewDecision;
+import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.shared.config.BootstrapAdminProperties;
+import com.droneapp.shared.exception.ApiException;
+import com.droneapp.shared.storage.ObjectStorage;
+import com.droneapp.shared.storage.StorageKeys;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.Jwt;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+@SuppressWarnings("null")
+class UserProvisioningAndKycTest {
+    private static final Instant NOW = Instant.parse("2026-12-22T03:00:00Z");
+
+    private UserRepository users;
+    private PartnerProfileRepository partners;
+    private AuditLogRepository auditLogs;
+    private NotificationRepository notifications;
+    private InMemoryStorage storage;
+
+    private final Map<UUID, User> userStore = new HashMap<>();
+    private final List<AuditLog> recordedAudits = new ArrayList<>();
+
+    private JwtUserProvisioningService provisioning;
+    private UserService userService;
+    private AdminUserService adminUserService;
+
+    @BeforeEach
+    void setUp() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        users = mock(UserRepository.class);
+        partners = mock(PartnerProfileRepository.class);
+        auditLogs = mock(AuditLogRepository.class);
+        notifications = mock(NotificationRepository.class);
+        storage = new InMemoryStorage();
+
+        when(users.findById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+        when(users.lockById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+        when(users.saveAndFlush(any())).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            userStore.put(u.getId(), u);
+            return u;
+        });
+        when(users.findByPhoneAndDeletedAtIsNull(any())).thenAnswer(inv -> {
+            String phone = inv.getArgument(0);
+            return userStore.values().stream()
+                    .filter(u -> phone != null && phone.equals(u.getPhone()))
+                    .findFirst();
+        });
+        when(users.findByEmailIgnoreCaseAndDeletedAtIsNull(any())).thenAnswer(inv -> {
+            String email = inv.getArgument(0);
+            return userStore.values().stream()
+                    .filter(u -> email != null && email.equalsIgnoreCase(u.getEmail()))
+                    .findFirst();
+        });
+        when(users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    UUID excludeId = inv.getArgument(1);
+                    KycStatus excluded = inv.getArgument(2);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && idNo.equalsIgnoreCase(u.getKycIdNumber())
+                                    && u.getKycStatus() != excluded);
+                });
+        when(partners.findById(any())).thenReturn(Optional.empty());
+        when(auditLogs.save(any())).thenAnswer(inv -> {
+            AuditLog l = inv.getArgument(0);
+            recordedAudits.add(l);
+            return l;
+        });
+        when(notifications.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        provisioning = new JwtUserProvisioningService(
+                users, new BootstrapAdminProperties("+84912345678", "AgriDrone Admin"), clock);
+        userService = new UserService(users, partners, storage, clock);
+        adminUserService = new AdminUserService(users, userService, auditLogs, notifications, clock);
+    }
+
+    @Test
+    void firstSupabaseLoginAutoProvisionsFarmerOrBootstrapAdmin() {
+        UUID farmerId = UUID.randomUUID();
+        Jwt farmerJwt = Jwt.withTokenValue("tok-1")
+                .header("alg", "ES256")
+                .subject(farmerId.toString())
+                .claim("email", "farmer@agridrone.vn")
+                .claim("user_metadata", Map.of("full_name", "Lê Nguyễn"))
+                .build();
+
+        User farmer = provisioning.resolveOrProvision(farmerId, farmerJwt);
+        assertThat(farmer.getRole()).isEqualTo(Role.FARMER);
+        assertThat(farmer.getKycStatus()).isEqualTo(KycStatus.UNSUBMITTED);
+        assertThat(farmer.getFullName()).isEqualTo("Lê Nguyễn");
+
+        UUID adminId = UUID.randomUUID();
+        Jwt adminJwt = Jwt.withTokenValue("tok-2")
+                .header("alg", "ES256")
+                .subject(adminId.toString())
+                .claim("phone", "84912345678")
+                .build();
+
+        User admin = provisioning.resolveOrProvision(adminId, adminJwt);
+        assertThat(admin.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(admin.isKycApproved()).isTrue();
+    }
+
+    @Test
+    void kycSubmissionAndAdminReviewLifecycleRecordsAuditLogs() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        User user = new User(userId, Role.FARMER, null, "+84901112222", null, NOW);
+        User admin = new User(adminId, Role.ADMIN, "Admin", "+84909999999", null, NOW);
+        userStore.put(userId, user);
+        userStore.put(adminId, admin);
+
+        String front = putKyc(userId);
+        String back = putKyc(userId);
+        String selfie = putKyc(userId);
+
+        var submitted = userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Lê Văn B", "092098001234", front, back, selfie));
+        assertThat(submitted.kycStatus()).isEqualTo(KycStatus.PENDING);
+        assertThat(submitted.fullName()).isEqualTo("Lê Văn B");
+
+        // Từ chối không nhập lý do -> bị chặn
+        assertThatThrownBy(() -> adminUserService.reviewKyc(
+                adminId, userId, new KycDtos.AdminKycReviewRequest(ReviewDecision.REJECTED, ""), "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REJECTION_REASON_REQUIRED");
+
+        // Từ chối có lý do -> REJECTED
+        var rejected = adminUserService.reviewKyc(
+                adminId, userId,
+                new KycDtos.AdminKycReviewRequest(ReviewDecision.REJECTED, "Ảnh mặt sau CCCD bị lóa sáng"),
+                "127.0.0.1");
+        assertThat(rejected.kycStatus()).isEqualTo(KycStatus.REJECTED);
+        assertThat(rejected.kycNote()).isEqualTo("Ảnh mặt sau CCCD bị lóa sáng");
+
+        // Gửi lại và Admin duyệt -> APPROVED
+        userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Lê Văn B", "092098001234", front, putKyc(userId), selfie));
+        var approved = adminUserService.reviewKyc(
+                adminId, userId,
+                new KycDtos.AdminKycReviewRequest(ReviewDecision.APPROVED, "Đối chiếu khớp"),
+                "127.0.0.1");
+        assertThat(approved.kycStatus()).isEqualTo(KycStatus.APPROVED);
+        assertThat(recordedAudits).hasSize(2);
+    }
+
+    private String putKyc(UUID ownerId) {
+        String key = StorageKeys.kycKey(ownerId, "image/jpeg");
+        storage.put(ObjectStorage.Visibility.PRIVATE, key, new byte[]{1, 2, 3}, "image/jpeg");
+        return key;
+    }
+
+    private static final class InMemoryStorage implements ObjectStorage {
+        private final Map<String, StoredObject> objects = new HashMap<>();
+
+        @Override
+        public void put(Visibility visibility, String key, byte[] bytes, String contentType) {
+            objects.put(visibility + ":" + key, new StoredObject(bytes, contentType));
+        }
+
+        @Override
+        public Optional<StoredObject> get(Visibility visibility, String key) {
+            return Optional.ofNullable(objects.get(visibility + ":" + key));
+        }
+
+        @Override
+        public boolean exists(Visibility visibility, String key) {
+            return objects.containsKey(visibility + ":" + key);
+        }
+
+        @Override
+        public String publicUrl(String key) {
+            return "http://localhost:8080/uploads/" + key;
+        }
+    }
+}

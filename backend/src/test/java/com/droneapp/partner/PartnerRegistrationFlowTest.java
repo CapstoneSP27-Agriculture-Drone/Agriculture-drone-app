@@ -93,6 +93,7 @@ class PartnerRegistrationFlowTest {
 
         applicant = new User(UUID.randomUUID(), Role.FARMER, "Nguyễn Văn A", "0901234567", "a@agridrone.vn", FIXED_NOW);
         admin = new User(UUID.randomUUID(), Role.ADMIN, "Admin", "0909999999", "admin@agridrone.vn", FIXED_NOW);
+        applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
         userStore.put(applicant.getId(), applicant);
         userStore.put(admin.getId(), admin);
 

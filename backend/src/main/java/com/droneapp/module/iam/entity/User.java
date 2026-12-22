@@ -1,6 +1,7 @@
 package com.droneapp.module.iam.entity;
 
 import com.droneapp.module.iam.enums.AccountStatus;
+import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import jakarta.persistence.Column;
@@ -60,6 +61,32 @@ public class User {
     @Column(name = "expo_push_token", columnDefinition = "TEXT")
     private String expoPushToken;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, length = 15)
+    private KycStatus kycStatus = KycStatus.UNSUBMITTED;
+
+    @Column(name = "kyc_id_number", length = 20)
+    private String kycIdNumber;
+
+    @Column(name = "kyc_front_key", columnDefinition = "TEXT")
+    private String kycFrontKey;
+
+    @Column(name = "kyc_back_key", columnDefinition = "TEXT")
+    private String kycBackKey;
+
+    @Column(name = "kyc_selfie_key", columnDefinition = "TEXT")
+    private String kycSelfieKey;
+
+    @Column(name = "kyc_note", columnDefinition = "TEXT")
+    private String kycNote;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "kyc_reviewed_by")
+    private User kycReviewedBy;
+
+    @Column(name = "kyc_reviewed_at")
+    private Instant kycReviewedAt;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -85,11 +112,13 @@ public class User {
         this.phone = normalize(phone);
         this.email = normalize(email);
         this.status = AccountStatus.ACTIVE;
+        this.kycStatus = KycStatus.UNSUBMITTED;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     public boolean isActive() { return status == AccountStatus.ACTIVE && deletedAt == null; }
+    public boolean isKycApproved() { return kycStatus == KycStatus.APPROVED; }
     public void recordLogin(Instant now) { this.lastLoginAt = now; this.updatedAt = now; }
     public void rename(String fullName) { this.fullName = normalize(fullName); }
     public void updateProfile(String fullName, String email, String avatarUrl, String province, String addressText) {
@@ -98,6 +127,34 @@ public class User {
         this.avatarUrl = normalize(avatarUrl);
         this.province = normalize(province);
         this.addressText = normalize(addressText);
+    }
+    public void submitKyc(String fullName, String idNumber, String frontKey, String backKey, String selfieKey, Instant now) {
+        if (fullName != null && !fullName.isBlank()) {
+            this.fullName = fullName.strip();
+        }
+        this.kycIdNumber = idNumber.strip();
+        this.kycFrontKey = frontKey.strip();
+        this.kycBackKey = backKey.strip();
+        this.kycSelfieKey = selfieKey.strip();
+        this.kycStatus = KycStatus.PENDING;
+        this.kycNote = null;
+        this.kycReviewedBy = null;
+        this.kycReviewedAt = null;
+        this.updatedAt = now;
+    }
+    public void approveKyc(User admin, String note, Instant now) {
+        this.kycStatus = KycStatus.APPROVED;
+        this.kycNote = normalize(note);
+        this.kycReviewedBy = admin;
+        this.kycReviewedAt = now;
+        this.updatedAt = now;
+    }
+    public void rejectKyc(User admin, String reason, Instant now) {
+        this.kycStatus = KycStatus.REJECTED;
+        this.kycNote = normalize(reason);
+        this.kycReviewedBy = admin;
+        this.kycReviewedAt = now;
+        this.updatedAt = now;
     }
     public void updateExpoPushToken(String token, Instant now) { this.expoPushToken = normalize(token); this.updatedAt = now; }
     public void changeRole(Role role) { this.role = role; }
@@ -118,6 +175,14 @@ public class User {
     public String getProvince() { return province; }
     public String getAddressText() { return addressText; }
     public String getExpoPushToken() { return expoPushToken; }
+    public KycStatus getKycStatus() { return kycStatus; }
+    public String getKycIdNumber() { return kycIdNumber; }
+    public String getKycFrontKey() { return kycFrontKey; }
+    public String getKycBackKey() { return kycBackKey; }
+    public String getKycSelfieKey() { return kycSelfieKey; }
+    public String getKycNote() { return kycNote; }
+    public User getKycReviewedBy() { return kycReviewedBy; }
+    public Instant getKycReviewedAt() { return kycReviewedAt; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

@@ -1,5 +1,6 @@
 package com.droneapp.module.iam.controller;
 
+import com.droneapp.module.iam.dto.KycDtos;
 import com.droneapp.module.iam.dto.UserResponse;
 import com.droneapp.module.iam.service.UserService;
 import com.droneapp.shared.util.Actor;
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +39,11 @@ public class UserController {
                 request.avatarUrl(),
                 request.province(),
                 request.addressText());
+    }
+
+    @PutMapping("/kyc")
+    public UserResponse submitKyc(Authentication auth, @Valid @RequestBody KycDtos.SubmitKycRequest request) {
+        return users.submitKyc(Actor.of(auth).userId(), request);
     }
 
     public record UpdateProfileRequest(

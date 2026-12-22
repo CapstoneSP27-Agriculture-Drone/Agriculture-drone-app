@@ -1,6 +1,6 @@
 package com.droneapp.shared.config;
 
-import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.iam.service.JwtUserProvisioningService;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
@@ -11,24 +11,22 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
-/** Resolves the Supabase JWT subject (auth.users.id) to an active app_users record. */
+/** Resolves (or auto-provisions on first Supabase login) the JWT subject to an active app_users record. */
 @Component
 public class DeviceJwtConverter implements Converter<Jwt, AbstractAuthenticationToken> {
-    private final UserRepository users;
+    private final JwtUserProvisioningService provisioning;
 
-    public DeviceJwtConverter(UserRepository users) {
-        this.users = users;
+    public DeviceJwtConverter(JwtUserProvisioningService provisioning) {
+        this.provisioning = provisioning;
     }
 
     @Override
     public AbstractAuthenticationToken convert(@NonNull Jwt jwt) {
         try {
             UUID userId = UUID.fromString(jwt.getSubject());
-            var user = users.findById(Objects.requireNonNull(userId))
-                    .orElseThrow(() -> new InvalidBearerTokenException("User not provisioned."));
+            var user = provisioning.resolveOrProvision(userId, jwt);
             if (!user.isActive()) {
                 throw new InvalidBearerTokenException("Account is not active.");
             }

@@ -105,6 +105,13 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
+        if (!user.isKycApproved()) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "KYC_REQUIRED",
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
+            );
+        }
 
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
@@ -152,7 +159,6 @@ public class PartnerService {
         if (user.getRole() == Role.FARMER) {
             user.changeRole(Role.PARTNER);
         }
-        user.assignPartner(profile);
 
         PartnerDocument licenseDoc = documents
                 .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
@@ -211,6 +217,13 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
+        if (!user.isKycApproved()) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "KYC_REQUIRED",
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
+            );
+        }
 
         PartnerProfile profile = partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
         PartnerDocument licenseDoc = documents
@@ -249,6 +262,13 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
+        if (!user.isKycApproved()) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "KYC_REQUIRED",
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
+            );
+        }
 
         partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
         PartnerDocument licenseDoc = documents
