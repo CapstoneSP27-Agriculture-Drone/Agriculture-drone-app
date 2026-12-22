@@ -82,10 +82,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/ping", "/uploads/**", "/api/v1/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/uploads", "/api/v1/uploads/kyc").authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/partner/me").authenticated()
                         .requestMatchers("/api/v1/partner/**").hasAnyRole("PARTNER", "PILOT")
                         .requestMatchers("/api/v1/pilot/**").hasRole("PILOT")
                         .requestMatchers("/api/v1/farms/**", "/api/v1/orders/**", "/api/v1/users/me", "/api/v1/users/me/**",
-                                "/api/v1/partner-registration", "/api/v1/invitations/**")
+                                "/api/v1/partner-registration", "/api/v1/partner-registration/**", "/api/v1/invitations/**")
                         .authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(handler -> handler.authenticationEntryPoint(errors).accessDeniedHandler(errors))

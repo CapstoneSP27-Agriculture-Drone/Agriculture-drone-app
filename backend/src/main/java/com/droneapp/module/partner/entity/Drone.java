@@ -43,6 +43,15 @@ public class Drone {
     @Column(name = "registration_no", length = 60)
     private String registrationNo;
 
+    @Column(name = "registration_expiry_date")
+    private LocalDate registrationExpiryDate;
+
+    @Column(name = "registration_doc_key", columnDefinition = "TEXT")
+    private String registrationDocKey;
+
+    @Column(name = "registration_expiry_notified_at")
+    private Instant registrationExpiryNotifiedAt;
+
     @Column(length = 60)
     private String nickname;
 
@@ -54,6 +63,15 @@ public class Drone {
 
     @Column(name = "max_payload_kg", precision = 6, scale = 2)
     private BigDecimal maxPayloadKg;
+
+    @Column(name = "tank_capacity_l", precision = 8, scale = 2)
+    private BigDecimal tankCapacityL;
+
+    @Column(name = "swath_width_m", precision = 6, scale = 2)
+    private BigDecimal swathWidthM;
+
+    @Column(name = "productivity_ha_per_hour", precision = 8, scale = 2)
+    private BigDecimal productivityHaPerHour;
 
     @Column(name = "max_flight_time_min")
     private Short maxFlightTimeMin;
@@ -107,13 +125,70 @@ public class Drone {
     public Drone(PartnerProfile partner, String brand, String modelName, String serialNumber, Instant now) {
         this.id = UUID.randomUUID();
         this.partner = partner;
-        this.brand = brand;
-        this.modelName = modelName;
-        this.serialNumber = serialNumber;
+        this.brand = brand.strip();
+        this.modelName = modelName.strip();
+        this.serialNumber = serialNumber.strip();
         this.status = DroneStatus.ACTIVE;
         this.reviewStatus = VerificationStatus.PENDING;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    public void submitSpecs(String brand, String modelName, String serialNumber, String registrationNo,
+                            LocalDate registrationExpiryDate, String registrationDocKey, String nickname,
+                            BigDecimal maxTakeoffWeightKg, BigDecimal tankCapacityL, BigDecimal swathWidthM,
+                            BigDecimal productivityHaPerHour, String imageUrl, String modulesJson, Instant now) {
+        this.brand = brand.strip();
+        this.modelName = modelName.strip();
+        this.serialNumber = serialNumber.strip();
+        this.registrationNo = normalize(registrationNo);
+        this.registrationExpiryDate = registrationExpiryDate;
+        this.registrationDocKey = normalize(registrationDocKey);
+        this.nickname = normalize(nickname);
+        this.maxTakeoffWeightKg = maxTakeoffWeightKg;
+        this.tankCapacityL = tankCapacityL;
+        this.swathWidthM = swathWidthM;
+        this.productivityHaPerHour = productivityHaPerHour;
+        this.imageUrl = normalize(imageUrl);
+        this.modules = modulesJson == null || modulesJson.isBlank() ? "[]" : modulesJson;
+        this.status = DroneStatus.ACTIVE;
+        this.reviewStatus = VerificationStatus.PENDING;
+        this.reviewNote = null;
+        this.reviewedBy = null;
+        this.reviewedAt = null;
+        this.registrationExpiryNotifiedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void approve(User admin, String note, Instant now) {
+        this.reviewStatus = VerificationStatus.APPROVED;
+        this.status = DroneStatus.ACTIVE;
+        this.reviewNote = normalize(note);
+        this.reviewedBy = admin;
+        this.reviewedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void reject(User admin, String reason, Instant now) {
+        this.reviewStatus = VerificationStatus.REJECTED;
+        this.reviewNote = normalize(reason);
+        this.reviewedBy = admin;
+        this.reviewedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markRegistrationExpiryNotified(Instant now) {
+        this.registrationExpiryNotifiedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void deactivateDueToExpiry(Instant now) {
+        this.status = DroneStatus.INACTIVE;
+        this.updatedAt = now;
+    }
+
+    private static String normalize(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     public UUID getId() { return id; }
@@ -122,10 +197,16 @@ public class Drone {
     public String getModelName() { return modelName; }
     public String getSerialNumber() { return serialNumber; }
     public String getRegistrationNo() { return registrationNo; }
+    public LocalDate getRegistrationExpiryDate() { return registrationExpiryDate; }
+    public String getRegistrationDocKey() { return registrationDocKey; }
+    public Instant getRegistrationExpiryNotifiedAt() { return registrationExpiryNotifiedAt; }
     public String getNickname() { return nickname; }
     public Short getManufactureYear() { return manufactureYear; }
     public BigDecimal getMaxTakeoffWeightKg() { return maxTakeoffWeightKg; }
     public BigDecimal getMaxPayloadKg() { return maxPayloadKg; }
+    public BigDecimal getTankCapacityL() { return tankCapacityL; }
+    public BigDecimal getSwathWidthM() { return swathWidthM; }
+    public BigDecimal getProductivityHaPerHour() { return productivityHaPerHour; }
     public Short getMaxFlightTimeMin() { return maxFlightTimeMin; }
     public short getBatteryCount() { return batteryCount; }
     public LocalDate getInsuranceExpiryDate() { return insuranceExpiryDate; }

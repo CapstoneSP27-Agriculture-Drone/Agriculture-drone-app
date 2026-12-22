@@ -2,6 +2,7 @@ package com.droneapp.module.partner.entity;
 
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.LicenseClass;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,6 +39,10 @@ public class PartnerDocument {
     @Column(name = "document_no", length = 60)
     private String documentNo;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "license_class", length = 30)
+    private LicenseClass licenseClass;
+
     @Column(name = "issuing_authority", length = 150)
     private String issuingAuthority;
 
@@ -46,6 +51,9 @@ public class PartnerDocument {
 
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
+
+    @Column(name = "expiry_notified_at")
+    private Instant expiryNotifiedAt;
 
     @Column(name = "storage_key", nullable = false, columnDefinition = "TEXT")
     private String storageKey;
@@ -76,20 +84,67 @@ public class PartnerDocument {
     protected PartnerDocument() { }
 
     public PartnerDocument(PartnerProfile partner, User pilotUser, PartnerDocumentType documentType,
-                           String documentNo, String issuingAuthority, LocalDate issuedDate, LocalDate expiryDate,
-                           String storageKey, Instant now) {
+                           String documentNo, LicenseClass licenseClass, String issuingAuthority,
+                           LocalDate issuedDate, LocalDate expiryDate, String storageKey, Instant now) {
         this.id = UUID.randomUUID();
         this.partner = partner;
         this.pilotUser = pilotUser;
         this.documentType = documentType;
-        this.documentNo = documentNo;
-        this.issuingAuthority = issuingAuthority;
+        this.documentNo = normalize(documentNo);
+        this.licenseClass = licenseClass;
+        this.issuingAuthority = normalize(issuingAuthority);
         this.issuedDate = issuedDate;
         this.expiryDate = expiryDate;
-        this.storageKey = storageKey;
+        this.storageKey = storageKey.strip();
         this.reviewStatus = DocumentReviewStatus.PENDING;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    public void resubmit(String documentNo, LicenseClass licenseClass, String issuingAuthority,
+                         LocalDate issuedDate, LocalDate expiryDate, String storageKey, Instant now) {
+        this.documentNo = normalize(documentNo);
+        this.licenseClass = licenseClass;
+        this.issuingAuthority = normalize(issuingAuthority);
+        this.issuedDate = issuedDate;
+        this.expiryDate = expiryDate;
+        this.storageKey = storageKey.strip();
+        this.reviewStatus = DocumentReviewStatus.PENDING;
+        this.reviewNote = null;
+        this.reviewedBy = null;
+        this.reviewedAt = null;
+        this.expiryNotifiedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void approve(User admin, String note, Instant now) {
+        this.reviewStatus = DocumentReviewStatus.APPROVED;
+        this.reviewNote = normalize(note);
+        this.reviewedBy = admin;
+        this.reviewedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void reject(User admin, String reason, Instant now) {
+        this.reviewStatus = DocumentReviewStatus.REJECTED;
+        this.reviewNote = normalize(reason);
+        this.reviewedBy = admin;
+        this.reviewedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markExpiryNotified(Instant now) {
+        this.expiryNotifiedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markExpired(Instant now) {
+        this.reviewStatus = DocumentReviewStatus.EXPIRED;
+        this.updatedAt = now;
+    }
+
+    private static String normalize(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     public UUID getId() { return id; }
@@ -97,9 +152,11 @@ public class PartnerDocument {
     public User getPilotUser() { return pilotUser; }
     public PartnerDocumentType getDocumentType() { return documentType; }
     public String getDocumentNo() { return documentNo; }
+    public LicenseClass getLicenseClass() { return licenseClass; }
     public String getIssuingAuthority() { return issuingAuthority; }
     public LocalDate getIssuedDate() { return issuedDate; }
     public LocalDate getExpiryDate() { return expiryDate; }
+    public Instant getExpiryNotifiedAt() { return expiryNotifiedAt; }
     public String getStorageKey() { return storageKey; }
     public DocumentReviewStatus getReviewStatus() { return reviewStatus; }
     public String getReviewNote() { return reviewNote; }

@@ -1,0 +1,398 @@
+package com.droneapp.module.admin.service;
+
+import com.droneapp.module.admin.dto.AdminPartnerDtos;
+import com.droneapp.module.iam.entity.AuditLog;
+import com.droneapp.module.iam.entity.Notification;
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.ActorType;
+import com.droneapp.module.iam.enums.PushStatus;
+import com.droneapp.module.iam.repository.AuditLogRepository;
+import com.droneapp.module.iam.repository.NotificationRepository;
+import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.partner.dto.PartnerDtos;
+import com.droneapp.module.partner.entity.Drone;
+import com.droneapp.module.partner.entity.PartnerDocument;
+import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DroneStatus;
+import com.droneapp.module.partner.enums.OperationalStatus;
+import com.droneapp.module.partner.enums.PartnerDocumentType;
+import com.droneapp.module.partner.enums.ReviewDecision;
+import com.droneapp.module.partner.enums.VerificationStatus;
+import com.droneapp.module.partner.repository.DroneRepository;
+import com.droneapp.module.partner.repository.PartnerDocumentRepository;
+import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.module.partner.service.PartnerService;
+import com.droneapp.shared.exception.ApiException;
+import com.droneapp.shared.storage.ObjectStorage;
+import com.droneapp.shared.storage.StorageKeys;
+import com.droneapp.shared.util.Actor;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class AdminPartnerService {
+    private final UserRepository users;
+    private final PartnerProfileRepository partners;
+    private final PartnerDocumentRepository documents;
+    private final DroneRepository drones;
+    private final AuditLogRepository auditLogs;
+    private final NotificationRepository notifications;
+    private final PartnerService partnerService;
+    private final ObjectStorage storage;
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    public AdminPartnerService(UserRepository users, PartnerProfileRepository partners,
+                               PartnerDocumentRepository documents, DroneRepository drones,
+                               AuditLogRepository auditLogs, NotificationRepository notifications,
+                               PartnerService partnerService, ObjectStorage storage,
+                               ObjectMapper json, Clock clock) {
+        this.users = users;
+        this.partners = partners;
+        this.documents = documents;
+        this.drones = drones;
+        this.auditLogs = auditLogs;
+        this.notifications = notifications;
+        this.partnerService = partnerService;
+        this.storage = storage;
+        this.json = json;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public AdminPartnerDtos.PageResponse<AdminPartnerDtos.PartnerSummaryRow> listPartners(
+            VerificationStatus status, int page, int size) {
+        var pageable = PageRequest.of(page, size);
+        Page<PartnerProfile> result = status == null
+                ? partners.findByDeletedAtIsNullOrderByCreatedAtDesc(pageable)
+                : partners.findByVerificationStatusAndDeletedAtIsNullOrderByCreatedAtDesc(status, pageable);
+
+        List<AdminPartnerDtos.PartnerSummaryRow> rows = result.getContent().stream()
+                .map(this::toSummaryRow)
+                .toList();
+        return new AdminPartnerDtos.PageResponse<>(
+                rows, page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public AdminPartnerDtos.PartnerDetailResponse getPartnerDetail(UUID partnerId) {
+        UUID id = Objects.requireNonNull(partnerId);
+        PartnerProfile profile = partners.findById(id).orElseThrow(PartnerService::partnerNotFound);
+        if (profile.getDeletedAt() != null) {
+            throw PartnerService.partnerNotFound();
+        }
+        List<AdminPartnerDtos.PartnerDocumentRow> docRows = documents
+                .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(id)
+                .stream()
+                .map(AdminPartnerService::toDocumentRow)
+                .toList();
+        return new AdminPartnerDtos.PartnerDetailResponse(
+                partnerService.toPartnerMeResponse(profile),
+                docRows
+        );
+    }
+
+    @Transactional
+    public PartnerDtos.PartnerMeResponse reviewPartner(Actor adminActor, UUID partnerId,
+                                                       AdminPartnerDtos.ReviewRequest request,
+                                                       String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        PartnerProfile profile = partners.lockById(Objects.requireNonNull(partnerId))
+                .orElseThrow(PartnerService::partnerNotFound);
+        if (profile.getDeletedAt() != null) {
+            throw PartnerService.partnerNotFound();
+        }
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+
+        String oldState = toJson(Map.of(
+                "verificationStatus", profile.getVerificationStatus().name(),
+                "operationalStatus", profile.getOperationalStatus().name()
+        ));
+
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
+
+        if (request.decision() == ReviewDecision.APPROVED) {
+            if (licenseDoc == null) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "PILOT_LICENSE_MISSING",
+                        "Đối tác chưa nộp giấy phép điều khiển drone."
+                );
+            }
+            if (licenseDoc.getExpiryDate() != null && licenseDoc.getExpiryDate().isBefore(today)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "LICENSE_EXPIRED",
+                        "Không thể duyệt vì giấy phép điều khiển của đối tác đã hết hạn."
+                );
+            }
+            if (profile.getBaseLat() == null || profile.getBaseLng() == null) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "SERVICE_AREA_MISSING",
+                        "Không thể duyệt vì hồ sơ đối tác thiếu tọa độ khu vực phục vụ."
+                );
+            }
+
+            profile.approve(admin, request.reason(), now);
+            licenseDoc.approve(admin, request.reason(), now);
+            documents.save(licenseDoc);
+
+            recordAudit(admin, "PARTNER_APPROVED", "PARTNER_PROFILE", partnerId,
+                    oldState,
+                    toJson(Map.of("verificationStatus", "APPROVED", "operationalStatus", "ACTIVE")),
+                    request.reason(), ipAddress, now);
+
+            notifyUser(profile.getUser(), "PARTNER_APPROVED",
+                    "Hồ sơ đối tác đã được duyệt",
+                    "Hồ sơ bay của bạn đã được duyệt và kích hoạt (ACTIVE).",
+                    "PARTNER_PROFILE", partnerId, now);
+        } else {
+            String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi từ chối hồ sơ đối tác.");
+            profile.reject(admin, reason, now);
+            if (licenseDoc != null) {
+                licenseDoc.reject(admin, reason, now);
+                documents.save(licenseDoc);
+            }
+
+            recordAudit(admin, "PARTNER_REJECTED", "PARTNER_PROFILE", partnerId,
+                    oldState,
+                    toJson(Map.of("verificationStatus", "REJECTED", "reason", reason)),
+                    reason, ipAddress, now);
+
+            notifyUser(profile.getUser(), "PARTNER_REJECTED",
+                    "Hồ sơ đối tác cần bổ sung / chỉnh sửa",
+                    "Lý do từ chối: " + reason,
+                    "PARTNER_PROFILE", partnerId, now);
+        }
+
+        partners.save(profile);
+        return partnerService.toPartnerMeResponse(profile);
+    }
+
+    @Transactional
+    public PartnerDtos.DroneResponse reviewDrone(Actor adminActor, UUID droneId,
+                                                 AdminPartnerDtos.ReviewRequest request,
+                                                 String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+
+        String oldState = toJson(Map.of(
+                "reviewStatus", drone.getReviewStatus().name(),
+                "status", drone.getStatus().name()
+        ));
+
+        if (request.decision() == ReviewDecision.APPROVED) {
+            if (drone.getRegistrationExpiryDate() != null && drone.getRegistrationExpiryDate().isBefore(today)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "REGISTRATION_EXPIRED",
+                        "Không thể duyệt drone vì giấy chứng nhận đăng ký đã hết hạn."
+                );
+            }
+            drone.approve(admin, request.reason(), now);
+
+            recordAudit(admin, "DRONE_APPROVED", "DRONE", drone.getId(),
+                    oldState,
+                    toJson(Map.of("reviewStatus", "APPROVED", "status", "ACTIVE")),
+                    request.reason(), ipAddress, now);
+
+            notifyUser(drone.getPartner().getUser(), "DRONE_APPROVED",
+                    "Drone đã được duyệt",
+                    "Drone " + drone.getBrand() + " " + drone.getModelName()
+                            + " (" + drone.getSerialNumber() + ") đã được duyệt hoạt động.",
+                    "DRONE", drone.getId(), now);
+        } else {
+            String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi từ chối hồ sơ drone.");
+            drone.reject(admin, reason, now);
+
+            recordAudit(admin, "DRONE_REJECTED", "DRONE", drone.getId(),
+                    oldState,
+                    toJson(Map.of("reviewStatus", "REJECTED", "reason", reason)),
+                    reason, ipAddress, now);
+
+            notifyUser(drone.getPartner().getUser(), "DRONE_REJECTED",
+                    "Hồ sơ drone bị từ chối",
+                    "Drone " + drone.getModelName() + " (" + drone.getSerialNumber() + "): " + reason,
+                    "DRONE", drone.getId(), now);
+        }
+
+        drones.save(drone);
+        return PartnerService.toDroneResponse(drone, today);
+    }
+
+    @Transactional
+    public PartnerDtos.PartnerMeResponse updateOperationalStatus(
+            Actor adminActor, UUID partnerId,
+            AdminPartnerDtos.UpdateOperationalStatusRequest request, String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        PartnerProfile profile = partners.lockById(Objects.requireNonNull(partnerId))
+                .orElseThrow(PartnerService::partnerNotFound);
+        if (profile.getDeletedAt() != null) {
+            throw PartnerService.partnerNotFound();
+        }
+
+        Instant now = clock.instant();
+        String oldState = toJson(Map.of("operationalStatus", profile.getOperationalStatus().name()));
+
+        if (request.operationalStatus() == OperationalStatus.SUSPENDED) {
+            String reason = requireReason(request.reason(), "SUSPENSION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi tạm khóa đối tác.");
+            profile.suspend(reason, now);
+
+            recordAudit(admin, "PARTNER_SUSPENDED", "PARTNER_PROFILE", partnerId,
+                    oldState,
+                    toJson(Map.of("operationalStatus", "SUSPENDED", "reason", reason)),
+                    reason, ipAddress, now);
+
+            notifyUser(profile.getUser(), "PARTNER_SUSPENDED",
+                    "Tài khoản đối tác bị tạm ngưng nhận đơn",
+                    "Lý do: " + reason,
+                    "PARTNER_PROFILE", partnerId, now);
+        } else {
+            profile.reactivate(request.reason(), now);
+
+            recordAudit(admin, "PARTNER_REACTIVATED", "PARTNER_PROFILE", partnerId,
+                    oldState,
+                    toJson(Map.of("operationalStatus", request.operationalStatus().name())),
+                    request.reason(), ipAddress, now);
+
+            notifyUser(profile.getUser(), "PARTNER_REACTIVATED",
+                    "Tài khoản đối tác đã được mở lại",
+                    "Bạn có thể tiếp tục nhận đơn khi đủ điều kiện pháp lý.",
+                    "PARTNER_PROFILE", partnerId, now);
+        }
+
+        partners.save(profile);
+        return partnerService.toPartnerMeResponse(profile);
+    }
+
+    public ObjectStorage.StoredObject readPrivateDocument(String storageKey) {
+        String key = storageKey == null ? null : storageKey.strip();
+        if (!StorageKeys.isKycKey(key)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_KEY", "Mã lưu trữ tài liệu không hợp lệ.");
+        }
+        return storage.get(ObjectStorage.Visibility.PRIVATE, key)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "Không tìm thấy tệp tài liệu trên kho lưu trữ."));
+    }
+
+    private AdminPartnerDtos.PartnerSummaryRow toSummaryRow(PartnerProfile profile) {
+        UUID partnerId = profile.getUserId();
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
+        List<Drone> partnerDrones = drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId);
+        int approvedCount = (int) partnerDrones.stream()
+                .filter(d -> d.getReviewStatus() == VerificationStatus.APPROVED && d.getStatus() == DroneStatus.ACTIVE)
+                .count();
+
+        return new AdminPartnerDtos.PartnerSummaryRow(
+                partnerId,
+                profile.getDisplayName(),
+                profile.getContactPhone(),
+                profile.getDateOfBirth(),
+                profile.getProvince(),
+                profile.getVerificationStatus(),
+                profile.getOperationalStatus(),
+                PartnerService.partnerStateLabel(profile),
+                licenseDoc == null ? null : licenseDoc.getDocumentNo(),
+                licenseDoc == null ? null : licenseDoc.getLicenseClass(),
+                licenseDoc == null ? null : licenseDoc.getExpiryDate(),
+                partnerDrones.size(),
+                approvedCount,
+                profile.getCreatedAt(),
+                profile.getVerifiedAt()
+        );
+    }
+
+    private static AdminPartnerDtos.PartnerDocumentRow toDocumentRow(PartnerDocument doc) {
+        return new AdminPartnerDtos.PartnerDocumentRow(
+                doc.getId(),
+                doc.getDocumentType(),
+                doc.getDocumentNo(),
+                doc.getLicenseClass(),
+                doc.getIssuingAuthority(),
+                doc.getIssuedDate(),
+                doc.getExpiryDate(),
+                doc.getStorageKey(),
+                doc.getReviewStatus(),
+                doc.getReviewNote(),
+                doc.getReviewedAt(),
+                doc.getCreatedAt()
+        );
+    }
+
+    private static String requireReason(String reason, String code, String message) {
+        if (reason == null || reason.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, code, message);
+        }
+        return reason.strip();
+    }
+
+    private void recordAudit(User admin, String action, String entityType, UUID entityId,
+                             String oldData, String newData, String note, String ipAddress, Instant now) {
+        auditLogs.save(new AuditLog(
+                admin,
+                ActorType.ADMIN,
+                action,
+                entityType,
+                entityId,
+                oldData,
+                newData,
+                note == null || note.isBlank() ? null : note.strip(),
+                ipAddress,
+                now
+        ));
+    }
+
+    private void notifyUser(User user, String type, String title, String body,
+                            String refType, UUID refId, Instant now) {
+        if (user == null) {
+            return;
+        }
+        notifications.save(new Notification(
+                user,
+                type,
+                title,
+                body,
+                refType,
+                refId,
+                PushStatus.NONE,
+                now
+        ));
+    }
+
+    private String toJson(Object data) {
+        try {
+            return json.writeValueAsString(data);
+        } catch (JsonProcessingException ex) {
+            return "{}";
+        }
+    }
+}

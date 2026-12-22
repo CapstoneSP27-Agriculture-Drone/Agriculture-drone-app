@@ -1,0 +1,619 @@
+package com.droneapp.module.partner.service;
+
+import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.partner.dto.PartnerDtos;
+import com.droneapp.module.partner.entity.Drone;
+import com.droneapp.module.partner.entity.PartnerDocument;
+import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneStatus;
+import com.droneapp.module.partner.enums.LicenseClass;
+import com.droneapp.module.partner.enums.OperationalStatus;
+import com.droneapp.module.partner.enums.PartnerDocumentType;
+import com.droneapp.module.partner.enums.PartnerType;
+import com.droneapp.module.partner.enums.VerificationStatus;
+import com.droneapp.module.partner.repository.DroneRepository;
+import com.droneapp.module.partner.repository.PartnerDocumentRepository;
+import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.shared.exception.ApiException;
+import com.droneapp.shared.storage.ObjectStorage;
+import com.droneapp.shared.storage.StorageKeys;
+import com.droneapp.shared.util.Actor;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class PartnerService {
+    public static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    public static final int EXPIRY_WARNING_DAYS = 30;
+    private static final int MIN_PILOT_AGE_YEARS = 18;
+
+    private final UserRepository users;
+    private final PartnerProfileRepository partners;
+    private final PartnerDocumentRepository documents;
+    private final DroneRepository drones;
+    private final ObjectStorage storage;
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    public PartnerService(UserRepository users, PartnerProfileRepository partners,
+                          PartnerDocumentRepository documents, DroneRepository drones,
+                          ObjectStorage storage, ObjectMapper json, Clock clock) {
+        this.users = users;
+        this.partners = partners;
+        this.documents = documents;
+        this.drones = drones;
+        this.storage = storage;
+        this.json = json;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public PartnerDtos.PartnerMeResponse getMyProfile(Actor actor) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        var user = users.findById(userId).orElseThrow(UserService::notFound);
+        var profileOpt = partners.findById(userId);
+        if (profileOpt.isEmpty() || profileOpt.get().getDeletedAt() != null) {
+            return new PartnerDtos.PartnerMeResponse(
+                    false,
+                    user.getId(),
+                    user.getFullName(),
+                    user.getPhone(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    user.getProvince(),
+                    user.getAddressText(),
+                    null,
+                    null,
+                    "UNREGISTERED",
+                    null,
+                    null,
+                    false,
+                    null,
+                    List.of(),
+                    List.of()
+            );
+        }
+        return toPartnerMeResponse(profileOpt.get());
+    }
+
+    @Transactional
+    public PartnerDtos.PartnerMeResponse submitFlightProfile(Actor actor,
+                                                             PartnerDtos.SubmitFlightProfileRequest request) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        User user = users.lockById(userId).orElseThrow(UserService::notFound);
+        ensureActiveNonAdmin(user);
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
+
+        validateFlightProfileInput(userId, request, today);
+
+        PartnerProfile profile = partners.lockById(userId).orElse(null);
+        if (profile == null) {
+            profile = new PartnerProfile(
+                    user,
+                    PartnerType.INDIVIDUAL,
+                    request.displayName(),
+                    request.contactPhone(),
+                    now
+            );
+        } else {
+            // Nếu đã khai báo drone >= 2 kg thì không cho phép hạ hạng bằng xuống dưới 2 kg.
+            var existingDrones = drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId);
+            boolean hasHeavyDrone = existingDrones.stream()
+                    .filter(d -> d.getStatus() != DroneStatus.RETIRED)
+                    .anyMatch(d -> !request.licenseClass().allowsTakeoffWeightKg(d.getMaxTakeoffWeightKg()));
+            if (hasHeavyDrone) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "LICENSE_CLASS_INSUFFICIENT",
+                        "Bạn đang có drone từ 2 kg trở lên nên giấy phép phải thuộc hạng điều khiển bằng thiết bị."
+                );
+            }
+        }
+
+        profile.submitFlightProfile(
+                request.displayName(),
+                request.contactPhone(),
+                request.dateOfBirth(),
+                request.baseLat(),
+                request.baseLng(),
+                request.serviceRadiusKm(),
+                request.serviceAreaGeojson(),
+                request.province(),
+                request.addressText(),
+                now
+        );
+        partners.save(profile);
+
+        if (user.getRole() == Role.FARMER) {
+            user.changeRole(Role.PARTNER);
+        }
+        user.assignPartner(profile);
+
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
+        if (licenseDoc == null) {
+            licenseDoc = new PartnerDocument(
+                    profile,
+                    user,
+                    PartnerDocumentType.UAV_PILOT_LICENSE,
+                    request.licenseNo(),
+                    request.licenseClass(),
+                    request.issuingAuthority(),
+                    request.licenseIssuedDate(),
+                    request.licenseExpiryDate(),
+                    request.licenseStorageKey(),
+                    now
+            );
+        } else {
+            licenseDoc.resubmit(
+                    request.licenseNo(),
+                    request.licenseClass(),
+                    request.issuingAuthority(),
+                    request.licenseIssuedDate(),
+                    request.licenseExpiryDate(),
+                    request.licenseStorageKey(),
+                    now
+            );
+        }
+        documents.save(licenseDoc);
+
+        return toPartnerMeResponse(profile);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PartnerDtos.DroneResponse> listMyDrones(Actor actor) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        requireRegisteredPartner(userId);
+        LocalDate today = currentDate();
+        return drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId).stream()
+                .map(d -> toDroneResponse(d, today))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PartnerDtos.DroneResponse getMyDrone(Actor actor, UUID droneId) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        requireRegisteredPartner(userId);
+        Drone drone = drones.findByIdAndPartnerUserIdAndDeletedAtIsNull(Objects.requireNonNull(droneId), userId)
+                .orElseThrow(PartnerService::droneNotFound);
+        return toDroneResponse(drone, currentDate());
+    }
+
+    @Transactional
+    public PartnerDtos.DroneResponse addDrone(Actor actor, PartnerDtos.SubmitDroneRequest request) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        User user = users.lockById(userId).orElseThrow(UserService::notFound);
+        ensureActiveNonAdmin(user);
+
+        PartnerProfile profile = partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElseThrow(PartnerService::partnerProfileRequired);
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
+
+        validateDroneInput(userId, null, licenseDoc, request, today);
+
+        Drone drone = new Drone(profile, request.brand(), request.modelName(), request.serialNumber(), now);
+        drone.submitSpecs(
+                request.brand(),
+                request.modelName(),
+                request.serialNumber(),
+                request.registrationNo(),
+                request.registrationExpiryDate(),
+                request.registrationDocKey(),
+                request.nickname(),
+                request.maxTakeoffWeightKg(),
+                request.tankCapacityL(),
+                request.swathWidthM(),
+                request.productivityHaPerHour(),
+                request.imageUrl(),
+                buildSprayingModulesJson(request),
+                now
+        );
+        drones.save(drone);
+        return toDroneResponse(drone, today);
+    }
+
+    @Transactional
+    public PartnerDtos.DroneResponse updateDrone(Actor actor, UUID droneId, PartnerDtos.SubmitDroneRequest request) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        User user = users.lockById(userId).orElseThrow(UserService::notFound);
+        ensureActiveNonAdmin(user);
+
+        partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElseThrow(PartnerService::partnerProfileRequired);
+
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+        if (!drone.getPartner().getUserId().equals(userId)) {
+            throw droneNotFound();
+        }
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
+
+        validateDroneInput(userId, droneId, licenseDoc, request, today);
+
+        drone.submitSpecs(
+                request.brand(),
+                request.modelName(),
+                request.serialNumber(),
+                request.registrationNo(),
+                request.registrationExpiryDate(),
+                request.registrationDocKey(),
+                request.nickname(),
+                request.maxTakeoffWeightKg(),
+                request.tankCapacityL(),
+                request.swathWidthM(),
+                request.productivityHaPerHour(),
+                request.imageUrl(),
+                buildSprayingModulesJson(request),
+                now
+        );
+        drones.save(drone);
+        return toDroneResponse(drone, today);
+    }
+
+    public PartnerDtos.PartnerMeResponse toPartnerMeResponse(PartnerProfile profile) {
+        LocalDate today = currentDate();
+        UUID partnerId = profile.getUserId();
+
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
+        PartnerDtos.LicenseInfoResponse licenseDto = licenseDoc == null ? null : toLicenseResponse(licenseDoc, today);
+
+        List<PartnerDtos.DroneResponse> droneDtos = drones
+                .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId)
+                .stream()
+                .map(d -> toDroneResponse(d, today))
+                .toList();
+
+        List<String> warnings = new ArrayList<>();
+        if (licenseDto != null) {
+            if (licenseDto.expired()) {
+                warnings.add("Giấy phép điều khiển drone đã hết hạn vào ngày " + licenseDto.expiryDate() + ".");
+            } else if (licenseDto.expiringSoon()) {
+                warnings.add("Giấy phép điều khiển drone sẽ hết hạn sau " + licenseDto.daysUntilExpiry() + " ngày.");
+            }
+        }
+        for (var d : droneDtos) {
+            if (d.expired()) {
+                warnings.add("Giấy đăng ký drone " + d.modelName() + " (" + d.serialNumber() + ") đã hết hạn.");
+            } else if (d.expiringSoon()) {
+                warnings.add("Giấy đăng ký drone " + d.modelName() + " (" + d.serialNumber()
+                        + ") sẽ hết hạn sau " + d.daysUntilExpiry() + " ngày.");
+            }
+        }
+
+        boolean licenseValid = licenseDto != null
+                && !licenseDto.expired()
+                && licenseDto.reviewStatus() != DocumentReviewStatus.REJECTED
+                && licenseDto.reviewStatus() != DocumentReviewStatus.EXPIRED;
+        boolean hasApprovedActiveDrone = droneDtos.stream()
+                .anyMatch(d -> d.reviewStatus() == VerificationStatus.APPROVED
+                        && d.status() == DroneStatus.ACTIVE
+                        && !d.expired());
+        boolean eligible = profile.getVerificationStatus() == VerificationStatus.APPROVED
+                && profile.getOperationalStatus() == OperationalStatus.ACTIVE
+                && licenseValid
+                && hasApprovedActiveDrone;
+
+        return new PartnerDtos.PartnerMeResponse(
+                true,
+                partnerId,
+                profile.getDisplayName(),
+                profile.getContactPhone(),
+                profile.getDateOfBirth(),
+                profile.getBaseLat(),
+                profile.getBaseLng(),
+                profile.getServiceRadiusKm(),
+                profile.getServiceAreaGeojson(),
+                profile.getProvince(),
+                profile.getAddressText(),
+                profile.getVerificationStatus(),
+                profile.getOperationalStatus(),
+                partnerStateLabel(profile),
+                profile.getVerificationNote(),
+                profile.getVerifiedAt(),
+                eligible,
+                licenseDto,
+                droneDtos,
+                warnings
+        );
+    }
+
+    public static PartnerDtos.LicenseInfoResponse toLicenseResponse(PartnerDocument doc, LocalDate today) {
+        LocalDate expiry = doc.getExpiryDate();
+        long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
+        boolean expired = (expiry != null && expiry.isBefore(today)) || doc.getReviewStatus() == DocumentReviewStatus.EXPIRED;
+        boolean expiringSoon = !expired && expiry != null && days <= EXPIRY_WARNING_DAYS;
+        return new PartnerDtos.LicenseInfoResponse(
+                doc.getId(),
+                doc.getDocumentNo(),
+                doc.getLicenseClass(),
+                doc.getIssuingAuthority(),
+                doc.getIssuedDate(),
+                expiry,
+                doc.getStorageKey(),
+                doc.getReviewStatus(),
+                doc.getReviewNote(),
+                expiringSoon,
+                expired,
+                expiry == null ? -1 : days
+        );
+    }
+
+    public static PartnerDtos.DroneResponse toDroneResponse(Drone drone, LocalDate today) {
+        LocalDate expiry = drone.getRegistrationExpiryDate();
+        long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
+        boolean expired = expiry != null && expiry.isBefore(today);
+        boolean expiringSoon = !expired && expiry != null && days <= EXPIRY_WARNING_DAYS;
+        return new PartnerDtos.DroneResponse(
+                drone.getId(),
+                drone.getBrand(),
+                drone.getModelName(),
+                drone.getSerialNumber(),
+                drone.getRegistrationNo(),
+                expiry,
+                drone.getRegistrationDocKey(),
+                drone.getNickname(),
+                drone.getMaxTakeoffWeightKg(),
+                drone.getTankCapacityL(),
+                drone.getSwathWidthM(),
+                drone.getProductivityHaPerHour(),
+                drone.getImageUrl(),
+                drone.getStatus(),
+                drone.getReviewStatus(),
+                droneStateLabel(drone),
+                drone.getReviewNote(),
+                drone.getReviewedAt(),
+                expiringSoon,
+                expired,
+                expiry == null ? -1 : days,
+                drone.getCreatedAt(),
+                drone.getUpdatedAt()
+        );
+    }
+
+    public static String partnerStateLabel(PartnerProfile profile) {
+        if (profile.getOperationalStatus() == OperationalStatus.SUSPENDED) {
+            return "SUSPENDED";
+        }
+        return switch (profile.getVerificationStatus()) {
+            case APPROVED -> "ACTIVE";
+            case REJECTED -> "DOC_REJECTED";
+            case PENDING -> "SUBMITTED";
+        };
+    }
+
+    public static String droneStateLabel(Drone drone) {
+        if (drone.getStatus() == DroneStatus.INACTIVE) {
+            return "INACTIVE";
+        }
+        return switch (drone.getReviewStatus()) {
+            case APPROVED -> "APPROVED";
+            case REJECTED -> "DOC_REJECTED";
+            case PENDING -> "SUBMITTED";
+        };
+    }
+
+    private void validateFlightProfileInput(UUID userId, PartnerDtos.SubmitFlightProfileRequest req, LocalDate today) {
+        if (req.dateOfBirth().isAfter(today.minusYears(MIN_PILOT_AGE_YEARS))) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "UNDERAGE_PILOT",
+                    "Đối tác phải đủ 18 tuổi trở lên để đăng ký hồ sơ bay."
+            );
+        }
+        if (!req.licenseExpiryDate().isAfter(today)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "LICENSE_EXPIRED",
+                    "Giấy phép điều khiển drone phải còn thời hạn hiệu lực."
+            );
+        }
+        if (req.licenseIssuedDate() != null) {
+            if (req.licenseIssuedDate().isAfter(today)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "INVALID_LICENSE_ISSUED_DATE",
+                        "Ngày cấp giấy phép không được lớn hơn ngày hiện tại."
+                );
+            }
+            if (req.licenseExpiryDate().isBefore(req.licenseIssuedDate())) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "INVALID_LICENSE_DATES",
+                        "Ngày hết hạn giấy phép không được nhỏ hơn ngày cấp."
+                );
+            }
+        }
+        String licenseNo = req.licenseNo().strip();
+        boolean duplicateLicense = documents
+                .existsByDocumentTypeAndDocumentNoIgnoreCaseAndPartnerUserIdNotAndDeletedAtIsNullAndReviewStatusNot(
+                        PartnerDocumentType.UAV_PILOT_LICENSE,
+                        licenseNo,
+                        userId,
+                        DocumentReviewStatus.REJECTED
+                );
+        if (duplicateLicense) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_LICENSE_NUMBER",
+                    "Số giấy phép điều khiển này đã được đăng ký bởi một đối tác khác."
+            );
+        }
+
+        validatePrivateKycDocument(userId, req.licenseStorageKey(), "INVALID_LICENSE_DOCUMENT",
+                "Ảnh giấy phép điều khiển không hợp lệ hoặc không thuộc tài khoản của bạn.");
+
+        if (req.serviceAreaGeojson() != null && !req.serviceAreaGeojson().isBlank()) {
+            validateGeoJsonPolygon(req.serviceAreaGeojson());
+        }
+    }
+
+    private void validateDroneInput(UUID userId, UUID existingDroneId, PartnerDocument licenseDoc,
+                                    PartnerDtos.SubmitDroneRequest req, LocalDate today) {
+        if (!req.registrationExpiryDate().isAfter(today)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "REGISTRATION_EXPIRED",
+                    "Giấy chứng nhận đăng ký drone phải còn thời hạn hiệu lực."
+            );
+        }
+
+        LicenseClass licenseClass = licenseDoc.getLicenseClass();
+        if (licenseClass == null || !licenseClass.allowsTakeoffWeightKg(req.maxTakeoffWeightKg())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "LICENSE_CLASS_INSUFFICIENT",
+                    "Drone có khối lượng cất cánh từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị."
+            );
+        }
+
+        String serial = req.serialNumber().strip();
+        boolean duplicateSerial = existingDroneId == null
+                ? drones.existsBySerialNumberIgnoreCaseAndDeletedAtIsNull(serial)
+                : drones.existsBySerialNumberIgnoreCaseAndIdNotAndDeletedAtIsNull(serial, existingDroneId);
+        if (duplicateSerial) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_DRONE_SERIAL",
+                    "Số serial drone đã tồn tại trong hệ thống."
+            );
+        }
+
+        String regNo = req.registrationNo().strip();
+        boolean duplicateRegNo = existingDroneId == null
+                ? drones.existsByRegistrationNoIgnoreCaseAndDeletedAtIsNull(regNo)
+                : drones.existsByRegistrationNoIgnoreCaseAndIdNotAndDeletedAtIsNull(regNo, existingDroneId);
+        if (duplicateRegNo) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_REGISTRATION_NO",
+                    "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống."
+            );
+        }
+
+        validatePrivateKycDocument(userId, req.registrationDocKey(), "INVALID_REGISTRATION_DOCUMENT",
+                "Ảnh giấy chứng nhận đăng ký drone không hợp lệ hoặc không thuộc tài khoản của bạn.");
+    }
+
+    private void validatePrivateKycDocument(UUID userId, String storageKey, String errorCode, String message) {
+        String key = storageKey == null ? null : storageKey.strip();
+        if (!StorageKeys.isKycKeyOf(userId, key) || !storage.exists(ObjectStorage.Visibility.PRIVATE, key)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, errorCode, message);
+        }
+    }
+
+    private void validateGeoJsonPolygon(String rawGeoJson) {
+        try {
+            JsonNode node = json.readTree(rawGeoJson);
+            String type = node.path("type").asText("");
+            String upper = type.toUpperCase(Locale.ROOT);
+            if (!upper.equals("POLYGON") && !upper.equals("MULTIPOLYGON")) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "INVALID_SERVICE_AREA",
+                        "Khu vực phục vụ GeoJSON phải là Polygon hoặc MultiPolygon."
+                );
+            }
+        } catch (JsonProcessingException ex) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_SERVICE_AREA",
+                    "Định dạng GeoJSON khu vực phục vụ không hợp lệ."
+            );
+        }
+    }
+
+    private String buildSprayingModulesJson(PartnerDtos.SubmitDroneRequest req) {
+        try {
+            return json.writeValueAsString(List.of(Map.of(
+                    "hardware_group_code", "SPRAYING",
+                    "tank_capacity_l", req.tankCapacityL(),
+                    "swath_width_m", req.swathWidthM(),
+                    "productivity_ha_per_hour", req.productivityHaPerHour(),
+                    "status", "ACTIVE"
+            )));
+        } catch (JsonProcessingException ex) {
+            return "[]";
+        }
+    }
+
+    private PartnerProfile requireRegisteredPartner(UUID userId) {
+        PartnerProfile profile = partners.findById(Objects.requireNonNull(userId))
+                .orElseThrow(PartnerService::partnerProfileRequired);
+        if (profile.getDeletedAt() != null) {
+            throw partnerProfileRequired();
+        }
+        return profile;
+    }
+
+    private static void ensureActiveNonAdmin(User user) {
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản của bạn đã bị khóa.");
+        }
+        if (user.getRole() == Role.ADMIN) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "ADMIN_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản quản trị viên không thể đăng ký làm đối tác bay."
+            );
+        }
+    }
+
+    private LocalDate currentDate() {
+        return LocalDate.ofInstant(clock.instant(), VN_ZONE);
+    }
+
+    public static ApiException partnerProfileRequired() {
+        return new ApiException(
+                HttpStatus.CONFLICT,
+                "PARTNER_PROFILE_REQUIRED",
+                "Bạn cần hoàn tất khai báo hồ sơ bay trước khi quản lý drone."
+        );
+    }
+
+    public static ApiException partnerNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "PARTNER_NOT_FOUND", "Không tìm thấy hồ sơ đối tác.");
+    }
+
+    public static ApiException droneNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "DRONE_NOT_FOUND", "Không tìm thấy thông tin drone.");
+    }
+}

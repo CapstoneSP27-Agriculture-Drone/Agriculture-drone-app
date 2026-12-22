@@ -17,3 +17,4 @@ export {
   type DroneStatisticsProps,
 } from './DroneStatistics';
 export { StatisticItem, type StatisticItemProps } from './StatisticItem';
+export { DroneTabIcon, type DroneTabIconProps } from './DroneTabIcon';

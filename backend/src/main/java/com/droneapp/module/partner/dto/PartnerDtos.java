@@ -1,0 +1,119 @@
+package com.droneapp.module.partner.dto;
+
+import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneStatus;
+import com.droneapp.module.partner.enums.LicenseClass;
+import com.droneapp.module.partner.enums.OperationalStatus;
+import com.droneapp.module.partner.enums.VerificationStatus;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+public final class PartnerDtos {
+    private PartnerDtos() { }
+
+    public record SubmitFlightProfileRequest(
+            @NotBlank @Size(max = 150) String displayName,
+            @NotBlank @Size(max = 20) String contactPhone,
+            @NotNull LocalDate dateOfBirth,
+            @NotBlank @Size(max = 60) String licenseNo,
+            @NotNull LicenseClass licenseClass,
+            LocalDate licenseIssuedDate,
+            @NotNull LocalDate licenseExpiryDate,
+            @NotBlank @Size(max = 500) String licenseStorageKey,
+            @Size(max = 150) String issuingAuthority,
+            @NotNull @DecimalMin("-90.0") @DecimalMax("90.0") Double baseLat,
+            @NotNull @DecimalMin("-180.0") @DecimalMax("180.0") Double baseLng,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "300.0") BigDecimal serviceRadiusKm,
+            @Size(max = 20000) String serviceAreaGeojson,
+            @Size(max = 100) String province,
+            @Size(max = 1000) String addressText
+    ) { }
+
+    public record SubmitDroneRequest(
+            @NotBlank @Size(max = 60) String brand,
+            @NotBlank @Size(max = 100) String modelName,
+            @NotBlank @Size(max = 80) String serialNumber,
+            @NotBlank @Size(max = 60) String registrationNo,
+            @NotNull LocalDate registrationExpiryDate,
+            @NotBlank @Size(max = 500) String registrationDocKey,
+            @Size(max = 60) String nickname,
+            @NotNull @DecimalMin(value = "0.01") @DecimalMax(value = "9999.99") BigDecimal maxTakeoffWeightKg,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal tankCapacityL,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "9999.99") BigDecimal swathWidthM,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal productivityHaPerHour,
+            @NotBlank @Size(max = 2000) String imageUrl
+    ) { }
+
+    public record LicenseInfoResponse(
+            UUID documentId,
+            String documentNo,
+            LicenseClass licenseClass,
+            String issuingAuthority,
+            LocalDate issuedDate,
+            LocalDate expiryDate,
+            String storageKey,
+            DocumentReviewStatus reviewStatus,
+            String reviewNote,
+            boolean expiringSoon,
+            boolean expired,
+            long daysUntilExpiry
+    ) { }
+
+    public record DroneResponse(
+            UUID id,
+            String brand,
+            String modelName,
+            String serialNumber,
+            String registrationNo,
+            LocalDate registrationExpiryDate,
+            String registrationDocKey,
+            String nickname,
+            BigDecimal maxTakeoffWeightKg,
+            BigDecimal tankCapacityL,
+            BigDecimal swathWidthM,
+            BigDecimal productivityHaPerHour,
+            String imageUrl,
+            DroneStatus status,
+            VerificationStatus reviewStatus,
+            String stateLabel,
+            String reviewNote,
+            Instant reviewedAt,
+            boolean expiringSoon,
+            boolean expired,
+            long daysUntilExpiry,
+            Instant createdAt,
+            Instant updatedAt
+    ) { }
+
+    public record PartnerMeResponse(
+            boolean registered,
+            UUID userId,
+            String displayName,
+            String contactPhone,
+            LocalDate dateOfBirth,
+            Double baseLat,
+            Double baseLng,
+            BigDecimal serviceRadiusKm,
+            String serviceAreaGeojson,
+            String province,
+            String addressText,
+            VerificationStatus verificationStatus,
+            OperationalStatus operationalStatus,
+            String stateLabel,
+            String verificationNote,
+            Instant verifiedAt,
+            boolean eligibleForOrders,
+            LicenseInfoResponse license,
+            List<DroneResponse> drones,
+            List<String> expiryWarnings
+    ) { }
+}
