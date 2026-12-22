@@ -10,9 +10,6 @@ export const apiBaseUrl = API_URL;
 export const apiClient = axios.create({
   baseURL: API_URL,
   timeout: 15_000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 });
 
 apiClient.interceptors.request.use(async (config) => {
@@ -20,10 +17,18 @@ apiClient.interceptors.request.use(async (config) => {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+      config.headers.set('Authorization', `Bearer ${token}`);
     }
   } catch {
     // Proceed without Bearer token if session lookup fails
   }
+
+  // Let React Native / Axios generate the multipart boundary when uploading FormData
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    config.headers.delete('Content-Type');
+  } else if (!config.headers.has('Content-Type')) {
+    config.headers.set('Content-Type', 'application/json');
+  }
+
   return config;
 });
