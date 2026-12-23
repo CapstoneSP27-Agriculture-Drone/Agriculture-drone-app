@@ -1,19 +1,12 @@
 package com.droneapp.storage;
 
 import com.droneapp.shared.storage.ImageSniffer;
-import com.droneapp.shared.storage.LocalObjectStorage;
-import com.droneapp.shared.storage.ObjectStorage;
 import com.droneapp.shared.storage.StorageKeys;
-import com.droneapp.shared.storage.StorageProperties;
-import com.droneapp.shared.storage.UploadController;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Path;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StorageTest {
     private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F', 'I', 'F', 0, 1};
@@ -44,36 +37,5 @@ class StorageTest {
         }
         assertThat(StorageKeys.isPhotoKey(StorageKeys.photoKey("image/png"))).isTrue();
         assertThat(StorageKeys.isPhotoKey("../../etc/passwd")).isFalse();
-    }
-
-    private LocalObjectStorage local(Path dir) {
-        return new LocalObjectStorage(new UploadController.UploadProperties(dir.resolve("public").toString(), "http://localhost:8080/"),
-                new StorageProperties("local", dir.resolve("private").toString(), null));
-    }
-
-    @Test
-    void localStorageSeparatesPublicAndPrivateFiles(@TempDir Path dir) {
-        var storage = local(dir);
-        String photo = StorageKeys.photoKey("image/png");
-        storage.put(ObjectStorage.Visibility.PUBLIC, photo, PNG, "image/png");
-        assertThat(storage.publicUrl(photo)).isEqualTo("http://localhost:8080/uploads/" + photo);
-        assertThat(storage.exists(ObjectStorage.Visibility.PUBLIC, photo)).isTrue();
-        assertThat(storage.exists(ObjectStorage.Visibility.PRIVATE, photo)).isFalse();
-
-        String doc = StorageKeys.kycKey(UUID.randomUUID(), "image/jpeg");
-        storage.put(ObjectStorage.Visibility.PRIVATE, doc, JPEG, "image/jpeg");
-        assertThat(storage.get(ObjectStorage.Visibility.PRIVATE, doc)).hasValueSatisfying(o -> {
-            assertThat(o.bytes()).isEqualTo(JPEG);
-            assertThat(o.contentType()).isEqualTo("image/jpeg");
-        });
-        assertThat(storage.exists(ObjectStorage.Visibility.PUBLIC, doc)).as("private files are not in the public folder").isFalse();
-        assertThat(storage.get(ObjectStorage.Visibility.PRIVATE, StorageKeys.kycKey(UUID.randomUUID(), "image/jpeg"))).isEmpty();
-    }
-
-    @Test
-    void localStorageRefusesAKeyThatEscapesItsFolder(@TempDir Path dir) {
-        var storage = local(dir);
-        assertThatThrownBy(() -> storage.exists(ObjectStorage.Visibility.PRIVATE, "../public/x.png"))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 }

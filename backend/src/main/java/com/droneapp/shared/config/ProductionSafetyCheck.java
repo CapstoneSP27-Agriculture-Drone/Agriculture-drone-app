@@ -29,9 +29,9 @@ public class ProductionSafetyCheck {
             throw new IllegalStateException(
                     "SUPABASE_URL (for JWKS) or SUPABASE_JWT_SECRET must be set in production.");
         }
-        if (storage.isLocal()) {
+        if (!storage.isConfigured()) {
             throw new IllegalStateException(
-                    "STORAGE_PROVIDER must not be 'local' in production: the server disk is wiped on every deploy.");
+                    "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production for Supabase Storage.");
         }
         if (cors.allowedOrigins() == null || cors.allowedOrigins().isEmpty()
                 || cors.allowedOrigins().stream().anyMatch(o -> o.contains("localhost") || o.contains("127.0.0.1") || o.equals("*"))) {

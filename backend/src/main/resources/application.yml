@@ -67,26 +67,20 @@ supabase:
   service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:${SUPABASE_SERVICE_KEY:}}
   jwt-secret: ${SUPABASE_JWT_SECRET:}
   storage:
-    public-bucket: ${SUPABASE_PUBLIC_BUCKET:agridrone-public}
-    private-bucket: ${SUPABASE_PRIVATE_BUCKET:agridrone-private}
+    bucket-public: ${SUPABASE_BUCKET_PUBLIC:${SUPABASE_PUBLIC_BUCKET:agridrone-public}}
+    bucket-kyc: ${SUPABASE_BUCKET_KYC:${SUPABASE_PRIVATE_BUCKET:agridrone-kyc}}
     timeout: ${SUPABASE_TIMEOUT:10s}
 
 agridrone:
   auth:
     trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:0}
   storage:
-    # local = this machine's disk (dev only) | supabase = Supabase Storage
-    provider: ${STORAGE_PROVIDER:local}
-    private-dir: ${PRIVATE_UPLOADS_DIR:.local/private-uploads}
     supabase:
       url: ${supabase.url}
       service-key: ${supabase.service-role-key}
-      public-bucket: ${supabase.storage.public-bucket}
-      private-bucket: ${supabase.storage.private-bucket}
+      public-bucket: ${supabase.storage.bucket-public}
+      private-bucket: ${supabase.storage.bucket-kyc}
       timeout: ${supabase.storage.timeout}
-  uploads:
-    dir: ${UPLOADS_DIR:.local/uploads}
-    public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   bootstrap-admin:
