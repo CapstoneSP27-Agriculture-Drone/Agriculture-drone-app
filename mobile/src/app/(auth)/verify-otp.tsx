@@ -1,25 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput as RNTextInput,
   View,
 } from 'react-native';
-import { Button, HelperText, Text, TextInput } from 'react-native-paper';
+import { Button, HelperText, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import { fetchMyUser } from '../../api/user';
 import { AuthBackgroundVideo } from '../../features/auth/components/AuthBackgroundVideo';
-import { verifyOtpSchema, type VerifyOtpFormValues } from '../../features/auth/schema';
+import {
+  mapSupabaseAuthError,
+  OTP_LENGTH,
+  OTP_RESEND_COOLDOWN_SECONDS,
+} from '../../features/auth/schema';
 import { supabase } from '../../lib/supabase';
 
 const ACCENT_COLOR = '#0F766E';
@@ -28,87 +31,135 @@ const ACCENT_LINK_LIGHT = '#2DD4BF';
 export default function VerifyOtpScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ mode?: string; target?: string }>();
-  const mode = params.mode === 'email' ? 'email' : 'phone';
-  const target = typeof params.target === 'string' ? params.target : '';
+  const params = useLocalSearchParams<{ email?: string | string[] }>();
+  const rawEmail = Array.isArray(params.email) ? params.email[0] : params.email;
+  const email = (rawEmail ?? '').trim().toLowerCase();
 
-  const [cooldown, setCooldown] = useState(60);
-  const [resending, setResending] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof RNTextInput>>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const [cooldown, setCooldown] = useState(OTP_RESEND_COOLDOWN_SECONDS);
 
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setInterval(() => {
-      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  const {
-    control,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<VerifyOtpFormValues>({
-    resolver: zodResolver(verifyOtpSchema),
-    defaultValues: { token: '' },
-  });
+  const handleChangeOtp = (text: string) => {
+    const digitsOnly = text.replace(/\D/g, '').slice(0, OTP_LENGTH);
+    setOtpCode(digitsOnly);
+    if (errorMessage) {
+      setErrorMessage(null);
+    }
+  };
 
-  const onVerify = async (values: VerifyOtpFormValues) => {
-    const token = values.token.trim();
-    const response =
-      mode === 'phone'
-        ? await supabase.auth.verifyOtp({ phone: target, token, type: 'sms' })
-        : await supabase.auth.verifyOtp({ email: target, token, type: 'email' });
-
-    if (response.error) {
-      Toast.show({
-        type: 'error',
-        text1: 'Mã OTP không hợp lệ hoặc đã hết hạn',
-        text2: response.error.message,
-      });
+  const handleVerify = async () => {
+    if (!email) {
+      setErrorMessage('Thiếu địa chỉ email. Vui lòng quay lại và nhập lại email.');
+      return;
+    }
+    if (otpCode.length !== OTP_LENGTH || isSubmitting) {
       return;
     }
 
+    setIsSubmitting(true);
+    setErrorMessage(null);
     try {
-      const me = await fetchMyUser();
-      queryClient.setQueryData(['user-me'], me);
-      await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
-      Toast.show({
-        type: 'success',
-        text1: 'Đăng nhập thành công',
-        text2:
-          me.kycStatus === 'APPROVED'
-            ? `Xin chào ${me.fullName ?? target}`
-            : 'Hãy hoàn tất xác thực KYC để mở khóa đầy đủ chức năng.',
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token: otpCode,
+        type: 'email',
       });
-    } catch {
-      Toast.show({
-        type: 'success',
-        text1: 'Đã xác thực phiên đăng nhập',
-      });
-    }
 
-    router.replace('/(tabs)/profile');
+      if (error) {
+        const friendly = mapSupabaseAuthError(error);
+        setErrorMessage(friendly);
+        Toast.show({
+          type: 'error',
+          text1: 'Xác thực thất bại',
+          text2: friendly,
+        });
+        return;
+      }
+
+      if (data.session) {
+        try {
+          const me = await fetchMyUser();
+          queryClient.setQueryData(['user-me'], me);
+          await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+        } catch {
+          // Session is active; user profile can still load lazily on tabs.
+        }
+        Toast.show({
+          type: 'success',
+          text1: 'Đăng nhập thành công',
+          text2: `Chào mừng ${email} đến với AgriDrone.`,
+        });
+        router.replace('/(tabs)');
+      } else {
+        const fallback = 'Không nhận được phiên đăng nhập. Vui lòng thử lại.';
+        setErrorMessage(fallback);
+      }
+    } catch {
+      const msg = 'Không thể kết nối tới máy chủ xác thực. Vui lòng thử lại.';
+      setErrorMessage(msg);
+      Toast.show({
+        type: 'error',
+        text1: 'Lỗi kết nối',
+        text2: msg,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleResend = async () => {
-    if (cooldown > 0 || resending || !target) return;
+    if (!email || cooldown > 0 || isResending) return;
+
+    setIsResending(true);
+    setErrorMessage(null);
     try {
-      setResending(true);
-      const { error } =
-        mode === 'phone'
-          ? await supabase.auth.signInWithOtp({ phone: target, options: { shouldCreateUser: true } })
-          : await supabase.auth.signInWithOtp({ email: target, options: { shouldCreateUser: true } });
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: true },
+      });
 
       if (error) {
-        Toast.show({ type: 'error', text1: 'Gửi lại OTP thất bại', text2: error.message });
+        const friendly = mapSupabaseAuthError(error);
+        Toast.show({
+          type: 'error',
+          text1: 'Không thể gửi lại mã',
+          text2: friendly,
+        });
         return;
       }
-      setCooldown(60);
-      Toast.show({ type: 'success', text1: 'Đã gửi lại mã OTP mới' });
+
+      setOtpCode('');
+      setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+      Toast.show({
+        type: 'success',
+        text1: 'Đã gửi lại mã xác nhận',
+        text2: `Kiểm tra hộp thư ${email} để lấy mã mới.`,
+      });
+      inputRef.current?.focus();
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Lỗi kết nối',
+        text2: 'Không thể gửi lại mã lúc này. Vui lòng thử lại.',
+      });
     } finally {
-      setResending(false);
+      setIsResending(false);
     }
   };
+
+  const isVerifyDisabled = otpCode.length !== OTP_LENGTH || isSubmitting;
+  const isResendDisabled = cooldown > 0 || isResending;
 
   return (
     <View style={styles.root}>
@@ -116,95 +167,146 @@ export default function VerifyOtpScreen() {
       <AuthBackgroundVideo />
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <View style={styles.headerBar}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed ? styles.pressedOpacity : null,
+            ]}
+          >
+            <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+          </Pressable>
+        </View>
+
         <KeyboardAvoidingView
-          style={styles.flex}
+          style={styles.keyboardView}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
         >
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            bounces={false}
           >
-            <View>
-              <Pressable
-                onPress={() => router.back()}
-                style={styles.backBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Quay lại"
-              >
-                <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-              </Pressable>
-
+            <View style={styles.topSection}>
               <Text variant="headlineMedium" style={styles.title}>
-                Nhập mã xác thực OTP
+                Nhập mã xác nhận
               </Text>
               <Text variant="bodyLarge" style={styles.subtitle}>
-                Mã OTP đã được gửi tới{' '}
-                <Text style={styles.targetHighlight}>{target || 'tài khoản của bạn'}</Text>
+                Mã OTP 6 chữ số đã được gửi tới{' '}
+                <Text style={styles.emailHighlight}>{email || 'email của bạn'}</Text>
               </Text>
 
-              <View style={styles.formBlock}>
-                <Controller
-                  control={control}
-                  name="token"
-                  render={({ field: { onChange, onBlur, value } }) => (
-                    <TextInput
-                      value={value}
-                      onChangeText={onChange}
-                      onBlur={onBlur}
-                      placeholder="Nhập mã 6 chữ số"
-                      placeholderTextColor="rgba(255, 255, 255, 0.68)"
-                      textColor="#FFFFFF"
-                      cursorColor="#FFFFFF"
-                      selectionColor={ACCENT_LINK_LIGHT}
-                      mode="flat"
-                      underlineColor="transparent"
-                      activeUnderlineColor="transparent"
-                      keyboardType="number-pad"
-                      maxLength={8}
-                      returnKeyType="done"
-                      onSubmitEditing={() => {
-                        void handleSubmit(onVerify)();
-                      }}
-                      style={[styles.otpInput, errors.token ? styles.otpInputError : null]}
-                      contentStyle={styles.otpInputContent}
-                    />
-                  )}
-                />
-
-                {errors.token?.message ? (
-                  <HelperText type="error" visible style={styles.errorText}>
-                    {errors.token.message}
-                  </HelperText>
-                ) : null}
-
-                <Button
-                  mode="contained"
-                  onPress={() => {
-                    void handleSubmit(onVerify)();
-                  }}
-                  loading={isSubmitting}
-                  disabled={isSubmitting}
-                  buttonColor={ACCENT_COLOR}
-                  textColor="#FFFFFF"
-                  style={styles.submitButton}
-                  contentStyle={styles.submitButtonContent}
-                  labelStyle={styles.submitButtonLabel}
-                >
-                  Xác nhận đăng nhập
-                </Button>
-
+              {/* 6-digit OTP boxes backed by a hidden/overlaid number-pad TextInput */}
+              <View style={styles.otpWrapper}>
                 <Pressable
-                  disabled={cooldown > 0 || resending}
-                  onPress={() => void handleResend()}
-                  style={styles.resendBtn}
+                  onPress={() => inputRef.current?.focus()}
+                  style={styles.otpBoxesRow}
+                  accessibilityRole="button"
+                  accessibilityLabel="Nhập mã OTP 6 chữ số"
                 >
-                  <Text style={styles.resendText}>
-                    {cooldown > 0
-                      ? `Gửi lại mã sau ${cooldown}s`
-                      : resending
-                        ? 'Đang gửi lại...'
-                        : 'Chưa nhận được mã? Gửi lại OTP'}
+                  {Array.from({ length: OTP_LENGTH }).map((_, index) => {
+                    const digit = otpCode[index] ?? '';
+                    const isActive =
+                      index === otpCode.length ||
+                      (otpCode.length === OTP_LENGTH && index === OTP_LENGTH - 1);
+
+                    return (
+                      <View
+                        key={index}
+                        style={[
+                          styles.otpBox,
+                          isActive ? styles.otpBoxActive : null,
+                          errorMessage ? styles.otpBoxError : null,
+                        ]}
+                      >
+                        <Text style={styles.otpDigit}>{digit}</Text>
+                      </View>
+                    );
+                  })}
+                </Pressable>
+
+                <RNTextInput
+                  ref={inputRef}
+                  value={otpCode}
+                  onChangeText={handleChangeOtp}
+                  keyboardType="number-pad"
+                  maxLength={OTP_LENGTH}
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  caretHidden
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    void handleVerify();
+                  }}
+                  style={styles.hiddenInput}
+                  accessibilityLabel="Mã xác nhận OTP 6 chữ số"
+                />
+              </View>
+
+              {errorMessage ? (
+                <HelperText type="error" visible style={styles.errorText}>
+                  {errorMessage}
+                </HelperText>
+              ) : null}
+
+              <Button
+                mode="contained"
+                onPress={() => {
+                  void handleVerify();
+                }}
+                loading={isSubmitting}
+                disabled={isVerifyDisabled}
+                buttonColor={ACCENT_COLOR}
+                textColor="#FFFFFF"
+                theme={{
+                  colors: {
+                    surfaceDisabled: 'rgba(100,193,185,0.52)',
+                    onSurfaceDisabled: 'rgba(255, 255, 255, 0.78)',
+                  },
+                }}
+                style={[
+                  styles.submitButton,
+                  isVerifyDisabled ? styles.submitButtonDisabled : null,
+                ]}
+                contentStyle={styles.submitButtonContent}
+                labelStyle={styles.submitButtonLabel}
+              >
+                Xác nhận
+              </Button>
+
+              <View style={styles.resendRow}>
+                <Text style={styles.resendPrompt}>Chưa nhận được mã?</Text>
+                <Pressable
+                  onPress={() => {
+                    void handleResend();
+                  }}
+                  disabled={isResendDisabled}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Gửi lại mã xác nhận"
+                  style={({ pressed }) => [
+                    styles.resendButton,
+                    pressed && !isResendDisabled ? styles.pressedOpacity : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.resendText,
+                      isResendDisabled ? styles.resendTextDisabled : null,
+                    ]}
+                  >
+                    {isResending
+                      ? 'Đang gửi...'
+                      : cooldown > 0
+                        ? `Gửi lại mã (${cooldown}s)`
+                        : 'Gửi lại mã'}
                   </Text>
                 </Pressable>
               </View>
@@ -224,7 +326,19 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  flex: {
+  headerBar: {
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    height: 48,
+    justifyContent: 'center',
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keyboardView: {
     flex: 1,
   },
   scrollContent: {
@@ -233,60 +347,77 @@ const styles = StyleSheet.create({
     paddingTop: 28,
     paddingBottom: 24,
   },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
+  topSection: {
+    width: '100%',
   },
   title: {
     color: '#FFFFFF',
     fontSize: 28,
     lineHeight: 36,
     fontWeight: '700',
+    letterSpacing: -0.3,
   },
   subtitle: {
-    color: 'rgba(255,255,255,0.9)',
+    color: 'rgba(255, 255, 255, 0.88)',
     fontSize: 15,
     lineHeight: 22,
-    marginTop: 8,
+    marginTop: 10,
   },
-  targetHighlight: {
+  emailHighlight: {
     color: ACCENT_LINK_LIGHT,
     fontWeight: '700',
   },
-  formBlock: {
-    marginTop: 28,
+  otpWrapper: {
+    marginTop: 32,
+    position: 'relative',
   },
-  otpInput: {
+  otpBoxesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  otpBox: {
+    flex: 1,
+    height: 56,
+    borderRadius: 8,
     backgroundColor: 'rgba(157,159,168,0.62)',
-    borderRadius: 6,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
     borderWidth: 1.2,
     borderColor: 'rgba(255, 255, 255, 0.45)',
-    height: 52,
-    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  otpInputError: {
+  otpBoxActive: {
+    borderColor: ACCENT_LINK_LIGHT,
+    borderWidth: 2,
+    backgroundColor: 'rgba(15, 118, 110, 0.35)',
+  },
+  otpBoxError: {
     borderColor: '#F87171',
   },
-  otpInputContent: {
-    fontSize: 20,
+  otpDigit: {
+    color: '#FFFFFF',
+    fontSize: 24,
     fontWeight: '700',
-    letterSpacing: 4,
-    paddingHorizontal: 14,
+  },
+  hiddenInput: {
+    position: 'absolute',
+    opacity: 0.01,
+    width: '100%',
+    height: 56,
   },
   errorText: {
     color: '#FECACA',
     fontSize: 13,
+    paddingHorizontal: 2,
+    marginTop: 6,
   },
   submitButton: {
-    marginTop: 18,
+    marginTop: 24,
     borderRadius: 6,
+  },
+  submitButtonDisabled: {
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.32)',
   },
   submitButtonContent: {
     height: 48,
@@ -294,15 +425,34 @@ const styles = StyleSheet.create({
   submitButtonLabel: {
     fontSize: 16,
     fontWeight: '700',
+    letterSpacing: 0.2,
   },
-  resendBtn: {
-    marginTop: 18,
+  resendRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 20,
+  },
+  resendPrompt: {
+    color: 'rgba(255, 255, 255, 0.84)',
+    fontSize: 14,
+  },
+  resendButton: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
   resendText: {
     color: ACCENT_LINK_LIGHT,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  resendTextDisabled: {
+    color: 'rgba(255, 255, 255, 0.55)',
+    fontWeight: '500',
+  },
+  pressedOpacity: {
+    opacity: 0.72,
   },
 });

@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Card, Text } from 'react-native-paper';
 import Toast from 'react-native-toast-message';
 
 import { fetchMyUser, type KycStatus } from '../../api/user';
 import { AgriColors } from '../../constants/theme';
-import { useAuthSession } from '../../features/auth/useAuthSession';
+import { useAuth } from '../../features/auth/AuthProvider';
 
 function kycBadge(status?: KycStatus) {
   switch (status) {
@@ -24,7 +25,9 @@ function kycBadge(status?: KycStatus) {
 
 export default function ProfileTab() {
   const router = useRouter();
-  const { session, isAuthenticated, signOut } = useAuthSession();
+  const { session, user, signOut } = useAuth();
+  const isAuthenticated = Boolean(session?.access_token);
+  const [signingOut, setSigningOut] = useState(false);
 
   const meQuery = useQuery({
     queryKey: ['user-me'],
@@ -37,29 +40,38 @@ export default function ProfileTab() {
   const kyc = kycBadge(me?.kycStatus);
 
   const handleSignOut = async () => {
-    await signOut();
-    Toast.show({ type: 'info', text1: 'Đã đăng xuất tài khoản' });
+    setSigningOut(true);
+    try {
+      await signOut();
+      Toast.show({
+        type: 'info',
+        text1: 'Đã đăng xuất',
+        text2: 'Hẹn gặp lại bạn trên AgriDrone.',
+      });
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       <Card style={styles.card}>
         <Card.Title
-          title={me?.fullName || session?.user?.email || session?.user?.phone || 'Tài khoản AgriDrone'}
+          title={me?.fullName || user?.email || user?.phone || 'Tài khoản AgriDrone'}
           subtitle={
             isAuthenticated
-              ? `Vai trò: ${me?.role ?? 'FARMER'} • ${me?.phone || me?.email || session?.user?.email || ''}`
-              : 'Chưa đăng nhập phiên OTP'
+              ? `Vai trò: ${me?.role ?? 'FARMER'} • ${me?.phone || me?.email || user?.email || ''}`
+              : 'Hồ sơ Nông dân / Đối tác bay'
           }
         />
         <Card.Content style={styles.content}>
           {!isAuthenticated ? (
             <>
               <Text variant="bodyMedium">
-                Đăng nhập bằng mã OTP (Số điện thoại hoặc Email) để xác thực KYC và đăng ký đối tác drone.
+                Đăng nhập tài khoản để xác thực KYC, quản lý vườn hoặc đăng ký trở thành đối tác vận hành drone.
               </Text>
               <Button mode="contained" onPress={() => router.push('/(auth)/login')}>
-                Đăng nhập / Đăng ký OTP
+                Mở màn hình Đăng nhập
               </Button>
             </>
           ) : (
@@ -96,7 +108,16 @@ export default function ProfileTab() {
                 Trở thành đối tác / Hồ sơ bay
               </Button>
 
-              <Button mode="text" textColor={AgriColors.danger} onPress={() => void handleSignOut()}>
+              <Button
+                mode="contained"
+                buttonColor={AgriColors.danger}
+                textColor="#FFFFFF"
+                loading={signingOut}
+                disabled={signingOut}
+                onPress={() => {
+                  void handleSignOut();
+                }}
+              >
                 Đăng xuất
               </Button>
             </>
