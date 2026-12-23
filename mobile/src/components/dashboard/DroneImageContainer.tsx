@@ -4,20 +4,20 @@ import { Image, ImageSourcePropType, StyleSheet, Text, View } from 'react-native
 import { UI } from '../../ui/tokens';
 
 export interface DroneImageContainerProps {
-  /** Optional product image source; renders a clean placeholder frame when omitted. */
+  /** Nguồn ảnh thực tế của máy bay; hiển thị khung chờ khi chưa có ảnh. */
   imageSource?: ImageSourcePropType;
-  /** Accessible description for the drone visual. */
+  /** Mô tả trợ năng cho hình ảnh máy bay. */
   accessibilityLabel?: string;
-  /** Fixed responsive width/height aspect ratio (defaults to 16 / 10). */
+  /** Tỉ lệ khung hình cố định đáp ứng (mặc định 16 / 10). */
   aspectRatio?: number;
   placeholderLabel?: string;
 }
 
 export function DroneImageContainer({
   imageSource,
-  accessibilityLabel = 'Drone product image',
+  accessibilityLabel = 'Hình ảnh máy bay nông nghiệp',
   aspectRatio = 16 / 10,
-  placeholderLabel = 'Drone Image Placeholder',
+  placeholderLabel = 'Chưa có hình ảnh máy bay',
 }: DroneImageContainerProps) {
   return (
     <View style={[styles.card, { aspectRatio }]}>
@@ -31,13 +31,13 @@ export function DroneImageContainer({
       ) : (
         <View style={styles.placeholderFrame} accessible accessibilityLabel={placeholderLabel}>
           <View style={styles.placeholderIconWrap}>
-            <Ionicons name="image-outline" size={32} color="#6B7280" />
+            <Ionicons name="image-outline" size={32} color={UI.color.primary} />
           </View>
           <Text style={styles.placeholderTitle} numberOfLines={1}>
             {placeholderLabel}
           </Text>
           <Text style={styles.placeholderHint} numberOfLines={1}>
-            Product visual container (contain)
+            Thêm hoặc chọn máy bay để hiển thị hình ảnh
           </Text>
         </View>
       )}
@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
     backgroundColor: UI.color.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#CCFBF1',
     padding: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -71,8 +71,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: '#D1D5DB',
-    backgroundColor: '#F9FAFB',
+    borderColor: UI.color.accent,
+    backgroundColor: UI.color.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
@@ -84,14 +84,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#CCFBF1',
     alignItems: 'center',
     justifyContent: 'center',
   },
   placeholderTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#374151',
+    color: UI.color.primary,
     textAlign: 'center',
   },
   placeholderHint: {

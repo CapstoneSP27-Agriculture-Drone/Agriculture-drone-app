@@ -100,8 +100,8 @@ export default function DataTabScreen() {
                             void refresh({ force: true, silent: false });
                         }}
                         progressViewOffset={insets.top}
-                        tintColor="#15803D"
-                        colors={['#15803D']}
+                        tintColor="#0F766E"
+                        colors={['#0F766E']}
                     />
                 }
             >
@@ -183,7 +183,7 @@ export default function DataTabScreen() {
                             ]}
                         >
                             <Text style={styles.allDataText}>Tất cả dữ liệu</Text>
-                            <Ionicons name="chevron-forward" size={15} color="#6B7280" />
+                            <Ionicons name="chevron-forward" size={15} color="#0F766E" />
                         </Pressable>
                     </View>
 
@@ -205,7 +205,7 @@ export default function DataTabScreen() {
                     {/* Empty state */}
                     <View style={styles.emptyState}>
                         <View style={styles.emptyIconWrap}>
-                            <Ionicons name="document-text-outline" size={54} color="#CBD5E1" />
+                            <Ionicons name="document-text-outline" size={50} color="#0F766E" />
                         </View>
                         <Text style={styles.emptyText}>Không tìm thấy dữ liệu nào</Text>
                     </View>
@@ -296,7 +296,7 @@ const styles = StyleSheet.create({
     },
     allDataText: {
         ...Typography.sectionLink,
-        color: '#6B7280',
+        color: '#0F766E',
     },
     dateRangeRow: {
         flexDirection: 'row',
@@ -321,7 +321,9 @@ const styles = StyleSheet.create({
         width: 84,
         height: 84,
         borderRadius: 42,
-        backgroundColor: '#E5E7EB',
+        backgroundColor: '#F0FDFA',
+        borderWidth: 1,
+        borderColor: '#2DD4BF',
         alignItems: 'center',
         justifyContent: 'center',
     },

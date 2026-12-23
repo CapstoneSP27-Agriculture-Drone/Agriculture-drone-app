@@ -7,7 +7,7 @@ export type DroneStatisticEntry = Pick<StatisticItemProps, 'value' | 'unit' | 'l
 };
 
 export interface DroneStatisticsProps {
-  /** Three equally distributed statistic placeholders. */
+  /** Ba ô thống kê chia đều chiều ngang. */
   items?: readonly [DroneStatisticEntry, DroneStatisticEntry, DroneStatisticEntry];
 }
 
@@ -16,9 +16,9 @@ export const DEFAULT_DRONE_STATISTICS: readonly [
   DroneStatisticEntry,
   DroneStatisticEntry,
 ] = [
-  { id: 'completed-area', value: '--', unit: 'ha', label: 'Completed Area' },
-  { id: 'flight-hours', value: '--', unit: 'h', label: 'Flight Hours' },
-  { id: 'total-flights', value: '--', label: 'Total Flights' },
+  { id: 'completed-area', value: '--', unit: 'ha', label: 'Diện tích hoàn thành' },
+  { id: 'flight-hours', value: '--', unit: 'giờ', label: 'Giờ bay tích lũy' },
+  { id: 'total-flights', value: '--', label: 'Tổng chuyến bay' },
 ];
 
 export function DroneStatistics({ items = DEFAULT_DRONE_STATISTICS }: DroneStatisticsProps) {

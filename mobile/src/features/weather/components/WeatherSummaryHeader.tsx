@@ -45,8 +45,8 @@ export function WeatherSummaryHeader({
   const secondaryText = isDark ? 'rgba(255, 255, 255, 0.88)' : '#374151';
   const mutedText = isDark ? 'rgba(255, 255, 255, 0.72)' : '#6B7280';
   const dividerColor = isDark ? 'rgba(255, 255, 255, 0.45)' : '#9CA3AF';
-  const actionBg = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(21, 128, 61, 0.12)';
-  const actionText = isDark ? '#FFFFFF' : '#15803D';
+  const actionBg = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(45, 212, 191, 0.22)';
+  const actionText = isDark ? '#FFFFFF' : '#0F766E';
 
   const isPermissionDenied =
     permissionState === 'denied' || permissionState === 'denied_forever';
@@ -111,7 +111,7 @@ export function WeatherSummaryHeader({
           </Text>
         </View>
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={isDark ? '#FFFFFF' : '#15803D'} />
+          <ActivityIndicator size="small" color={isDark ? '#FFFFFF' : '#0F766E'} />
           <Text style={[styles.loadingText, { color: mutedText }]}>
             Đang tải dữ liệu thời tiết...
           </Text>

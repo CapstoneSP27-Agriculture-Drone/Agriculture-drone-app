@@ -10,6 +10,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
@@ -37,23 +38,10 @@ public class SecurityConfig {
 
     /**
      * Verifies Supabase Auth JWTs.
-     * Primary: JWKS endpoint ({@code ${supabase.url}/auth/v1/.well-known/jwks.json}).
-     * Fallback: HS256 symmetric secret ({@code SUPABASE_JWT_SECRET}) when explicitly set (legacy Supabase projects / tests).
+     * Supports modern Supabase asymmetric JWKS keys (ES256 P-256 and RS256) as well as legacy HS256 symmetric secrets.
      */
     @Bean
     JwtDecoder jwtDecoder(SupabaseProperties supabase, Clock clock) {
-        NimbusJwtDecoder decoder;
-        if (supabase.hasJwtSecret()) {
-            byte[] keyBytes = supabase.jwtSecret().getBytes(StandardCharsets.UTF_8);
-            var secretKey = new SecretKeySpec(keyBytes, "HmacSHA256");
-            decoder = NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
-        } else if (supabase.hasUrl()) {
-            decoder = NimbusJwtDecoder.withJwkSetUri(supabase.jwksUri()).build();
-        } else {
-            throw new IllegalStateException(
-                    "Set SUPABASE_URL (for JWKS) or SUPABASE_JWT_SECRET to verify Supabase JWTs.");
-        }
-
         var timestamps = new JwtTimestampValidator(Duration.ofSeconds(30));
         timestamps.setClock(clock);
         List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
@@ -61,8 +49,52 @@ public class SecurityConfig {
         if (supabase.hasUrl()) {
             validators.add(new JwtIssuerValidator(supabase.issuer()));
         }
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
-        return decoder;
+        var validator = new DelegatingOAuth2TokenValidator<>(validators);
+
+        NimbusJwtDecoder jwksDecoder = null;
+        if (supabase.hasUrl()) {
+            jwksDecoder = NimbusJwtDecoder.withJwkSetUri(supabase.jwksUri())
+                    .jwsAlgorithms(algorithms -> {
+                        algorithms.add(SignatureAlgorithm.ES256);
+                        algorithms.add(SignatureAlgorithm.RS256);
+                    })
+                    .build();
+            jwksDecoder.setJwtValidator(validator);
+        }
+
+        NimbusJwtDecoder hmacDecoder = null;
+        if (supabase.hasJwtSecret()) {
+            byte[] keyBytes = supabase.jwtSecret().getBytes(StandardCharsets.UTF_8);
+            var secretKey = new SecretKeySpec(keyBytes, "HmacSHA256");
+            hmacDecoder = NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
+            hmacDecoder.setJwtValidator(validator);
+        }
+
+        if (jwksDecoder != null && hmacDecoder != null) {
+            final NimbusJwtDecoder jwks = jwksDecoder;
+            final NimbusJwtDecoder hmac = hmacDecoder;
+            return token -> isHs256Header(token) ? hmac.decode(token) : jwks.decode(token);
+        }
+        if (jwksDecoder != null) {
+            return jwksDecoder;
+        }
+        if (hmacDecoder != null) {
+            return hmacDecoder;
+        }
+        throw new IllegalStateException(
+                "Set SUPABASE_URL (for JWKS) or SUPABASE_JWT_SECRET to verify Supabase JWTs.");
+    }
+
+    private static boolean isHs256Header(String token) {
+        if (token == null) return false;
+        int dot = token.indexOf('.');
+        if (dot <= 0) return false;
+        try {
+            String headerJson = new String(java.util.Base64.getUrlDecoder().decode(token.substring(0, dot)), StandardCharsets.UTF_8);
+            return headerJson.contains("\"HS256\"");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     @Bean

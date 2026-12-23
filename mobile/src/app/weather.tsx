@@ -22,8 +22,8 @@ import {
   formatWindSpeed,
 } from '../features/weather/weatherService';
 
-const HIGHLIGHT_PILL_BG = '#22C55E';
-const HIGHLIGHT_VALUE_COLOR = '#16A34A';
+const HIGHLIGHT_PILL_BG = '#0F766E';
+const HIGHLIGHT_VALUE_COLOR = '#0F766E';
 const LABEL_COL_WIDTH = 96;
 const DATA_COL_WIDTH = 92;
 
@@ -81,7 +81,7 @@ export default function WeatherDetailScreen() {
                 void refresh({ force: true, silent: false });
               }}
               tintColor="#FFFFFF"
-              colors={['#15803D']}
+              colors={['#0F766E']}
             />
           }
         >
@@ -109,7 +109,7 @@ export default function WeatherDetailScreen() {
 
             {isLoading && !data ? (
               <View style={styles.cardPlaceholder}>
-                <ActivityIndicator size="small" color="#22C55E" />
+                <ActivityIndicator size="small" color="#0F766E" />
                 <Text style={styles.cardPlaceholderText}>Đang tải dự báo hàng giờ...</Text>
               </View>
             ) : data && data.hourly.length > 0 ? (
@@ -188,7 +188,7 @@ export default function WeatherDetailScreen() {
 
             {isLoading && !data ? (
               <View style={styles.cardPlaceholder}>
-                <ActivityIndicator size="small" color="#22C55E" />
+                <ActivityIndicator size="small" color="#0F766E" />
                 <Text style={styles.cardPlaceholderText}>Đang tải dự báo 7 ngày...</Text>
               </View>
             ) : data && data.daily.length > 0 ? (

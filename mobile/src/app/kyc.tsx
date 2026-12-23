@@ -29,23 +29,23 @@ function kycStatusBannerMeta(status?: KycStatus) {
   switch (status) {
     case 'APPROVED':
       return {
-        title: 'Đã xác thực danh tính KYC (APPROVED)',
-        sub: 'Tài khoản của bạn đã đủ điều kiện pháp lý cơ bản cho cả 4 luồng.',
-        bg: '#ECFDF5',
-        border: '#A7F3D0',
-        color: '#15803D',
+        title: 'Đã xác thực danh tính',
+        sub: 'Tài khoản của bạn đã đủ điều kiện pháp lý cơ bản cho cả 4 luồng dịch vụ.',
+        bg: '#F0FDFA',
+        border: '#2DD4BF',
+        color: '#0F766E',
       };
     case 'PENDING':
       return {
-        title: 'Đang chờ NV quản lý duyệt KYC (PENDING)',
-        sub: 'Hồ sơ CCCD & ảnh chân dung đã được gửi. Bạn có thể cập nhật lại nếu cần.',
+        title: 'Đang chờ quản trị viên phê duyệt',
+        sub: 'Hồ sơ căn cước & ảnh chân dung đã được gửi. Bạn có thể cập nhật lại nếu cần.',
         bg: '#FEF3C7',
         border: '#FDE68A',
         color: '#B45309',
       };
     case 'REJECTED':
       return {
-        title: 'Hồ sơ KYC bị từ chối (REJECTED)',
+        title: 'Hồ sơ xác thực bị từ chối',
         sub: 'Vui lòng xem lý do bên dưới, chụp lại ảnh rõ nét và gửi lại.',
         bg: '#FEE2E2',
         border: '#FCA5A5',
@@ -53,11 +53,11 @@ function kycStatusBannerMeta(status?: KycStatus) {
       };
     default:
       return {
-        title: 'Chưa xác thực danh tính KYC',
-        sub: 'Cần cung cấp CCCD 2 mặt và ảnh chân dung để đăng ký đối tác hoặc tạo vườn.',
-        bg: '#F3F4F6',
-        border: '#E5E7EB',
-        color: '#374151',
+        title: 'Chưa xác thực danh tính',
+        sub: 'Cần cung cấp căn cước công dân 2 mặt và ảnh chân dung để đăng ký đối tác hoặc tạo ruộng.',
+        bg: '#F0FDFA',
+        border: '#CCFBF1',
+        color: '#0F766E',
       };
   }
 }
@@ -119,7 +119,7 @@ export default function KycVerificationScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       Toast.show({
         type: 'success',
-        text1: 'Đã gửi hồ sơ KYC',
+        text1: 'Đã gửi hồ sơ xác thực danh tính',
         text2: 'Nhân viên quản lý sẽ đối chiếu và phê duyệt sớm nhất.',
       });
       router.back();
@@ -127,7 +127,7 @@ export default function KycVerificationScreen() {
     onError: (err) => {
       Toast.show({
         type: 'error',
-        text1: 'Gửi hồ sơ KYC thất bại',
+        text1: 'Gửi hồ sơ xác thực thất bại',
         text2: extractApiErrorMessage(err),
       });
     },
@@ -171,7 +171,7 @@ export default function KycVerificationScreen() {
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color={UI.color.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Xác thực danh tính (KYC)</Text>
+          <Text style={styles.topBarTitle}>Xác thực danh tính (CCCD)</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -265,7 +265,7 @@ export default function KycVerificationScreen() {
               />
 
               <KycPhotoSlot
-                label="3. Ảnh chân dung (Selfie rõ mặt) *"
+                label="3. Ảnh chân dung chụp thẳng rõ mặt *"
                 uploaded={Boolean(selfieKey)}
                 loading={uploadingSlot === 'selfie'}
                 error={errors.selfieKey?.message}
@@ -286,7 +286,7 @@ export default function KycVerificationScreen() {
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.submitBtnText}>
-                  {me?.kycStatus === 'REJECTED' ? 'Gửi lại hồ sơ KYC' : 'Gửi xác thực KYC'}
+                  {me?.kycStatus === 'REJECTED' ? 'Gửi lại hồ sơ xác thực' : 'Gửi xác thực danh tính'}
                 </Text>
               )}
             </Pressable>

@@ -33,7 +33,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="drones"
         options={{
-          title: 'Drone',
+          title: 'Máy bay',
           headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <DroneTabIcon

@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     letterSpacing: -0.3,
-    color: '#111827',
+    color: UI.color.primary,
     flexShrink: 1,
   },
   unit: {

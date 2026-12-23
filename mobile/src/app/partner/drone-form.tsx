@@ -132,15 +132,15 @@ export default function DroneFormScreen() {
       }
       Toast.show({
         type: 'success',
-        text1: droneId ? 'Đã cập nhật hồ sơ drone' : 'Đã thêm drone mới',
-        text2: 'Drone đang ở trạng thái Chờ duyệt (SUBMITTED).',
+        text1: droneId ? 'Đã cập nhật hồ sơ máy bay' : 'Đã thêm máy bay mới',
+        text2: 'Thiết bị đang ở trạng thái chờ phê duyệt.',
       });
       router.back();
     },
     onError: (err) => {
       Toast.show({
         type: 'error',
-        text1: 'Không thể lưu thông tin drone',
+        text1: 'Không thể lưu thông tin máy bay',
         text2: extractApiErrorMessage(err),
       });
     },
@@ -171,7 +171,7 @@ export default function DroneFormScreen() {
       const uploaded = await pickAndUploadPublicPhoto(source);
       if (uploaded) {
         setValue('imageUrl', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({ type: 'success', text1: 'Đã tải ảnh máy drone' });
+        Toast.show({ type: 'success', text1: 'Đã tải ảnh máy bay' });
       }
     } catch (err) {
       Toast.show({
@@ -204,7 +204,7 @@ export default function DroneFormScreen() {
             <Ionicons name="arrow-back" size={22} color={UI.color.text} />
           </Pressable>
           <Text style={styles.topBarTitle} numberOfLines={1}>
-            {droneId ? 'Chỉnh sửa hồ sơ Drone' : 'Thêm Drone mới'}
+            {droneId ? 'Chỉnh sửa hồ sơ máy bay' : 'Thêm máy bay mới'}
           </Text>
           <View style={styles.topBarRightPlaceholder} />
         </View>
@@ -220,7 +220,7 @@ export default function DroneFormScreen() {
               <View style={styles.rejectedBanner}>
                 <Ionicons name="alert-circle" size={20} color={UI.color.danger} />
                 <View style={styles.bannerTextWrap}>
-                  <Text style={styles.rejectedTitle}>Drone bị từ chối (DOC_REJECTED)</Text>
+                  <Text style={styles.rejectedTitle}>Hồ sơ máy bay bị từ chối</Text>
                   <Text style={styles.rejectedBody}>
                     Lý do: {existingDrone.reviewNote || 'Vui lòng kiểm tra lại giấy tờ và gửi lại.'}
                   </Text>
@@ -230,9 +230,9 @@ export default function DroneFormScreen() {
 
             {partnerLicenseClass === 'BASIC_UNDER_2KG' ? (
               <View style={styles.infoBanner}>
-                <Ionicons name="information-circle-outline" size={20} color="#0369A1" />
+                <Ionicons name="information-circle-outline" size={20} color="#0F766E" />
                 <Text style={styles.infoBody}>
-                  Hồ sơ bay của bạn đang ở hạng cơ bản (&lt; 2 kg). Để đăng ký drone từ 2 kg trở lên,
+                  Hồ sơ bay của bạn đang ở hạng cơ bản (&lt; 2 kg). Để đăng ký máy bay từ 2 kg trở lên,
                   vui lòng nâng hạng giấy phép sang Điều khiển bằng thiết bị.
                 </Text>
               </View>
@@ -263,7 +263,7 @@ export default function DroneFormScreen() {
                 </View>
 
                 <View style={styles.col}>
-                  <FormField label="Model *" error={errors.modelName?.message}>
+                  <FormField label="Dòng máy *" error={errors.modelName?.message}>
                     <Controller
                       control={control}
                       name="modelName"
@@ -282,7 +282,7 @@ export default function DroneFormScreen() {
                 </View>
               </View>
 
-              <FormField label="Số Serial máy (không trùng) *" error={errors.serialNumber?.message}>
+              <FormField label="Số sê-ri máy (không trùng) *" error={errors.serialNumber?.message}>
                 <Controller
                   control={control}
                   name="serialNumber"
@@ -322,7 +322,7 @@ export default function DroneFormScreen() {
               </FormField>
 
               <FormField
-                label="Ngày hết hạn giấy đăng ký (YYYY-MM-DD) *"
+                label="Ngày hết hạn giấy đăng ký (NĂM-THÁNG-NGÀY) *"
                 error={errors.registrationExpiryDate?.message}
               >
                 <Controller
@@ -476,7 +476,7 @@ export default function DroneFormScreen() {
                 </View>
               </View>
 
-              <FormField label="Ảnh thực tế máy Drone *" error={errors.imageUrl?.message}>
+              <FormField label="Ảnh thực tế máy bay *" error={errors.imageUrl?.message}>
                 <View style={styles.uploadBox}>
                   {imageUrl ? (
                     <Image
@@ -487,7 +487,7 @@ export default function DroneFormScreen() {
                   ) : (
                     <View style={styles.uploadStatusRow}>
                       <Ionicons name="image-outline" size={20} color={UI.color.textSubtle} />
-                      <Text style={styles.uploadStatusText}>Chưa có ảnh máy drone</Text>
+                      <Text style={styles.uploadStatusText}>Chưa có ảnh máy bay</Text>
                     </View>
                   )}
 
@@ -531,10 +531,10 @@ export default function DroneFormScreen() {
               ) : (
                 <Text style={styles.submitBtnText}>
                   {existingDrone?.stateLabel === 'DOC_REJECTED'
-                    ? 'Cập nhật & Gửi duyệt lại Drone'
+                    ? 'Cập nhật & Gửi duyệt lại'
                     : droneId
-                      ? 'Lưu thay đổi Drone'
-                      : 'Gửi hồ sơ Drone'}
+                      ? 'Lưu thay đổi máy bay'
+                      : 'Gửi hồ sơ máy bay'}
                 </Text>
               )}
             </Pressable>
@@ -625,9 +625,9 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 14,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#F0FDFA',
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: '#2DD4BF',
   },
   bannerTextWrap: {
     flex: 1,
@@ -646,7 +646,7 @@ const styles = StyleSheet.create({
   infoBody: {
     flex: 1,
     fontSize: 12,
-    color: '#0C4A6E',
+    color: '#0F766E',
     lineHeight: 17,
   },
   card: {

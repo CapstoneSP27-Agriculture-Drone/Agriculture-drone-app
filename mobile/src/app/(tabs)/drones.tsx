@@ -41,7 +41,7 @@ function partnerBadgeMeta(state?: PartnerStateLabel): {
 } {
   switch (state) {
     case 'ACTIVE':
-      return { label: 'Đối tác ACTIVE', bg: '#ECFDF5', border: '#A7F3D0', text: '#15803D' };
+      return { label: 'Đối tác: Đang hoạt động', bg: '#F0FDFA', border: '#2DD4BF', text: '#0F766E' };
     case 'SUBMITTED':
       return { label: 'Hồ sơ chờ duyệt', bg: '#FEF3C7', border: '#FDE68A', text: '#B45309' };
     case 'DOC_REJECTED':
@@ -49,20 +49,20 @@ function partnerBadgeMeta(state?: PartnerStateLabel): {
     case 'SUSPENDED':
       return { label: 'Đối tác tạm khóa', bg: '#FEE2E2', border: '#FCA5A5', text: '#B91C1C' };
     default:
-      return { label: 'Chưa đăng ký đối tác', bg: '#F3F4F6', border: '#E5E7EB', text: '#4B5563' };
+      return { label: 'Chưa đăng ký đối tác', bg: '#F0FDFA', border: '#CCFBF1', text: '#0F766E' };
   }
 }
 
 function droneStateVietnamese(drone: DroneResponse): string {
   switch (drone.stateLabel) {
     case 'APPROVED':
-      return 'Drone đã duyệt (APPROVED)';
+      return 'Thiết bị đã được phê duyệt';
     case 'DOC_REJECTED':
-      return `Bị từ chối: ${drone.reviewNote || 'Cần sửa giấy tờ'}`;
+      return `Bị từ chối: ${drone.reviewNote || 'Cần chỉnh sửa giấy tờ'}`;
     case 'INACTIVE':
-      return 'Ngừng hoạt động (INACTIVE)';
+      return 'Ngừng hoạt động';
     default:
-      return 'Đang chờ duyệt (SUBMITTED)';
+      return 'Đang chờ phê duyệt';
   }
 }
 
@@ -112,15 +112,15 @@ export default function DronesTab() {
               selectedDrone.productivityHaPerHour != null
                 ? String(selectedDrone.productivityHaPerHour)
                 : '--',
-            unit: 'ha/h',
-            label: 'Productivity',
+            unit: 'ha/giờ',
+            label: 'Năng suất phun',
           },
           {
             id: 'tank-capacity',
             value:
               selectedDrone.tankCapacityL != null ? String(selectedDrone.tankCapacityL) : '--',
             unit: 'L',
-            label: 'Tank Capacity',
+            label: 'Dung tích bình',
           },
           {
             id: 'takeoff-weight',
@@ -129,7 +129,7 @@ export default function DronesTab() {
                 ? String(selectedDrone.maxTakeoffWeightKg)
                 : '--',
             unit: 'kg',
-            label: 'Takeoff Weight',
+            label: 'KL cất cánh',
           },
         ]
       : DEFAULT_DRONE_STATISTICS;
@@ -169,29 +169,29 @@ export default function DronesTab() {
     {
       id: 'device-information',
       iconName: 'hardware-chip-outline',
-      title: 'Device Information',
+      title: 'Thông tin thiết bị',
       description: selectedDrone
-        ? `${selectedDrone.brand} ${selectedDrone.modelName} • Bấm để xem / chỉnh sửa hồ sơ máy`
-        : 'Hardware specifications and registration certificate',
+        ? `${selectedDrone.brand} ${selectedDrone.modelName} • Chạm để xem hoặc chỉnh sửa hồ sơ máy`
+        : 'Thông số kỹ thuật và giấy chứng nhận đăng ký máy bay',
       onPress: openEditSelectedDrone,
     },
     {
       id: 'flight-history',
       iconName: 'time-outline',
-      title: 'Flight History',
-      description: 'Past missions and flight records placeholder',
+      title: 'Lịch sử chuyến bay',
+      description: 'Nhật ký nhiệm vụ phun và hồ sơ đường bay đã thực hiện',
     },
     {
       id: 'battery-information',
       iconName: 'battery-charging-outline',
-      title: 'Battery Information',
-      description: 'Battery health and cycle status placeholder',
+      title: 'Thông tin pin',
+      description: 'Tình trạng sức khỏe pin và số chu kỳ sạc xả',
     },
     {
       id: 'maintenance',
       iconName: 'construct-outline',
-      title: 'Maintenance',
-      description: 'Inspection checklist and service logs placeholder',
+      title: 'Bảo dưỡng định kỳ',
+      description: 'Danh mục kiểm tra kỹ thuật và nhật ký bảo trì thiết bị',
     },
   ];
 
@@ -222,24 +222,24 @@ export default function DronesTab() {
               onPress={() => router.push('/(auth)/login')}
               style={styles.kycStepBanner}
             >
-              <Ionicons name="log-in-outline" size={18} color="#0369A1" />
+              <Ionicons name="log-in-outline" size={18} color="#0F766E" />
               <Text style={styles.kycStepText}>
-                Đăng nhập OTP & xác thực KYC để bắt đầu đăng ký đối tác và drone
+                Đăng nhập & xác thực danh tính để bắt đầu đăng ký đối tác và máy bay
               </Text>
-              <Ionicons name="chevron-forward" size={16} color="#0369A1" />
+              <Ionicons name="chevron-forward" size={16} color="#0F766E" />
             </Pressable>
           ) : meQuery.data && meQuery.data.kycStatus !== 'APPROVED' ? (
             <Pressable
               onPress={() => router.push('/kyc' as never)}
               style={styles.kycStepBanner}
             >
-              <Ionicons name="id-card-outline" size={18} color="#0369A1" />
+              <Ionicons name="id-card-outline" size={18} color="#0F766E" />
               <Text style={styles.kycStepText}>
                 {meQuery.data.kycStatus === 'PENDING'
-                  ? 'KYC đang chờ duyệt — hoàn tất duyệt KYC để nộp hồ sơ đối tác'
-                  : 'Tiền điều kiện: Bấm xác thực KYC (CCCD 2 mặt & ảnh chân dung)'}
+                  ? 'Hồ sơ căn cước đang chờ duyệt — hoàn tất duyệt để nộp hồ sơ đối tác'
+                  : 'Tiền điều kiện: Chạm để xác thực căn cước công dân 2 mặt & ảnh chân dung'}
               </Text>
-              <Ionicons name="chevron-forward" size={16} color="#0369A1" />
+              <Ionicons name="chevron-forward" size={16} color="#0F766E" />
             </Pressable>
           ) : null}
 
@@ -259,7 +259,7 @@ export default function DronesTab() {
 
               <Pressable onPress={openAddDrone} style={styles.outlineMiniBtn}>
                 <Ionicons name="add" size={16} color={AgriColors.primary} />
-                <Text style={styles.outlineMiniBtnText}>Thêm drone</Text>
+                <Text style={styles.outlineMiniBtnText}>Thêm máy bay</Text>
               </Pressable>
             </View>
           </View>
@@ -316,7 +316,7 @@ export default function DronesTab() {
                   ? `ĐK: ${selectedDrone.registrationNo}`
                   : undefined
               }
-              droneId={selectedDrone ? `SN: ${selectedDrone.serialNumber}` : undefined}
+              droneId={selectedDrone ? `Sê-ri: ${selectedDrone.serialNumber}` : undefined}
               connectionStatus={
                 selectedDrone
                   ? selectedDrone.stateLabel === 'APPROVED'
@@ -389,16 +389,16 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 11,
     borderRadius: 12,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#F0FDFA',
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: '#2DD4BF',
     marginBottom: 10,
   },
   kycStepText: {
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: '#0C4A6E',
+    color: '#0F766E',
     lineHeight: 17,
   },
   partnerBadge: {
@@ -490,8 +490,8 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
   },
   dronePillActive: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
+    backgroundColor: '#0F766E',
+    borderColor: '#2DD4BF',
   },
   dronePillText: {
     fontSize: 12,

@@ -6,20 +6,53 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Card, Text } from 'react-native-paper';
 import Toast from 'react-native-toast-message';
 
-import { fetchMyUser, type KycStatus } from '../../api/user';
+import { fetchMyUser, type KycStatus, type UserRole } from '../../api/user';
 import { AgriColors } from '../../constants/theme';
 import { useAuth } from '../../features/auth/AuthProvider';
+
+function roleLabelVietnamese(role?: UserRole): string {
+  switch (role) {
+    case 'PARTNER':
+      return 'Đối tác bay';
+    case 'PILOT':
+      return 'Phi công';
+    case 'ADMIN':
+      return 'Quản trị viên';
+    default:
+      return 'Nông dân';
+  }
+}
 
 function kycBadge(status?: KycStatus) {
   switch (status) {
     case 'APPROVED':
-      return { label: 'KYC: Đã duyệt', bg: '#ECFDF5', text: '#15803D' };
+      return {
+        label: 'Xác thực danh tính: Đã duyệt',
+        bg: '#F0FDFA',
+        border: '#2DD4BF',
+        text: '#0F766E',
+      };
     case 'PENDING':
-      return { label: 'KYC: Chờ duyệt', bg: '#FEF3C7', text: '#B45309' };
+      return {
+        label: 'Xác thực danh tính: Chờ duyệt',
+        bg: '#FEF3C7',
+        border: '#FDE68A',
+        text: '#B45309',
+      };
     case 'REJECTED':
-      return { label: 'KYC: Từ chối (Cần gửi lại)', bg: '#FEE2E2', text: '#B91C1C' };
+      return {
+        label: 'Xác thực danh tính: Từ chối (Cần gửi lại)',
+        bg: '#FEE2E2',
+        border: '#FCA5A5',
+        text: '#B91C1C',
+      };
     default:
-      return { label: 'KYC: Chưa xác thực', bg: '#F3F4F6', text: '#4B5563' };
+      return {
+        label: 'Xác thực danh tính: Chưa xác thực',
+        bg: '#F0FDFA',
+        border: '#CCFBF1',
+        text: '#0F766E',
+      };
   }
 }
 
@@ -46,7 +79,7 @@ export default function ProfileTab() {
       Toast.show({
         type: 'info',
         text1: 'Đã đăng xuất',
-        text2: 'Hẹn gặp lại bạn trên AgriDrone.',
+        text2: 'Hẹn gặp lại bạn trên ứng dụng.',
       });
     } finally {
       setSigningOut(false);
@@ -57,10 +90,10 @@ export default function ProfileTab() {
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       <Card style={styles.card}>
         <Card.Title
-          title={me?.fullName || user?.email || user?.phone || 'Tài khoản AgriDrone'}
+          title={me?.fullName || user?.email || user?.phone || 'Tài khoản người dùng'}
           subtitle={
             isAuthenticated
-              ? `Vai trò: ${me?.role ?? 'FARMER'} • ${me?.phone || me?.email || user?.email || ''}`
+              ? `Vai trò: ${roleLabelVietnamese(me?.role)} • ${me?.phone || me?.email || user?.email || ''}`
               : 'Hồ sơ Nông dân / Đối tác bay'
           }
         />
@@ -68,9 +101,13 @@ export default function ProfileTab() {
           {!isAuthenticated ? (
             <>
               <Text variant="bodyMedium">
-                Đăng nhập tài khoản để xác thực KYC, quản lý vườn hoặc đăng ký trở thành đối tác vận hành drone.
+                Đăng nhập tài khoản để xác thực căn cước, quản lý ruộng vườn hoặc đăng ký trở thành đối tác vận hành máy bay.
               </Text>
-              <Button mode="contained" onPress={() => router.push('/(auth)/login')}>
+              <Button
+                mode="contained"
+                buttonColor={AgriColors.primary}
+                onPress={() => router.push('/(auth)/login')}
+              >
                 Mở màn hình Đăng nhập
               </Button>
             </>
@@ -78,7 +115,7 @@ export default function ProfileTab() {
             <>
               <Pressable
                 onPress={() => router.push('/kyc' as never)}
-                style={[styles.kycRow, { backgroundColor: kyc.bg }]}
+                style={[styles.kycRow, { backgroundColor: kyc.bg, borderColor: kyc.border }]}
               >
                 <Ionicons name="shield-checkmark-outline" size={20} color={kyc.text} />
                 <View style={{ flex: 1 }}>
@@ -86,7 +123,7 @@ export default function ProfileTab() {
                   {me?.kycStatus === 'REJECTED' && me.kycNote ? (
                     <Text style={styles.kycSub}>Lý do: {me.kycNote}</Text>
                   ) : (
-                    <Text style={styles.kycSub}>CCCD 2 mặt & ảnh chân dung</Text>
+                    <Text style={styles.kycSub}>Căn cước công dân 2 mặt & ảnh chân dung</Text>
                   )}
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={kyc.text} />
@@ -95,14 +132,16 @@ export default function ProfileTab() {
               <Button
                 mode="contained"
                 buttonColor={AgriColors.primary}
+                textColor="#FFFFFF"
                 onPress={() => router.push('/kyc' as never)}
               >
-                Xác thực danh tính KYC
+                Xác thực danh tính (CCCD)
               </Button>
 
               <Button
                 mode="outlined"
                 textColor={AgriColors.primary}
+                style={styles.partnerBtn}
                 onPress={() => router.push('/partner/flight-profile' as never)}
               >
                 Trở thành đối tác / Hồ sơ bay
@@ -131,7 +170,12 @@ export default function ProfileTab() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: AgriColors.background },
   scrollContent: { padding: 16, gap: 14 },
-  card: { backgroundColor: AgriColors.surface, borderRadius: 16 },
+  card: {
+    backgroundColor: AgriColors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+  },
   content: { gap: 12 },
   kycRow: {
     flexDirection: 'row',
@@ -139,6 +183,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 12,
+    borderWidth: 1,
   },
   kycLabel: {
     fontSize: 14,
@@ -147,5 +192,8 @@ const styles = StyleSheet.create({
   kycSub: {
     fontSize: 12,
     color: '#4B5563',
+  },
+  partnerBtn: {
+    borderColor: AgriColors.primary,
   },
 });

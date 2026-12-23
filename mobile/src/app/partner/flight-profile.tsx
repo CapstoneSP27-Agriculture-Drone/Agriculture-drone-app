@@ -122,7 +122,7 @@ export default function FlightProfileScreen() {
       Toast.show({
         type: 'success',
         text1: 'Đã gửi hồ sơ bay',
-        text2: 'Hồ sơ của bạn đang ở trạng thái Chờ duyệt (SUBMITTED).',
+        text2: 'Hồ sơ của bạn đang ở trạng thái chờ phê duyệt.',
       });
       router.back();
     },
@@ -226,7 +226,7 @@ export default function FlightProfileScreen() {
               <View style={styles.rejectedBanner}>
                 <Ionicons name="alert-circle" size={20} color={UI.color.danger} />
                 <View style={styles.bannerTextWrap}>
-                  <Text style={styles.rejectedTitle}>Hồ sơ bị từ chối (DOC_REJECTED)</Text>
+                  <Text style={styles.rejectedTitle}>Hồ sơ bị từ chối</Text>
                   <Text style={styles.rejectedBody}>
                     Lý do: {existing.verificationNote || 'Giấy tờ chưa hợp lệ. Vui lòng chỉnh sửa và gửi lại.'}
                   </Text>
@@ -249,7 +249,7 @@ export default function FlightProfileScreen() {
 
             {/* Nhóm 1: Thông tin cá nhân / đội bay */}
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>1. Thông tin chủ drone</Text>
+              <Text style={styles.sectionTitle}>1. Thông tin chủ máy bay</Text>
 
               <FormField label="Tên đối tác / Đội bay *" error={errors.displayName?.message}>
                 <Controller
@@ -287,7 +287,7 @@ export default function FlightProfileScreen() {
               </FormField>
 
               <FormField
-                label="Ngày sinh (YYYY-MM-DD, đủ 18 tuổi) *"
+                label="Ngày sinh (NĂM-THÁNG-NGÀY, đủ 18 tuổi) *"
                 error={errors.dateOfBirth?.message}
               >
                 <Controller
@@ -336,12 +336,12 @@ export default function FlightProfileScreen() {
                       {
                         value: 'EQUIPMENT_CONTROL' as LicenseClass,
                         title: 'Hạng thiết bị (≥ 2 kg)',
-                        sub: 'Phù hợp drone phun nông nghiệp',
+                        sub: 'Phù hợp máy bay phun nông nghiệp',
                       },
                       {
                         value: 'BASIC_UNDER_2KG' as LicenseClass,
                         title: 'Hạng cơ bản (< 2 kg)',
-                        sub: 'Chỉ dùng cho drone nhỏ dưới 2 kg',
+                        sub: 'Chỉ dùng cho máy bay nhỏ dưới 2 kg',
                       },
                     ] as const
                   ).map((opt) => {
@@ -475,13 +475,13 @@ export default function FlightProfileScreen() {
                   ) : (
                     <Ionicons name="locate-outline" size={16} color={AgriColors.primary} />
                   )}
-                  <Text style={styles.gpsBtnText}>Lấy GPS hiện tại</Text>
+                  <Text style={styles.gpsBtnText}>Lấy vị trí hiện tại</Text>
                 </Pressable>
               </View>
 
               <View style={styles.twoCol}>
                 <View style={styles.col}>
-                  <FormField label="Vĩ độ tâm (Lat) *" error={errors.baseLat?.message}>
+                  <FormField label="Vĩ độ tâm *" error={errors.baseLat?.message}>
                     <Controller
                       control={control}
                       name="baseLat"
@@ -501,7 +501,7 @@ export default function FlightProfileScreen() {
                 </View>
 
                 <View style={styles.col}>
-                  <FormField label="Kinh độ tâm (Lng) *" error={errors.baseLng?.message}>
+                  <FormField label="Kinh độ tâm *" error={errors.baseLng?.message}>
                     <Controller
                       control={control}
                       name="baseLng"
@@ -767,8 +767,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   classChipActive: {
-    borderColor: AgriColors.primary,
-    backgroundColor: '#ECFDF5',
+    borderColor: '#2DD4BF',
+    backgroundColor: '#F0FDFA',
   },
   classChipTitle: {
     fontSize: 14,
@@ -831,9 +831,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#F0FDFA',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#2DD4BF',
   },
   gpsBtnText: {
     fontSize: 12,

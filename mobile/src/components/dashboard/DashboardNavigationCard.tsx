@@ -27,7 +27,7 @@ export function DashboardNavigationCard({
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
       <View style={styles.iconContainer}>
-        <Ionicons name={iconName} size={20} color="#374151" />
+        <Ionicons name={iconName} size={20} color={UI.color.primary} />
       </View>
 
       <View style={styles.textContainer}>
@@ -39,7 +39,7 @@ export function DashboardNavigationCard({
         </Text>
       </View>
 
-      <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+      <Ionicons name="chevron-forward" size={18} color={UI.color.primary} />
     </Pressable>
   );
 }
@@ -64,16 +64,17 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   cardPressed: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: UI.color.primarySoft,
+    borderColor: UI.color.accent,
     transform: [{ scale: 0.99 }],
   },
   iconContainer: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: UI.color.primarySoft,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#CCFBF1',
     alignItems: 'center',
     justifyContent: 'center',
   },

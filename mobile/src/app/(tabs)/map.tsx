@@ -7,10 +7,10 @@ export default function MapTab() {
   return (
     <View style={styles.container}>
       <Card style={styles.card}>
-        <Card.Title title="Bản đồ GPS" subtitle="MapLibre GL Native & Realtime Tracking" />
+        <Card.Title title="Bản đồ vùng bay" subtitle="Định vị ruộng & theo dõi thời gian thực" />
         <Card.Content>
           <Text variant="bodyMedium">
-            Bản đồ vùng bay, tọa độ thửa ruộng và vị trí Drone realtime sẽ tích hợp tại đây.
+            Bản đồ vùng bay, tọa độ thửa ruộng và vị trí máy bay theo thời gian thực sẽ hiển thị tại đây.
           </Text>
         </Card.Content>
       </Card>

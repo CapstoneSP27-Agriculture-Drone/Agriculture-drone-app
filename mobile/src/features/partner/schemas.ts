@@ -55,7 +55,7 @@ export const flightProfileSchema = z.object({
   dateOfBirth: z
     .string()
     .trim()
-    .regex(ISO_DATE_REGEX, 'Nhập ngày sinh theo định dạng YYYY-MM-DD (ví dụ 1998-05-20).')
+    .regex(ISO_DATE_REGEX, 'Nhập ngày sinh theo định dạng NĂM-THÁNG-NGÀY (ví dụ 1998-05-20).')
     .refine(isAtLeast18YearsOld, 'Đối tác phải đủ 18 tuổi trở lên.'),
   licenseNo: z
     .string()
@@ -69,12 +69,12 @@ export const flightProfileSchema = z.object({
     .optional()
     .refine(
       (val) => !val || (parseIsoDate(val) !== null && parseIsoDate(val)!.getTime() <= todayUtc().getTime()),
-      'Ngày cấp phải đúng định dạng YYYY-MM-DD và không lớn hơn hôm nay.',
+      'Ngày cấp phải đúng định dạng NĂM-THÁNG-NGÀY và không lớn hơn hôm nay.',
     ),
   licenseExpiryDate: z
     .string()
     .trim()
-    .regex(ISO_DATE_REGEX, 'Nhập ngày hết hạn theo định dạng YYYY-MM-DD.')
+    .regex(ISO_DATE_REGEX, 'Nhập ngày hết hạn theo định dạng NĂM-THÁNG-NGÀY.')
     .refine(isFutureDate, 'Giấy phép điều khiển đã hết hạn hoặc không hợp lệ.'),
   licenseStorageKey: z
     .string()
@@ -84,11 +84,11 @@ export const flightProfileSchema = z.object({
   baseLat: z
     .string()
     .trim()
-    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -90 && Number(v) <= 90, 'Vĩ độ (Lat) phải từ -90 đến 90.'),
+    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -90 && Number(v) <= 90, 'Vĩ độ phải từ -90 đến 90.'),
   baseLng: z
     .string()
     .trim()
-    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -180 && Number(v) <= 180, 'Kinh độ (Lng) phải từ -180 đến 180.'),
+    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -180 && Number(v) <= 180, 'Kinh độ phải từ -180 đến 180.'),
   serviceRadiusKm: z
     .string()
     .trim()
@@ -106,8 +106,8 @@ export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null)
   return z
     .object({
       brand: z.string().trim().min(1, 'Vui lòng nhập hãng sản xuất (ví dụ DJI, XAG).').max(60),
-      modelName: z.string().trim().min(1, 'Vui lòng nhập model drone (ví dụ Agras T50).').max(100),
-      serialNumber: z.string().trim().min(2, 'Vui lòng nhập số serial máy.').max(80),
+      modelName: z.string().trim().min(1, 'Vui lòng nhập dòng máy bay (ví dụ Agras T50).').max(100),
+      serialNumber: z.string().trim().min(2, 'Vui lòng nhập số sê-ri máy.').max(80),
       registrationNo: z
         .string()
         .trim()
@@ -116,12 +116,12 @@ export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null)
       registrationExpiryDate: z
         .string()
         .trim()
-        .regex(ISO_DATE_REGEX, 'Nhập ngày hết hạn theo định dạng YYYY-MM-DD.')
+        .regex(ISO_DATE_REGEX, 'Nhập ngày hết hạn theo định dạng NĂM-THÁNG-NGÀY.')
         .refine(isFutureDate, 'Giấy chứng nhận đăng ký phải còn thời hạn hiệu lực.'),
       registrationDocKey: z
         .string()
         .trim()
-        .min(1, 'Vui lòng tải lên ảnh giấy chứng nhận đăng ký drone.'),
+        .min(1, 'Vui lòng tải lên ảnh giấy chứng nhận đăng ký máy bay.'),
       nickname: z.string().trim().max(60).optional(),
       maxTakeoffWeightKg: z
         .string()
@@ -139,7 +139,7 @@ export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null)
         .string()
         .trim()
         .refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, 'Năng suất phải > 0 ha/giờ.'),
-      imageUrl: z.string().trim().min(1, 'Vui lòng tải lên ảnh thực tế của drone.'),
+      imageUrl: z.string().trim().min(1, 'Vui lòng tải lên ảnh thực tế của máy bay.'),
     })
     .superRefine((values, ctx) => {
       const weight = Number(values.maxTakeoffWeightKg);
@@ -148,7 +148,7 @@ export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null)
           code: 'custom',
           path: ['maxTakeoffWeightKg'],
           message:
-            'Drone từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị (EQUIPMENT_CONTROL).',
+            'Máy bay từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị.',
         });
       }
     });

@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 
 import { supabase } from '../lib/supabase';
 
@@ -9,18 +9,34 @@ export const apiBaseUrl = API_URL;
 
 export const apiClient = axios.create({
   baseURL: API_URL,
-  timeout: 15_000,
+  timeout: 20_000,
 });
 
-apiClient.interceptors.request.use(async (config) => {
+async function resolveFreshAccessToken(forceRefresh = false): Promise<string | null> {
   try {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    if (token) {
-      config.headers.set('Authorization', `Bearer ${token}`);
+    if (forceRefresh) {
+      const { data } = await supabase.auth.refreshSession();
+      return data.session?.access_token ?? null;
     }
+    const { data } = await supabase.auth.getSession();
+    const session = data.session;
+    if (!session) {
+      return null;
+    }
+    if (session.expires_at && session.expires_at * 1000 < Date.now() + 30_000) {
+      const refreshed = await supabase.auth.refreshSession();
+      return refreshed.data.session?.access_token ?? session.access_token;
+    }
+    return session.access_token;
   } catch {
-    // Proceed without Bearer token if session lookup fails
+    return null;
+  }
+}
+
+apiClient.interceptors.request.use(async (config) => {
+  const token = await resolveFreshAccessToken(false);
+  if (token) {
+    config.headers.set('Authorization', `Bearer ${token}`);
   }
 
   // Let React Native / Axios generate the multipart boundary when uploading FormData
@@ -32,3 +48,21 @@ apiClient.interceptors.request.use(async (config) => {
 
   return config;
 });
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401 && error.config) {
+      const cfg = error.config as InternalAxiosRequestConfig & { _retried?: boolean };
+      if (!cfg._retried) {
+        cfg._retried = true;
+        const freshToken = await resolveFreshAccessToken(true);
+        if (freshToken) {
+          cfg.headers.set('Authorization', `Bearer ${freshToken}`);
+          return apiClient(cfg);
+        }
+      }
+    }
+    return Promise.reject(error);
+  },
+);

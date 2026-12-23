@@ -13,11 +13,11 @@ export interface DroneInfoHeaderProps {
 }
 
 export function DroneInfoHeader({
-  droneName = 'Drone Name',
-  droneModel = 'Model Placeholder',
-  droneId = 'ID: —',
+  droneName = 'Chưa chọn máy bay',
+  droneModel = 'Chưa có số đăng ký',
+  droneId = 'Sê-ri: —',
   connectionStatus = 'active',
-  deviceStatus = 'Device Status',
+  deviceStatus = 'Chưa khai báo thiết bị',
 }: DroneInfoHeaderProps) {
   const isActive = connectionStatus === 'active';
 
@@ -34,7 +34,7 @@ export function DroneInfoHeader({
             style={[styles.statusText, isActive ? styles.statusTextActive : styles.statusTextOffline]}
             numberOfLines={1}
           >
-            {isActive ? 'Active' : 'Offline'}
+            {isActive ? 'Hoạt động' : 'Ngoại tuyến'}
           </Text>
         </View>
       </View>
@@ -90,8 +90,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statusBadgeActive: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+    backgroundColor: UI.color.primarySoft,
+    borderColor: UI.color.accent,
   },
   statusBadgeOffline: {
     backgroundColor: '#F3F4F6',
@@ -103,17 +103,17 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   statusDotActive: {
-    backgroundColor: '#16A34A',
+    backgroundColor: UI.color.accent,
   },
   statusDotOffline: {
     backgroundColor: '#9CA3AF',
   },
   statusText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   statusTextActive: {
-    color: '#15803D',
+    color: UI.color.primary,
   },
   statusTextOffline: {
     color: '#4B5563',
@@ -140,9 +140,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   deviceStatusPill: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: UI.color.primarySoft,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#CCFBF1',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   },
   deviceStatusText: {
     fontSize: 12,
-    fontWeight: '500',
-    color: UI.color.textSubtle,
+    fontWeight: '600',
+    color: UI.color.primary,
   },
 });
