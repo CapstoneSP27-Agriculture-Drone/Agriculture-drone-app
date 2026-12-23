@@ -1,0 +1,498 @@
+import { Ionicons } from '@expo/vector-icons';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+
+import { extractApiErrorMessage } from '../api/partner';
+import { fetchMyUser, submitMyKyc, type KycStatus } from '../api/user';
+import { AgriColors } from '../constants/theme';
+import { kycFormSchema, type KycFormValues } from '../features/auth/schema';
+import { pickAndUploadKycDocument, type PickSource } from '../features/partner/imagePickerUpload';
+import { UI } from '../ui/tokens';
+
+function kycStatusBannerMeta(status?: KycStatus) {
+  switch (status) {
+    case 'APPROVED':
+      return {
+        title: 'Đã xác thực danh tính KYC (APPROVED)',
+        sub: 'Tài khoản của bạn đã đủ điều kiện pháp lý cơ bản cho cả 4 luồng.',
+        bg: '#ECFDF5',
+        border: '#A7F3D0',
+        color: '#15803D',
+      };
+    case 'PENDING':
+      return {
+        title: 'Đang chờ NV quản lý duyệt KYC (PENDING)',
+        sub: 'Hồ sơ CCCD & ảnh chân dung đã được gửi. Bạn có thể cập nhật lại nếu cần.',
+        bg: '#FEF3C7',
+        border: '#FDE68A',
+        color: '#B45309',
+      };
+    case 'REJECTED':
+      return {
+        title: 'Hồ sơ KYC bị từ chối (REJECTED)',
+        sub: 'Vui lòng xem lý do bên dưới, chụp lại ảnh rõ nét và gửi lại.',
+        bg: '#FEE2E2',
+        border: '#FCA5A5',
+        color: '#B91C1C',
+      };
+    default:
+      return {
+        title: 'Chưa xác thực danh tính KYC',
+        sub: 'Cần cung cấp CCCD 2 mặt và ảnh chân dung để đăng ký đối tác hoặc tạo vườn.',
+        bg: '#F3F4F6',
+        border: '#E5E7EB',
+        color: '#374151',
+      };
+  }
+}
+
+export default function KycVerificationScreen() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
+
+  const meQuery = useQuery({
+    queryKey: ['user-me'],
+    queryFn: fetchMyUser,
+    retry: false,
+  });
+
+  const me = meQuery.data;
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<KycFormValues>({
+    resolver: zodResolver(kycFormSchema),
+    defaultValues: {
+      fullName: '',
+      idNumber: '',
+      idFrontKey: '',
+      idBackKey: '',
+      selfieKey: '',
+    },
+  });
+
+  useEffect(() => {
+    if (!me) return;
+    reset({
+      fullName: me.fullName ?? '',
+      idNumber: me.kycIdNumber ?? '',
+      idFrontKey: me.kycFrontKey ?? '',
+      idBackKey: me.kycBackKey ?? '',
+      selfieKey: me.kycSelfieKey ?? '',
+    });
+  }, [me, reset]);
+
+  const submitMutation = useMutation({
+    mutationFn: (values: KycFormValues) =>
+      submitMyKyc({
+        fullName: values.fullName.trim(),
+        idNumber: values.idNumber.trim(),
+        idFrontKey: values.idFrontKey.trim(),
+        idBackKey: values.idBackKey.trim(),
+        selfieKey: values.selfieKey.trim(),
+      }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(['user-me'], updated);
+      await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+      Toast.show({
+        type: 'success',
+        text1: 'Đã gửi hồ sơ KYC',
+        text2: 'Nhân viên quản lý sẽ đối chiếu và phê duyệt sớm nhất.',
+      });
+      router.back();
+    },
+    onError: (err) => {
+      Toast.show({
+        type: 'error',
+        text1: 'Gửi hồ sơ KYC thất bại',
+        text2: extractApiErrorMessage(err),
+      });
+    },
+  });
+
+  const handleUploadSlot = async (
+    slot: 'front' | 'back' | 'selfie',
+    fieldName: 'idFrontKey' | 'idBackKey' | 'selfieKey',
+    source: PickSource,
+  ) => {
+    try {
+      setUploadingSlot(slot);
+      const uploaded = await pickAndUploadKycDocument(source);
+      if (uploaded) {
+        setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
+        Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể tải ảnh',
+        text2: extractApiErrorMessage(err),
+      });
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const banner = kycStatusBannerMeta(me?.kycStatus);
+  const frontKey = watch('idFrontKey');
+  const backKey = watch('idBackKey');
+  const selfieKey = watch('selfieKey');
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.topBar}>
+          <Pressable onPress={() => router.back()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={22} color={UI.color.text} />
+          </Pressable>
+          <Text style={styles.topBarTitle}>Xác thực danh tính (KYC)</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.container}>
+            <View
+              style={[
+                styles.statusCard,
+                { backgroundColor: banner.bg, borderColor: banner.border },
+              ]}
+            >
+              <Text style={[styles.statusTitle, { color: banner.color }]}>{banner.title}</Text>
+              <Text style={styles.statusSub}>{banner.sub}</Text>
+              {me?.kycStatus === 'REJECTED' && me.kycNote ? (
+                <Text style={styles.rejectReason}>Lý do từ chối: {me.kycNote}</Text>
+              ) : null}
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Thông tin căn cước công dân</Text>
+
+              <View style={styles.fieldWrap}>
+                <Text style={styles.fieldLabel}>Họ và tên (theo CCCD) *</Text>
+                <Controller
+                  control={control}
+                  name="fullName"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="NGUYỄN VĂN A"
+                      placeholderTextColor="#9CA3AF"
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+                {errors.fullName?.message ? (
+                  <Text style={styles.fieldError}>{errors.fullName.message}</Text>
+                ) : null}
+              </View>
+
+              <View style={styles.fieldWrap}>
+                <Text style={styles.fieldLabel}>Số CCCD / CMND (9–12 số) *</Text>
+                <Controller
+                  control={control}
+                  name="idNumber"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="092098001234"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="number-pad"
+                      maxLength={12}
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+                {errors.idNumber?.message ? (
+                  <Text style={styles.fieldError}>{errors.idNumber.message}</Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Ảnh giấy tờ & Chân dung</Text>
+
+              <KycPhotoSlot
+                label="1. Ảnh mặt trước CCCD *"
+                uploaded={Boolean(frontKey)}
+                loading={uploadingSlot === 'front'}
+                error={errors.idFrontKey?.message}
+                onCamera={() => void handleUploadSlot('front', 'idFrontKey', 'camera')}
+                onLibrary={() => void handleUploadSlot('front', 'idFrontKey', 'library')}
+              />
+
+              <KycPhotoSlot
+                label="2. Ảnh mặt sau CCCD *"
+                uploaded={Boolean(backKey)}
+                loading={uploadingSlot === 'back'}
+                error={errors.idBackKey?.message}
+                onCamera={() => void handleUploadSlot('back', 'idBackKey', 'camera')}
+                onLibrary={() => void handleUploadSlot('back', 'idBackKey', 'library')}
+              />
+
+              <KycPhotoSlot
+                label="3. Ảnh chân dung (Selfie rõ mặt) *"
+                uploaded={Boolean(selfieKey)}
+                loading={uploadingSlot === 'selfie'}
+                error={errors.selfieKey?.message}
+                onCamera={() => void handleUploadSlot('selfie', 'selfieKey', 'camera')}
+                onLibrary={() => void handleUploadSlot('selfie', 'selfieKey', 'library')}
+              />
+            </View>
+
+            <Pressable
+              disabled={submitMutation.isPending || uploadingSlot !== null}
+              onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
+              style={[
+                styles.submitBtn,
+                (submitMutation.isPending || uploadingSlot !== null) && styles.submitBtnDisabled,
+              ]}
+            >
+              {submitMutation.isPending ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  {me?.kycStatus === 'REJECTED' ? 'Gửi lại hồ sơ KYC' : 'Gửi xác thực KYC'}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function KycPhotoSlot({
+  label,
+  uploaded,
+  loading,
+  error,
+  onCamera,
+  onLibrary,
+}: {
+  label: string;
+  uploaded: boolean;
+  loading: boolean;
+  error?: string;
+  onCamera: () => void;
+  onLibrary: () => void;
+}) {
+  return (
+    <View style={styles.fieldWrap}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.uploadBox}>
+        <View style={styles.uploadStatusRow}>
+          <Ionicons
+            name={uploaded ? 'checkmark-circle' : 'id-card-outline'}
+            size={20}
+            color={uploaded ? AgriColors.primary : UI.color.textSubtle}
+          />
+          <Text style={styles.uploadStatusText}>
+            {uploaded ? 'Đã tải ảnh lên kho bảo mật' : 'Chưa có ảnh'}
+          </Text>
+          {loading ? <ActivityIndicator size="small" color={AgriColors.primary} /> : null}
+        </View>
+
+        <View style={styles.uploadActions}>
+          <Pressable disabled={loading} onPress={onCamera} style={styles.uploadBtn}>
+            <Ionicons name="camera-outline" size={16} color={UI.color.text} />
+            <Text style={styles.uploadBtnText}>Chụp ảnh</Text>
+          </Pressable>
+          <Pressable disabled={loading} onPress={onLibrary} style={styles.uploadBtn}>
+            <Ionicons name="images-outline" size={16} color={UI.color.text} />
+            <Text style={styles.uploadBtnText}>Thư viện</Text>
+          </Pressable>
+        </View>
+      </View>
+      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#F5F6F8' },
+  flex: { flex: 1 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 36,
+  },
+  container: {
+    width: '100%',
+    maxWidth: 430,
+    alignSelf: 'center',
+    gap: 14,
+  },
+  statusCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    gap: 4,
+  },
+  statusTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  statusSub: {
+    fontSize: 13,
+    color: '#4B5563',
+    lineHeight: 18,
+  },
+  rejectReason: {
+    marginTop: 4,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#991B1B',
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 16,
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  fieldWrap: {
+    gap: 5,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  input: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111827',
+  },
+  fieldError: {
+    fontSize: 12,
+    color: UI.color.dangerText,
+  },
+  uploadBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    padding: 12,
+    gap: 8,
+  },
+  uploadStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadStatusText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#374151',
+  },
+  uploadActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  uploadBtn: {
+    flex: 1,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  uploadBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  submitBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: AgriColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+});

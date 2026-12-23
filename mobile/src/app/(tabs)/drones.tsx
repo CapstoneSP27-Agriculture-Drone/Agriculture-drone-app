@@ -18,6 +18,8 @@ import {
   type DroneResponse,
   type PartnerStateLabel,
 } from '../../api/partner';
+import { fetchMyUser } from '../../api/user';
+import { useAuthSession } from '../../features/auth/useAuthSession';
 import {
   DashboardHeader,
   DashboardNavigationCard,
@@ -68,10 +70,19 @@ export default function DronesTab() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const horizontalPadding = width <= 375 ? 16 : width < 410 ? 18 : 20;
+  const { isAuthenticated } = useAuthSession();
+
+  const meQuery = useQuery({
+    queryKey: ['user-me'],
+    queryFn: fetchMyUser,
+    enabled: isAuthenticated,
+    retry: false,
+  });
 
   const profileQuery = useQuery({
     queryKey: ['partner-me'],
     queryFn: fetchMyPartnerProfile,
+    enabled: isAuthenticated,
     retry: false,
   });
 
@@ -206,6 +217,32 @@ export default function DronesTab() {
           />
 
           {/* Partner Onboarding / Status Bar (Luồng 1) */}
+          {!isAuthenticated ? (
+            <Pressable
+              onPress={() => router.push('/(auth)/login')}
+              style={styles.kycStepBanner}
+            >
+              <Ionicons name="log-in-outline" size={18} color="#0369A1" />
+              <Text style={styles.kycStepText}>
+                Đăng nhập OTP & xác thực KYC để bắt đầu đăng ký đối tác và drone
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color="#0369A1" />
+            </Pressable>
+          ) : meQuery.data && meQuery.data.kycStatus !== 'APPROVED' ? (
+            <Pressable
+              onPress={() => router.push('/kyc' as never)}
+              style={styles.kycStepBanner}
+            >
+              <Ionicons name="id-card-outline" size={18} color="#0369A1" />
+              <Text style={styles.kycStepText}>
+                {meQuery.data.kycStatus === 'PENDING'
+                  ? 'KYC đang chờ duyệt — hoàn tất duyệt KYC để nộp hồ sơ đối tác'
+                  : 'Tiền điều kiện: Bấm xác thực KYC (CCCD 2 mặt & ảnh chân dung)'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color="#0369A1" />
+            </Pressable>
+          ) : null}
+
           <View style={styles.partnerBar}>
             <View style={[styles.partnerBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
               <Text style={[styles.partnerBadgeText, { color: badge.text }]}>{badge.label}</Text>
@@ -345,6 +382,24 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 4,
+  },
+  kycStepBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 11,
+    borderRadius: 12,
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    marginBottom: 10,
+  },
+  kycStepText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0C4A6E',
+    lineHeight: 17,
   },
   partnerBadge: {
     paddingHorizontal: 10,

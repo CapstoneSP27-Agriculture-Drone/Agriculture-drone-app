@@ -1,0 +1,44 @@
+import { apiClient } from './client';
+
+export type UserRole = 'FARMER' | 'PARTNER' | 'PILOT' | 'ADMIN';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'LOCKED';
+export type KycStatus = 'UNSUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface UserResponse {
+  id: string;
+  fullName: string | null;
+  phone: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  role: UserRole;
+  appRole: string;
+  status: AccountStatus;
+  kycStatus: KycStatus;
+  kycIdNumber: string | null;
+  kycFrontKey: string | null;
+  kycBackKey: string | null;
+  kycSelfieKey: string | null;
+  kycNote: string | null;
+  kycReviewedAt: string | null;
+  province: string | null;
+  addressText: string | null;
+  createdAt: string;
+}
+
+export interface SubmitKycRequest {
+  fullName: string;
+  idNumber: string;
+  idFrontKey: string;
+  idBackKey: string;
+  selfieKey: string;
+}
+
+export async function fetchMyUser(): Promise<UserResponse> {
+  const { data } = await apiClient.get<UserResponse>('/users/me');
+  return data;
+}
+
+export async function submitMyKyc(payload: SubmitKycRequest): Promise<UserResponse> {
+  const { data } = await apiClient.put<UserResponse>('/users/me/kyc', payload);
+  return data;
+}
