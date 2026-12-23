@@ -73,6 +73,7 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: 'Hồ sơ',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons
               name="person-outline"
