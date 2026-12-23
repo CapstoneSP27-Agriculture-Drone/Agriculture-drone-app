@@ -33,8 +33,21 @@ export interface SubmitKycRequest {
   selfieKey: string;
 }
 
+export interface UpdateProfileRequest {
+  fullName: string;
+  email?: string | null;
+  avatarUrl?: string | null;
+  province?: string | null;
+  addressText?: string | null;
+}
+
 export async function fetchMyUser(): Promise<UserResponse> {
   const { data } = await apiClient.get<UserResponse>('/users/me');
+  return data;
+}
+
+export async function updateMyProfile(payload: UpdateProfileRequest): Promise<UserResponse> {
+  const { data } = await apiClient.patch<UserResponse>('/users/me', payload);
   return data;
 }
 

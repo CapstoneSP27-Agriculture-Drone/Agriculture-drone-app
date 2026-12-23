@@ -20,8 +20,9 @@ class ProductionSafetyCheckTest {
             new SupabaseProperties("https://example.supabase.co", "", "service-role-key", "");
     private static final SupabaseProperties SUPABASE_EMPTY =
             new SupabaseProperties("", "", "", "");
-    private static final StorageProperties CLOUD = new StorageProperties("supabase", null, null);
-    private static final StorageProperties LOCAL = new StorageProperties("local", null, null);
+    private static final StorageProperties CLOUD = new StorageProperties(
+            new StorageProperties.Supabase("https://example.supabase.co", "service-role-key", null, null, null));
+    private static final StorageProperties UNCONFIGURED_STORAGE = new StorageProperties(null);
     private static final CorsProperties WEB = new CorsProperties(List.of("https://app.agridrone.vn"));
     private static final CorsProperties DEV_CORS = new CorsProperties(List.of("http://localhost:*", "https://app.agridrone.vn"));
 
@@ -32,9 +33,9 @@ class ProductionSafetyCheckTest {
     }
 
     @Test
-    void productionRefusesToKeepUploadsOnTheServerDisk() {
-        assertThatThrownBy(() -> new ProductionSafetyCheck(prod(), SUPABASE_OK, LOCAL, WEB).verify())
-                .hasMessageContaining("STORAGE_PROVIDER");
+    void productionRequiresSupabaseStorageConfig() {
+        assertThatThrownBy(() -> new ProductionSafetyCheck(prod(), SUPABASE_OK, UNCONFIGURED_STORAGE, WEB).verify())
+                .hasMessageContaining("SUPABASE_SERVICE_ROLE_KEY");
     }
 
     @Test
@@ -52,8 +53,8 @@ class ProductionSafetyCheckTest {
     }
 
     @Test
-    void developerMachinesAllowLocalStorageAndLocalhostCors() {
-        assertThatCode(() -> new ProductionSafetyCheck(new MockEnvironment(), SUPABASE_EMPTY, LOCAL, DEV_CORS).verify())
+    void developerMachinesSkipProductionChecks() {
+        assertThatCode(() -> new ProductionSafetyCheck(new MockEnvironment(), SUPABASE_EMPTY, UNCONFIGURED_STORAGE, DEV_CORS).verify())
                 .doesNotThrowAnyException();
     }
 }

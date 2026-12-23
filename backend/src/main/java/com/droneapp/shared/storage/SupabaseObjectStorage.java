@@ -1,9 +1,10 @@
 package com.droneapp.shared.storage;
 
 import com.droneapp.shared.exception.ApiException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -15,17 +16,22 @@ import java.net.http.HttpResponse;
 import java.util.Optional;
 
 /**
- * Supabase Storage over its REST API, authenticated with the project's service key (it bypasses RLS, so it stays on
- * the backend: set SUPABASE_SERVICE_KEY only in the server's environment). Buckets are created on first use:
- * a public one for scene photos and a private one for KYC documents.
- * Paths used: POST /storage/v1/bucket, POST /storage/v1/object/{bucket}/{key},
- * GET /storage/v1/object/authenticated/{bucket}/{key}, public URLs under /storage/v1/object/public/{bucket}/{key}.
+ * Supabase Storage over its REST API, authenticated with the project's service role key (it bypasses RLS, so it stays
+ * on the backend: set SUPABASE_SERVICE_ROLE_KEY only in the server's environment).
+ * Buckets are ensured on first upload: a public bucket (agridrone-public) and a private KYC bucket (agridrone-kyc).
+ * Paths used:
+ * - POST   /storage/v1/bucket
+ * - POST   /storage/v1/object/{bucket}/{key}
+ * - DELETE /storage/v1/object/{bucket}/{key}
+ * - GET    /storage/v1/object/authenticated/{bucket}/{key}
+ * - POST   /storage/v1/object/sign/{bucket}/{key}
+ * - Public URL: /storage/v1/object/public/{bucket}/{key}
  */
 @Component
-@ConditionalOnProperty(name = "agridrone.storage.provider", havingValue = "supabase")
 public class SupabaseObjectStorage implements ObjectStorage {
     private static final Logger log = LoggerFactory.getLogger(SupabaseObjectStorage.class);
     private static final long MAX_BYTES = 10L * 1024 * 1024;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final StorageProperties.Supabase config;
     private final HttpClient http;
@@ -34,7 +40,7 @@ public class SupabaseObjectStorage implements ObjectStorage {
     public SupabaseObjectStorage(StorageProperties properties) {
         this.config = properties.supabase();
         if (config.url().isEmpty() || config.serviceKey() == null || config.serviceKey().isBlank()) {
-            throw new IllegalStateException("STORAGE_PROVIDER=supabase needs SUPABASE_URL and SUPABASE_SERVICE_KEY.");
+            throw new IllegalStateException("Supabase Storage needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
         }
         this.http = HttpClient.newBuilder().connectTimeout(config.timeout()).build();
     }
@@ -44,7 +50,7 @@ public class SupabaseObjectStorage implements ObjectStorage {
         ensureBuckets();
         var request = base(visibility, key, "/object/")
                 .header("Content-Type", contentType)
-                .header("x-upsert", "false")
+                .header("x-upsert", "true")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
         var response = send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() / 100 != 2) {
@@ -78,8 +84,58 @@ public class SupabaseObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public void delete(Visibility visibility, String key) {
+        var request = base(visibility, key, "/object/").DELETE().build();
+        var response = send(request, HttpResponse.BodyHandlers.ofString());
+        int status = response.statusCode();
+        if (status / 100 == 2 || status == 404 || status == 400) return;
+        log.error("storage.supabase delete failed bucket={} status={}", bucket(visibility), status);
+        throw new ApiException(HttpStatus.BAD_GATEWAY, "STORAGE_FAILED", "Could not delete the file.");
+    }
+
+    @Override
     public String publicUrl(String key) {
         return config.url() + "/storage/v1/object/public/" + config.publicBucket() + "/" + key;
+    }
+
+    @Override
+    public String createSignedUrl(Visibility visibility, String key, int expiresInSeconds) {
+        int ttl = Math.max(60, expiresInSeconds);
+        String body = "{\"expiresIn\":" + ttl + "}";
+        var request = base(visibility, key, "/object/sign/")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        var response = send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 404 || response.statusCode() == 400) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "FILE_NOT_FOUND", "Không tìm thấy tệp ảnh yêu cầu.");
+        }
+        if (response.statusCode() / 100 != 2) {
+            log.error("storage.supabase sign failed bucket={} status={}", bucket(visibility), response.statusCode());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "STORAGE_FAILED", "Could not sign file URL.");
+        }
+        try {
+            JsonNode node = JSON.readTree(response.body());
+            String signedPath = node.path("signedURL").asText("");
+            if (signedPath.isBlank()) {
+                signedPath = node.path("signedUrl").asText("");
+            }
+            if (signedPath.isBlank()) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "STORAGE_FAILED", "Invalid signed URL response from storage.");
+            }
+            if (signedPath.startsWith("http://") || signedPath.startsWith("https://")) {
+                return signedPath;
+            }
+            if (signedPath.startsWith("/storage/v1/")) {
+                return config.url() + signedPath;
+            }
+            if (signedPath.startsWith("/")) {
+                return config.url() + "/storage/v1" + signedPath;
+            }
+            return config.url() + "/storage/v1/" + signedPath;
+        } catch (IOException ex) {
+            log.error("storage.supabase sign parse failed: {}", ex.toString());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "STORAGE_FAILED", "Could not parse signed URL response.");
+        }
     }
 
     private String bucket(Visibility v) { return v == Visibility.PUBLIC ? config.publicBucket() : config.privateBucket(); }

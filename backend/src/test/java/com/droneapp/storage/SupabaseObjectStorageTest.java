@@ -21,7 +21,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** The Supabase adapter against a local stand-in for the Storage REST API: paths, auth headers, privacy, failures. */
+/** The Supabase adapter against a local stand-in for the Storage REST API: paths, auth headers, delete, signed URLs, failures. */
 class SupabaseObjectStorageTest {
     private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F', 'I', 'F', 0, 1};
     private HttpServer server;
@@ -44,11 +44,28 @@ class SupabaseObjectStorageTest {
             int status = 404;
             byte[] reply = "{}".getBytes(StandardCharsets.UTF_8);
             String type = "application/json";
-            if (!authorised) status = 401;
-            else if (method.equals("POST") && path.equals("/bucket")) { buckets.add(new String(body, StandardCharsets.UTF_8)); status = bucketStatus; }
-            else if (method.equals("POST") && path.startsWith("/object/")) {
+            if (!authorised) {
+                status = 401;
+            } else if (method.equals("POST") && path.equals("/bucket")) {
+                buckets.add(new String(body, StandardCharsets.UTF_8));
+                status = bucketStatus;
+            } else if (method.equals("POST") && path.startsWith("/object/sign/")) {
+                String objKey = path.substring("/object/sign/".length());
+                if (objects.containsKey(objKey)) {
+                    status = 200;
+                    String json = "{\"signedURL\":\"/object/sign/" + objKey + "?token=signed-abc\"}";
+                    reply = json.getBytes(StandardCharsets.UTF_8);
+                } else {
+                    status = 404;
+                    reply = "{\"error\":\"not_found\"}".getBytes(StandardCharsets.UTF_8);
+                }
+            } else if (method.equals("POST") && path.startsWith("/object/")) {
                 if (uploadStatus == 200) objects.put(path.substring("/object/".length()), body);
                 status = uploadStatus;
+            } else if (method.equals("DELETE") && path.startsWith("/object/")) {
+                String objKey = path.substring("/object/".length());
+                objects.remove(objKey);
+                status = 200;
             } else if (method.equals("GET") && path.startsWith("/object/authenticated/")) {
                 byte[] found = objects.get(path.substring("/object/authenticated/".length()));
                 if (found != null) { status = 200; reply = found; type = "image/jpeg"; }
@@ -67,7 +84,7 @@ class SupabaseObjectStorageTest {
 
     private SupabaseObjectStorage storage() {
         var supabase = new StorageProperties.Supabase("http://127.0.0.1:" + server.getAddress().getPort() + "/", "service-key", null, null, null);
-        return new SupabaseObjectStorage(new StorageProperties("supabase", null, supabase));
+        return new SupabaseObjectStorage(new StorageProperties(supabase));
     }
 
     @Test
@@ -77,22 +94,22 @@ class SupabaseObjectStorageTest {
         String photo = StorageKeys.photoKey("image/png");
         storage.put(ObjectStorage.Visibility.PRIVATE, doc, JPEG, "image/jpeg");
         storage.put(ObjectStorage.Visibility.PUBLIC, photo, JPEG, "image/png");
-        assertThat(objects).containsKeys("agridrone-private/" + doc, "agridrone-public/" + photo);
+        assertThat(objects).containsKeys("agridrone-kyc/" + doc, "agridrone-public/" + photo);
         assertThat(calls).noneMatch(c -> c.contains("UNAUTHORISED"));
-        assertThat(buckets).hasSize(2);                        // created once each, not on every upload
+        assertThat(buckets).hasSize(2);
         assertThat(buckets.get(0)).contains("\"name\":\"agridrone-public\"").contains("\"public\":true");
-        assertThat(buckets.get(1)).contains("\"name\":\"agridrone-private\"").contains("\"public\":false");
+        assertThat(buckets.get(1)).contains("\"name\":\"agridrone-kyc\"").contains("\"public\":false");
     }
 
     @Test
-    void publicUrlsPointAtThePublicBucketAndPrivateOnesAreNeverLinked() {
+    void publicUrlsPointAtThePublicBucket() {
         var storage = storage();
         String photo = StorageKeys.photoKey("image/jpeg");
         assertThat(storage.publicUrl(photo)).endsWith("/storage/v1/object/public/agridrone-public/" + photo);
     }
 
     @Test
-    void readsAndChecksPrivateObjectsThroughTheAuthenticatedRoute() {
+    void readsChecksDeletesAndSignsPrivateObjects() {
         var storage = storage();
         String doc = StorageKeys.kycKey(UUID.randomUUID(), "image/jpeg");
         storage.put(ObjectStorage.Visibility.PRIVATE, doc, JPEG, "image/jpeg");
@@ -101,14 +118,20 @@ class SupabaseObjectStorageTest {
             assertThat(o.bytes()).isEqualTo(JPEG);
             assertThat(o.contentType()).isEqualTo("image/jpeg");
         });
-        String missing = StorageKeys.kycKey(UUID.randomUUID(), "image/jpeg");
-        assertThat(storage.exists(ObjectStorage.Visibility.PRIVATE, missing)).isFalse();
-        assertThat(storage.get(ObjectStorage.Visibility.PRIVATE, missing)).isEmpty();
+
+        String signedUrl = storage.createSignedUrl(ObjectStorage.Visibility.PRIVATE, doc, 3600);
+        assertThat(signedUrl).endsWith("/storage/v1/object/sign/agridrone-kyc/" + doc + "?token=signed-abc");
+
+        storage.delete(ObjectStorage.Visibility.PRIVATE, doc);
+        assertThat(storage.exists(ObjectStorage.Visibility.PRIVATE, doc)).isFalse();
+        assertThat(storage.get(ObjectStorage.Visibility.PRIVATE, doc)).isEmpty();
+        assertThatThrownBy(() -> storage.createSignedUrl(ObjectStorage.Visibility.PRIVATE, doc, 3600))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("FILE_NOT_FOUND"));
     }
 
     @Test
     void existingBucketsAreNotAnError() {
-        bucketStatus = 400;                                     // "already exists"
+        bucketStatus = 400;
         storage().put(ObjectStorage.Visibility.PUBLIC, StorageKeys.photoKey("image/jpeg"), JPEG, "image/jpeg");
         assertThat(objects).hasSize(1);
     }
@@ -128,7 +151,7 @@ class SupabaseObjectStorageTest {
 
     @Test
     void refusesToStartWithoutUrlAndKey() {
-        var none = new StorageProperties("supabase", null, new StorageProperties.Supabase("", null, null, null, null));
+        var none = new StorageProperties(new StorageProperties.Supabase("", null, null, null, null));
         assertThatThrownBy(() -> new SupabaseObjectStorage(none)).hasMessageContaining("SUPABASE_URL");
     }
 }
