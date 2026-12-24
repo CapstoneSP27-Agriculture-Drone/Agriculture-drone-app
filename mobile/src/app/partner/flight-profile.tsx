@@ -3,10 +3,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -26,9 +27,13 @@ import {
   updatePartnerProfile,
   type LicenseClass,
 } from '../../api/partner';
+import { fetchMyUser } from '../../api/user';
+import { DatePickerField } from '../../components/DatePickerField';
+import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
 import { ServiceAreaMapPicker } from '../../components/partner/ServiceAreaMapPicker';
 import { pickAndUploadKycDocument, type PickSource } from '../../features/partner/imagePickerUpload';
+import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import {
   flightProfileSchema,
   type FlightProfileFormValues,
@@ -42,10 +47,35 @@ export default function FlightProfileScreen() {
   const [uploadingLicense, setUploadingLicense] = useState(false);
   const [uploadingPermit, setUploadingPermit] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
+  const [licensePreviewUri, setLicensePreviewUri] = useState<string | null>(null);
+  const [previewModalVisible, setPreviewModalVisible] = useState(false);
+  const kycBlockedRef = useRef(false);
+
+  const meQuery = useQuery({
+    queryKey: ['user-me'],
+    queryFn: fetchMyUser,
+    retry: false,
+  });
+
+  const isKycApproved = meQuery.data?.kycStatus === 'APPROVED';
+
+  useEffect(() => {
+    if (meQuery.isLoading || !meQuery.isFetched) return;
+    if (!isKycApproved && !kycBlockedRef.current) {
+      kycBlockedRef.current = true;
+      Toast.show({
+        type: 'info',
+        text1: 'Chưa thể đăng ký đối tác bay',
+        text2: 'Hãy vui lòng xác minh danh tính trước khi trở thành đối tác nhé!',
+      });
+      router.back();
+    }
+  }, [meQuery.isLoading, meQuery.isFetched, isKycApproved, router]);
 
   const profileQuery = useQuery({
     queryKey: ['partner-me'],
     queryFn: fetchMyPartnerProfile,
+    enabled: isKycApproved,
     retry: false,
   });
 
@@ -105,6 +135,16 @@ export default function FlightProfileScreen() {
       flightPermitExpiryDate: existing.flightPermit?.expiryDate ?? '',
       flightPermitStorageKey: existing.flightPermit?.storageKey ?? '',
     });
+
+    let active = true;
+    void resolveKycPreviewUri(existing.license?.storageKey).then((uri) => {
+      if (active && uri) {
+        setLicensePreviewUri(uri);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [existing, reset]);
 
   const submitMutation = useMutation({
@@ -158,6 +198,8 @@ export default function FlightProfileScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('licenseStorageKey', uploaded.remoteValue, { shouldValidate: true });
+        setLicensePreviewUri(uploaded.localUri);
+        void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
         Toast.show({
           type: 'success',
           text1: 'Đã tải ảnh giấy phép',
@@ -238,6 +280,17 @@ export default function FlightProfileScreen() {
   const baseLngStr = watch('baseLng');
   const radiusStr = watch('serviceRadiusKm');
   const serviceAreaGeojson = watch('serviceAreaGeojson');
+  const today = new Date();
+
+  if (meQuery.isLoading || !isKycApproved) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <View style={styles.guardLoadingWrap}>
+          <ActivityIndicator size="large" color={AgriColors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -332,20 +385,19 @@ export default function FlightProfileScreen() {
               </FormField>
 
               <FormField
-                label="Ngày sinh (NĂM-THÁNG-NGÀY, đủ 18 tuổi) *"
+                label="Ngày sinh (đủ 18 tuổi) *"
                 error={errors.dateOfBirth?.message}
               >
                 <Controller
                   control={control}
                   name="dateOfBirth"
-                  render={({ field: { onChange, onBlur, value } }) => (
-                    <TextInput
-                      style={styles.input}
-                      placeholder="1998-05-20"
-                      placeholderTextColor="#9CA3AF"
+                  render={({ field: { onChange, value } }) => (
+                    <DatePickerField
                       value={value}
-                      onBlur={onBlur}
-                      onChangeText={onChange}
+                      onChange={onChange}
+                      placeholder="Chọn ngày sinh"
+                      maximumDate={today}
+                      modalTitle="Chọn ngày sinh"
                     />
                   )}
                 />
@@ -413,14 +465,14 @@ export default function FlightProfileScreen() {
                     <Controller
                       control={control}
                       name="licenseIssuedDate"
-                      render={({ field: { onChange, onBlur, value } }) => (
-                        <TextInput
-                          style={styles.input}
-                          placeholder="2025-01-15"
-                          placeholderTextColor="#9CA3AF"
+                      render={({ field: { onChange, value } }) => (
+                        <DatePickerField
                           value={value ?? ''}
-                          onBlur={onBlur}
-                          onChangeText={onChange}
+                          onChange={onChange}
+                          placeholder="Chọn ngày cấp"
+                          maximumDate={today}
+                          allowClear
+                          modalTitle="Chọn ngày cấp"
                         />
                       )}
                     />
@@ -432,14 +484,13 @@ export default function FlightProfileScreen() {
                     <Controller
                       control={control}
                       name="licenseExpiryDate"
-                      render={({ field: { onChange, onBlur, value } }) => (
-                        <TextInput
-                          style={styles.input}
-                          placeholder="2028-12-31"
-                          placeholderTextColor="#9CA3AF"
+                      render={({ field: { onChange, value } }) => (
+                        <DatePickerField
                           value={value}
-                          onBlur={onBlur}
-                          onChangeText={onChange}
+                          onChange={onChange}
+                          placeholder="Chọn ngày hết hạn"
+                          minimumDate={today}
+                          modalTitle="Chọn ngày hết hạn"
                         />
                       )}
                     />
@@ -502,6 +553,31 @@ export default function FlightProfileScreen() {
                   {uploadingLicense ? (
                     <ActivityIndicator size="small" color={AgriColors.primary} />
                   ) : null}
+
+                  {licensePreviewUri ? (
+                    <Pressable
+                      onPress={() => setPreviewModalVisible(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Xem phóng to ảnh giấy phép điều khiển"
+                      style={({ pressed }) => [
+                        styles.thumbnailRow,
+                        pressed ? styles.thumbnailPressed : null,
+                      ]}
+                    >
+                      <Image
+                        source={{ uri: licensePreviewUri }}
+                        style={styles.thumbnailImage}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.thumbnailInfo}>
+                        <Text style={styles.thumbnailHint}>Bấm vào ảnh để xem phóng to</Text>
+                        <View style={styles.zoomTag}>
+                          <Ionicons name="expand-outline" size={13} color={AgriColors.primary} />
+                          <Text style={styles.zoomTagText}>Phóng to</Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  ) : null}
                 </View>
               </FormField>
             </View>
@@ -546,20 +622,20 @@ export default function FlightProfileScreen() {
               </FormField>
 
               <FormField
-                label="Ngày hết hạn giấy phép bay (NĂM-THÁNG-NGÀY)"
+                label="Ngày hết hạn giấy phép bay"
                 error={errors.flightPermitExpiryDate?.message}
               >
                 <Controller
                   control={control}
                   name="flightPermitExpiryDate"
-                  render={({ field: { onChange, onBlur, value } }) => (
-                    <TextInput
-                      style={styles.input}
-                      placeholder="2027-06-30"
-                      placeholderTextColor="#9CA3AF"
+                  render={({ field: { onChange, value } }) => (
+                    <DatePickerField
                       value={value ?? ''}
-                      onBlur={onBlur}
-                      onChangeText={onChange}
+                      onChange={onChange}
+                      placeholder="Chọn ngày hết hạn giấy phép bay"
+                      minimumDate={today}
+                      allowClear
+                      modalTitle="Ngày hết hạn giấy phép bay"
                     />
                   )}
                 />
@@ -745,17 +821,20 @@ export default function FlightProfileScreen() {
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.submitBtnText}>
-                  {existing?.stateLabel === 'DOC_REJECTED'
-                    ? 'Cập nhật & Gửi lại hồ sơ'
-                    : isRegistered
-                      ? 'Lưu & Gửi duyệt hồ sơ bay'
-                      : 'Gửi hồ sơ Trở thành đối tác'}
+                  {isRegistered ? 'Cập nhật' : 'Gửi hồ sơ Trở thành đối tác'}
                 </Text>
               )}
             </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ImagePreviewModal
+        visible={previewModalVisible}
+        uri={licensePreviewUri}
+        title="Ảnh giấy phép điều khiển"
+        onClose={() => setPreviewModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -785,6 +864,11 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  guardLoadingWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   topBar: {
     flexDirection: 'row',
@@ -958,6 +1042,44 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
     padding: 12,
     gap: 10,
+  },
+  thumbnailRow: {
+    marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  thumbnailPressed: {
+    opacity: 0.78,
+  },
+  thumbnailImage: {
+    width: 76,
+    height: 54,
+    borderRadius: 8,
+    backgroundColor: '#E5E7EB',
+  },
+  thumbnailInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  thumbnailHint: {
+    fontSize: 12,
+    color: '#4B5563',
+  },
+  zoomTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  zoomTagText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: AgriColors.primary,
   },
   uploadStatusRow: {
     flexDirection: 'row',

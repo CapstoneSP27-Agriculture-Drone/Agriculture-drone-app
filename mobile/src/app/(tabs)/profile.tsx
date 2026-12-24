@@ -1,104 +1,69 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Card, Text } from 'react-native-paper';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { Menu, Text } from 'react-native-paper';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
-import { fetchMyUser, type KycStatus, type UserRole } from '../../api/user';
+import { fetchMyPartnerProfile } from '../../api/partner';
+import { fetchMyUser } from '../../api/user';
 import { AgriColors } from '../../constants/theme';
+import { FontFamilies } from '../../constants/typography';
 import { useAuth } from '../../features/auth/AuthProvider';
+import { EditNameModal } from '../../features/profile/components/EditNameModal';
+import {
+  resolveDisplayName,
+  resolveKycBadge,
+  resolvePartnerBadge,
+  resolveRoleLabel,
+  type StatusBadgeStyle,
+} from '../../features/profile/profileHelpers';
 import { formatPhoneForDisplay } from '../../features/profile/schema';
-import { UI } from '../../ui/tokens';
 
-function roleLabelVietnamese(role?: UserRole): string {
-  switch (role) {
-    case 'PARTNER':
-      return 'Đối tác bay';
-    case 'PILOT':
-      return 'Phi công';
-    case 'ADMIN':
-      return 'Quản trị viên';
-    default:
-      return 'Nông dân';
-  }
-}
+const SUPPORT_EMAIL = 'support@agridrone.vn';
+const SCREEN_BG = '#F6F7F9';
 
-function kycBadge(status?: KycStatus) {
-  switch (status) {
-    case 'APPROVED':
-      return {
-        label: 'Xác thực danh tính: Đã duyệt',
-        bg: '#F0FDFA',
-        border: '#2DD4BF',
-        text: '#0F766E',
-      };
-    case 'PENDING':
-      return {
-        label: 'Xác thực danh tính: Chờ duyệt',
-        bg: '#FEF3C7',
-        border: '#FDE68A',
-        text: '#B45309',
-      };
-    case 'REJECTED':
-      return {
-        label: 'Xác thực danh tính: Từ chối (Cần gửi lại)',
-        bg: '#FEE2E2',
-        border: '#FCA5A5',
-        text: '#B91C1C',
-      };
-    default:
-      return {
-        label: 'Xác thực danh tính: Chưa xác thực',
-        bg: '#F0FDFA',
-        border: '#CCFBF1',
-        text: '#0F766E',
-      };
-  }
-}
-
-function getInitials(name?: string | null, fallback?: string | null): string {
-  const src = (name || fallback || 'ND').trim();
-  const parts = src.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
-  }
-  return src.slice(0, 2).toUpperCase();
-}
-
-function InfoRow({
-  icon,
-  label,
-  value,
-  placeholder,
-}: {
+interface UtilityRowItem {
+  key: string;
+  title: string;
   icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value?: string | null;
-  placeholder: string;
-}) {
-  const hasValue = Boolean(value && value.trim().length > 0);
+  hasRedDot?: boolean;
+  rightText?: string;
+  onPress: () => void;
+}
+
+function StatusPill({ badge }: { badge: StatusBadgeStyle }) {
   return (
-    <View style={styles.infoRow}>
-      <View style={styles.infoIconBox}>
-        <Ionicons name={icon} size={18} color={AgriColors.primary} />
-      </View>
-      <View style={styles.infoTextWrap}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={[styles.infoValue, !hasValue && styles.infoPlaceholder]}>
-          {hasValue ? value : placeholder}
-        </Text>
-      </View>
+    <View style={[styles.badgePill, { backgroundColor: badge.bg }]}>
+      <View style={[styles.badgeDot, { backgroundColor: badge.dotColor }]} />
+      <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
     </View>
   );
 }
 
 export default function ProfileTab() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { session, user, signOut } = useAuth();
   const isAuthenticated = Boolean(session?.access_token);
+
   const [signingOut, setSigningOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [settingsMenuVisible, setSettingsMenuVisible] = useState(false);
+  const [editNameVisible, setEditNameVisible] = useState(false);
 
   const meQuery = useQuery({
     queryKey: ['user-me'],
@@ -107,12 +72,44 @@ export default function ProfileTab() {
     retry: false,
   });
 
+  const partnerQuery = useQuery({
+    queryKey: ['partner-me'],
+    queryFn: fetchMyPartnerProfile,
+    enabled: isAuthenticated,
+    retry: false,
+  });
+
   const me = meQuery.data;
-  const kyc = kycBadge(me?.kycStatus);
+  const partner = partnerQuery.data;
+
+  const displayName = resolveDisplayName(me, user);
+  const roleLabel = resolveRoleLabel(me?.role);
+  const kycBadge = resolveKycBadge(me?.kycStatus);
+  const partnerBadge = resolvePartnerBadge(partner?.stateLabel);
   const displayPhone = formatPhoneForDisplay(me?.phone || user?.phone);
   const displayEmail = me?.email || user?.email || '';
+  const contactSummary = [displayPhone, displayEmail, me?.province].filter(Boolean).join(' • ');
 
-  const handleSignOut = async () => {
+  const showComingSoon = useCallback((featureName?: string) => {
+    Toast.show({
+      type: 'info',
+      text1: 'Tính năng đang phát triển',
+      text2: featureName ? `${featureName} sẽ sớm ra mắt.` : 'Sẽ sớm ra mắt trong phiên bản tới.',
+    });
+  }, []);
+
+  const handleRefresh = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([meQuery.refetch(), partnerQuery.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [isAuthenticated, meQuery, partnerQuery]);
+
+  const handleSignOut = useCallback(async () => {
+    setSettingsMenuVisible(false);
     setSigningOut(true);
     try {
       await signOut();
@@ -124,383 +121,768 @@ export default function ProfileTab() {
     } finally {
       setSigningOut(false);
     }
-  };
+  }, [signOut]);
 
-  if (!isAuthenticated) {
-    return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-        <Card style={styles.card}>
-          <Card.Title title="Tài khoản người dùng" subtitle="Hồ sơ Nông dân / Đối tác bay" />
-          <Card.Content style={styles.content}>
-            <Text variant="bodyMedium">
-              Đăng nhập tài khoản để xem và cập nhật thông tin cá nhân, xác thực căn cước hoặc đăng ký đối tác vận hành máy bay.
-            </Text>
-            <Button
-              mode="contained"
-              buttonColor={AgriColors.primary}
-              onPress={() => router.push('/(auth)/login')}
-            >
-              Mở màn hình Đăng nhập
-            </Button>
-          </Card.Content>
-        </Card>
-      </ScrollView>
-    );
-  }
+  const handleOpenSupportEmail = useCallback(async () => {
+    const mailUrl = `mailto:${SUPPORT_EMAIL}`;
+    try {
+      const canOpen = await Linking.canOpenURL(mailUrl);
+      if (canOpen) {
+        await Linking.openURL(mailUrl);
+      } else {
+        Toast.show({
+          type: 'info',
+          text1: 'Email hỗ trợ',
+          text2: `Vui lòng gửi email tới ${SUPPORT_EMAIL}`,
+        });
+      }
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể mở ứng dụng Email',
+        text2: `Liên hệ hỗ trợ qua ${SUPPORT_EMAIL}`,
+      });
+    }
+  }, []);
+
+  const handlePressUserHeader = useCallback(() => {
+    if (!isAuthenticated) {
+      router.push('/(auth)/login');
+      return;
+    }
+    router.push('/profile-edit' as never);
+  }, [isAuthenticated, router]);
+
+  const handlePressPartnerEntry = useCallback(() => {
+    if (me?.kycStatus !== 'APPROVED') {
+      Toast.show({
+        type: 'info',
+        text1: 'Chưa thể đăng ký đối tác bay',
+        text2: 'Vui lòng xác thực căn cước công dân trước khi trở thành đối tác bay.',
+      });
+      return;
+    }
+    router.push('/partner/flight-profile' as never);
+  }, [me?.kycStatus, router]);
+
+  const utilityItems: UtilityRowItem[] = [
+    {
+      key: 'team',
+      title: 'Nhóm',
+      icon: 'people-outline',
+      onPress: () => showComingSoon('Nhóm'),
+    },
+    {
+      key: 'repair',
+      title: 'Dịch vụ sửa chữa',
+      icon: 'construct-outline',
+      onPress: () => showComingSoon('Dịch vụ sửa chữa'),
+    },
+    {
+      key: 'service-center',
+      title: 'Trung tâm dịch vụ',
+      icon: 'headset-outline',
+      hasRedDot: true,
+      onPress: () => showComingSoon('Trung tâm dịch vụ'),
+    },
+    {
+      key: 'academy',
+      title: 'Học viện',
+      icon: 'school-outline',
+      onPress: () => showComingSoon('Học viện'),
+    },
+    {
+      key: 'feedback',
+      title: 'Phản hồi',
+      icon: 'chatbox-ellipses-outline',
+      onPress: () => showComingSoon('Phản hồi'),
+    },
+    {
+      key: 'faq',
+      title: 'Những câu hỏi thường gặp',
+      icon: 'help-circle-outline',
+      onPress: () => showComingSoon('Câu hỏi thường gặp'),
+    },
+    {
+      key: 'support-email',
+      title: 'Email hỗ trợ',
+      icon: 'mail-outline',
+      rightText: SUPPORT_EMAIL,
+      onPress: () => {
+        void handleOpenSupportEmail();
+      },
+    },
+  ];
+
+  const headerGradientHeight = insets.top + 230;
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.scrollContent}
-      refreshControl={
-        <RefreshControl
-          refreshing={meQuery.isRefetching}
-          onRefresh={() => void meQuery.refetch()}
-          tintColor={AgriColors.primary}
-          colors={[AgriColors.primary]}
-        />
-      }
-    >
-      <View style={styles.innerWrap}>
-        {/* Thẻ 1: Nhận diện người dùng */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroRow}>
-            <View style={styles.avatarCircle}>
-              {me?.avatarUrl ? (
-                <Image source={{ uri: me.avatarUrl }} style={styles.avatarImage} />
-              ) : (
-                <Text style={styles.avatarInitials}>
-                  {getInitials(me?.fullName, displayEmail || displayPhone)}
-                </Text>
-              )}
-            </View>
+    <View style={styles.root}>
+      <StatusBar style="dark" />
 
-            <View style={styles.heroInfo}>
-              <Text style={styles.heroName} numberOfLines={1}>
-                {me?.fullName || 'Chưa cập nhật họ tên'}
+      {/* Soft pastel mint-to-cream header gradient blending seamlessly into #F6F7F9 */}
+      <View
+        pointerEvents="none"
+        style={[styles.headerGradientWrap, { height: headerGradientHeight }]}
+      >
+        <LinearGradient
+          colors={['#CCFBF1', '#F0FDFA', '#FBF5E8']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.35 }}
+          style={styles.headerGradientFill}
+        />
+        <LinearGradient
+          colors={['rgba(246, 247, 249, 0)', 'rgba(246, 247, 249, 0.72)', SCREEN_BG]}
+          locations={[0, 0.65, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.headerGradientFill}
+        />
+      </View>
+
+      <ScrollView
+        style={styles.scrollView}
+        contentInsetAdjustmentBehavior="never"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: insets.top + 10,
+            paddingBottom: insets.bottom + 28,
+          },
+        ]}
+        refreshControl={
+          isAuthenticated ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                void handleRefresh();
+              }}
+              tintColor={AgriColors.primary}
+              colors={[AgriColors.primary]}
+            />
+          ) : undefined
+        }
+      >
+        {/* Top-right action toolbar */}
+        <View style={styles.topToolbar}>
+          <Pressable
+            onPress={() => showComingSoon('Quét mã')}
+            accessibilityRole="button"
+            accessibilityLabel="Quét mã"
+            style={({ pressed }) => [
+              styles.toolbarCircleBtn,
+              pressed ? styles.pressedOpacity : null,
+            ]}
+          >
+            <Ionicons name="scan-outline" size={19} color="#1F2937" />
+          </Pressable>
+
+          <Menu
+            visible={settingsMenuVisible}
+            onDismiss={() => setSettingsMenuVisible(false)}
+            contentStyle={styles.settingsMenuContent}
+            anchor={
+              <Pressable
+                onPress={() => setSettingsMenuVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Cài đặt"
+                style={({ pressed }) => [
+                  styles.toolbarCircleBtn,
+                  pressed ? styles.pressedOpacity : null,
+                ]}
+              >
+                <Ionicons name="settings-outline" size={19} color="#1F2937" />
+              </Pressable>
+            }
+          >
+            {isAuthenticated ? (
+              <>
+                <Menu.Item
+                  leadingIcon="card-account-details-outline"
+                  onPress={() => {
+                    setSettingsMenuVisible(false);
+                    router.push('/profile-edit' as never);
+                  }}
+                  title="Cập nhật hồ sơ & liên hệ"
+                />
+                <Menu.Item
+                  leadingIcon="account-edit-outline"
+                  onPress={() => {
+                    setSettingsMenuVisible(false);
+                    setEditNameVisible(true);
+                  }}
+                  title="Đổi nhanh tên hiển thị"
+                />
+                <Menu.Item
+                  leadingIcon="logout"
+                  onPress={() => {
+                    void handleSignOut();
+                  }}
+                  title="Đăng xuất"
+                  titleStyle={styles.menuSignOutTitle}
+                />
+              </>
+            ) : (
+              <Menu.Item
+                leadingIcon="login"
+                onPress={() => {
+                  setSettingsMenuVisible(false);
+                  router.push('/(auth)/login');
+                }}
+                title="Đăng nhập"
+              />
+            )}
+          </Menu>
+        </View>
+
+        {/* User info row: Avatar + Display Name + Edit icon */}
+        <Pressable
+          onPress={handlePressUserHeader}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isAuthenticated ? 'Xem và chỉnh sửa hồ sơ cá nhân' : 'Đăng nhập tài khoản'
+          }
+          style={({ pressed }) => [
+            styles.userRow,
+            pressed ? styles.pressedOpacity : null,
+          ]}
+        >
+          <View style={styles.avatarWrap}>
+            {me?.avatarUrl ? (
+              <Image source={{ uri: me.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <View style={styles.avatarPlaceholder}>
+                <Ionicons name="person" size={28} color={AgriColors.primary} />
+              </View>
+            )}
+          </View>
+
+          <View style={styles.userTextCol}>
+            <Text style={styles.displayName} numberOfLines={1}>
+              {isAuthenticated ? displayName : 'Đăng nhập / Đăng ký'}
+            </Text>
+            {isAuthenticated ? (
+              <Text style={styles.loginHint} numberOfLines={1}>
+                {contactSummary || 'Chạm để bổ sung số điện thoại & địa chỉ liên hệ'}
               </Text>
-              <View style={styles.rolePill}>
-                <View style={styles.roleDot} />
-                <Text style={styles.rolePillText}>{roleLabelVietnamese(me?.role)}</Text>
+            ) : (
+              <Text style={styles.loginHint} numberOfLines={1}>
+                Chạm để đăng nhập tài khoản
+              </Text>
+            )}
+          </View>
+
+          <Ionicons
+            name={isAuthenticated ? 'create-outline' : 'chevron-forward'}
+            size={20}
+            color={AgriColors.primary}
+          />
+        </Pressable>
+
+        {/* Role header & 3-column activity statistics */}
+        <View style={styles.statsSection}>
+          <Text style={styles.roleTitle}>{roleLabel}</Text>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statColumn}>
+              <View style={styles.statValueGroup}>
+                <Text style={styles.statNumber}>0</Text>
+                <Text style={styles.statUnit}>ha</Text>
               </View>
             </View>
 
-            <Pressable
-              onPress={() => router.push('/profile-edit' as never)}
-              style={({ pressed }) => [styles.editChipBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Chỉnh sửa hồ sơ cá nhân"
-            >
-              <Ionicons name="create-outline" size={16} color={AgriColors.primary} />
-              <Text style={styles.editChipText}>Sửa</Text>
-            </Pressable>
-          </View>
-        </View>
+            <View style={styles.statDivider} />
 
-        {/* Thẻ 2: Thông tin hồ sơ cá nhân & Liên hệ */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Thông tin hồ sơ cá nhân</Text>
-            <Pressable
-              onPress={() => router.push('/profile-edit' as never)}
-              hitSlop={8}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <Text style={styles.sectionActionLink}>Cập nhật</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.infoList}>
-            <InfoRow
-              icon="person-outline"
-              label="Họ và tên"
-              value={me?.fullName}
-              placeholder="Chưa cập nhật họ và tên"
-            />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="call-outline"
-              label="Số điện thoại liên hệ"
-              value={displayPhone}
-              placeholder="Chưa cập nhật số điện thoại"
-            />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="mail-outline"
-              label="Địa chỉ Email"
-              value={displayEmail}
-              placeholder="Chưa cập nhật địa chỉ email"
-            />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="location-outline"
-              label="Tỉnh / Thành phố"
-              value={me?.province}
-              placeholder="Chưa cập nhật tỉnh / thành phố"
-            />
-            <View style={styles.divider} />
-            <InfoRow
-              icon="home-outline"
-              label="Địa chỉ liên hệ"
-              value={me?.addressText}
-              placeholder="Chưa cập nhật địa chỉ chi tiết"
-            />
-          </View>
-
-          <Button
-            mode="contained"
-            buttonColor={AgriColors.primary}
-            textColor="#FFFFFF"
-            icon="account-edit-outline"
-            onPress={() => router.push('/profile-edit' as never)}
-          >
-            Chỉnh sửa thông tin cá nhân
-          </Button>
-        </View>
-
-        {/* Thẻ 3: Xác thực pháp lý & Đối tác */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Pháp lý & Đăng ký dịch vụ</Text>
-
-          <Pressable
-            onPress={() => router.push('/kyc' as never)}
-            style={[styles.kycRow, { backgroundColor: kyc.bg, borderColor: kyc.border }]}
-          >
-            <Ionicons name="shield-checkmark-outline" size={20} color={kyc.text} />
-            <View style={styles.flexOne}>
-              <Text style={[styles.kycLabel, { color: kyc.text }]}>{kyc.label}</Text>
-              {me?.kycStatus === 'REJECTED' && me.kycNote ? (
-                <Text style={styles.kycSub}>Lý do: {me.kycNote}</Text>
-              ) : (
-                <Text style={styles.kycSub}>Căn cước công dân 2 mặt & ảnh chân dung</Text>
-              )}
+            <View style={styles.statColumn}>
+              <View style={styles.statValueGroup}>
+                <Text style={styles.statNumber}>0</Text>
+                <Text style={styles.statUnit}>giờ</Text>
+              </View>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={kyc.text} />
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statColumn}>
+              <View style={styles.statValueGroup}>
+                <Text style={styles.statNumber}>0</Text>
+                <Text style={styles.statUnit}>ngày</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Personal profile, KYC & Partner verification card */}
+        {isAuthenticated ? (
+          <View style={styles.whiteCard}>
+            <Pressable
+              onPress={() => router.push('/profile-edit' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Thông tin hồ sơ và liên hệ"
+              style={({ pressed }) => [
+                styles.featureRow,
+                pressed ? styles.rowPressedBg : null,
+              ]}
+            >
+              <View style={styles.featureIconCircle}>
+                <Ionicons name="person-circle-outline" size={21} color={AgriColors.primary} />
+              </View>
+              <View style={styles.featureTextCol}>
+                <View style={styles.featureTitleRow}>
+                  <Text style={styles.featureTitle}>Thông tin hồ sơ & liên hệ</Text>
+                </View>
+                <Text style={styles.featureSubtitle} numberOfLines={2}>
+                  {displayPhone
+                    ? `SĐT: ${displayPhone}${me?.addressText ? ` • ${me.addressText}` : me?.province ? ` • ${me.province}` : ''}`
+                    : 'Chưa có số điện thoại hoặc địa chỉ liên hệ — chạm để cập nhật'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+            </Pressable>
+
+            <View style={styles.rowDivider} />
+
+            <Pressable
+              onPress={() => router.push('/kyc' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Xác thực căn cước công dân"
+              style={({ pressed }) => [
+                styles.featureRow,
+                pressed ? styles.rowPressedBg : null,
+              ]}
+            >
+              <View style={styles.featureIconCircle}>
+                <Ionicons name="shield-checkmark-outline" size={20} color={AgriColors.primary} />
+              </View>
+              <View style={styles.featureTextCol}>
+                <View style={styles.featureTitleRow}>
+                  <Text style={styles.featureTitle}>Xác thực danh tính (CCCD)</Text>
+                  <StatusPill badge={kycBadge} />
+                </View>
+                <Text
+                  style={[
+                    styles.featureSubtitle,
+                    me?.kycStatus === 'REJECTED' ? styles.featureSubtitleError : null,
+                  ]}
+                  numberOfLines={2}
+                >
+                  {me?.kycStatus === 'REJECTED' && me.kycNote
+                    ? `Lý do: ${me.kycNote}`
+                    : 'Căn cước công dân 2 mặt & ảnh chân dung'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+            </Pressable>
+
+            <View style={styles.rowDivider} />
+
+            <Pressable
+              onPress={handlePressPartnerEntry}
+              accessibilityRole="button"
+              accessibilityLabel="Trở thành đối tác bay"
+              style={({ pressed }) => [
+                styles.featureRow,
+                pressed ? styles.rowPressedBg : null,
+              ]}
+            >
+              <View style={styles.featureIconCircle}>
+                <Ionicons name="airplane-outline" size={20} color={AgriColors.primary} />
+              </View>
+              <View style={styles.featureTextCol}>
+                <View style={styles.featureTitleRow}>
+                  <Text style={styles.featureTitle}>Trở thành đối tác bay</Text>
+                  <StatusPill badge={partnerBadge} />
+                </View>
+                <Text style={styles.featureSubtitle} numberOfLines={2}>
+                  {partner?.registered
+                    ? 'Quản lý hồ sơ năng lực, giấy phép bay & thiết bị máy bay'
+                    : 'Đăng ký hồ sơ bay để nhận đơn dịch vụ phun rải nông nghiệp'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => router.push('/(auth)/login')}
+            style={({ pressed }) => [
+              styles.loginPromptCard,
+              pressed ? styles.pressedOpacity : null,
+            ]}
+          >
+            <View style={styles.featureIconCircle}>
+              <Ionicons name="log-in-outline" size={20} color={AgriColors.primary} />
+            </View>
+            <View style={styles.featureTextCol}>
+              <Text style={styles.featureTitle}>Đăng nhập để mở đầy đủ tính năng</Text>
+              <Text style={styles.featureSubtitle}>
+                Cập nhật hồ sơ, xác thực căn cước và đăng ký trở thành đối tác bay.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
           </Pressable>
+        )}
 
-          <Button
-            mode="outlined"
-            textColor={AgriColors.primary}
-            style={styles.partnerBtn}
-            onPress={() => router.push('/kyc' as never)}
-          >
-            Xác thực danh tính (CCCD)
-          </Button>
+        {/* Utility list card */}
+        <View style={styles.whiteCard}>
+          {utilityItems.map((item, index) => (
+            <View key={item.key}>
+              <Pressable
+                onPress={item.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={item.title}
+                style={({ pressed }) => [
+                  styles.utilityRow,
+                  pressed ? styles.rowPressedBg : null,
+                ]}
+              >
+                <Ionicons name={item.icon} size={20} color="#374151" />
+                <View style={styles.utilityTitleWrap}>
+                  <Text style={styles.utilityTitle} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  {item.hasRedDot ? <View style={styles.redDot} /> : null}
+                </View>
+                {item.rightText ? (
+                  <Text style={styles.utilityRightText} numberOfLines={1}>
+                    {item.rightText}
+                  </Text>
+                ) : null}
+                <Ionicons name="chevron-forward" size={17} color="#9CA3AF" />
+              </Pressable>
+              {index < utilityItems.length - 1 ? <View style={styles.utilityDivider} /> : null}
+            </View>
+          ))}
+        </View>
 
-          <Button
-            mode="outlined"
-            textColor={AgriColors.primary}
-            style={styles.partnerBtn}
-            onPress={() => router.push('/partner/flight-profile' as never)}
-          >
-            Trở thành đối tác / Hồ sơ bay
-          </Button>
-
-          <Button
-            mode="contained"
-            buttonColor={AgriColors.danger}
-            textColor="#FFFFFF"
-            loading={signingOut}
+        {/* Sign Out button card */}
+        {isAuthenticated ? (
+          <Pressable
             disabled={signingOut}
             onPress={() => {
               void handleSignOut();
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng xuất"
+            style={({ pressed }) => [
+              styles.signOutCard,
+              pressed ? styles.pressedOpacity : null,
+              signingOut ? styles.disabledOpacity : null,
+            ]}
           >
-            Đăng xuất
-          </Button>
-        </View>
-      </View>
-    </ScrollView>
+            {signingOut ? (
+              <ActivityIndicator size="small" color="#DC2626" />
+            ) : (
+              <Text style={styles.signOutText}>Đăng xuất</Text>
+            )}
+          </Pressable>
+        ) : null}
+      </ScrollView>
+
+      <EditNameModal
+        visible={editNameVisible}
+        initialName={me?.fullName?.trim() || displayName}
+        me={me}
+        onDismiss={() => setEditNameVisible(false)}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: AgriColors.background },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  innerWrap: {
-    width: '100%',
-    maxWidth: 430,
-    alignSelf: 'center',
+  root: {
+    flex: 1,
+    backgroundColor: SCREEN_BG,
+  },
+  headerGradientWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
+  headerGradientFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
     gap: 14,
   },
-  card: {
-    backgroundColor: AgriColors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#CCFBF1',
-  },
-  content: { gap: 12 },
-  heroCard: {
-    backgroundColor: AgriColors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#CCFBF1',
-    padding: 16,
-  },
-  heroRow: {
+  topToolbar: {
     flexDirection: 'row',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    marginBottom: 4,
   },
-  avatarCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#F0FDFA',
-    borderWidth: 2,
-    borderColor: '#2DD4BF',
+  toolbarCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  settingsMenuContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+  },
+  menuSignOutTitle: {
+    color: '#DC2626',
+  },
+  userRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 6,
+  },
+  avatarWrap: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#2DD4BF',
+    padding: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
   },
   avatarImage: {
     width: '100%',
     height: '100%',
+    borderRadius: 27,
   },
-  avatarInitials: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#0F766E',
-  },
-  heroInfo: {
+  avatarPlaceholder: {
     flex: 1,
-    minWidth: 0,
-    gap: 6,
+    borderRadius: 27,
+    backgroundColor: '#F0FDFA',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroName: {
-    fontSize: 18,
-    fontWeight: '700',
+  userTextCol: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  displayName: {
+    fontFamily: FontFamilies.robotoBold,
+    fontSize: 19,
+    lineHeight: 26,
     color: '#111827',
   },
-  rolePill: {
+  loginHint: {
+    fontFamily: FontFamilies.robotoRegular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#4B5563',
+    marginTop: 2,
+  },
+  statsSection: {
+    paddingTop: 6,
+    paddingBottom: 4,
+  },
+  roleTitle: {
+    fontFamily: FontFamilies.robotoBold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: '#0F766E',
+    marginBottom: 12,
+  },
+  statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: '#F0FDFA',
-    borderWidth: 1,
-    borderColor: '#2DD4BF',
   },
-  roleDot: {
+  statColumn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  statValueGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
+  statNumber: {
+    fontFamily: FontFamilies.robotoBold,
+    fontSize: 23,
+    lineHeight: 28,
+    color: '#0F766E',
+  },
+  statUnit: {
+    fontFamily: FontFamilies.robotoRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#6B7280',
+  },
+  statDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: '#E5E7EB',
+  },
+  whiteCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  loginPromptCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  featureIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F0FDFA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featureTextCol: {
+    flex: 1,
+    gap: 3,
+  },
+  featureTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  featureTitle: {
+    fontFamily: FontFamilies.robotoBold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#111827',
+  },
+  featureSubtitle: {
+    fontFamily: FontFamilies.robotoRegular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#6B7280',
+  },
+  featureSubtitleError: {
+    color: '#B91C1C',
+  },
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  badgeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#2DD4BF',
   },
-  rolePillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F766E',
+  badgeText: {
+    fontFamily: FontFamilies.robotoRegular,
+    fontSize: 11,
+    lineHeight: 15,
   },
-  editChipBtn: {
+  rowDivider: {
+    height: 1,
+    backgroundColor: '#F3F4F6',
+    marginLeft: 66,
+  },
+  utilityRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#F0FDFA',
-    borderWidth: 1,
-    borderColor: '#2DD4BF',
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
   },
-  editChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F766E',
-  },
-  sectionCard: {
-    backgroundColor: AgriColors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    padding: 16,
-    gap: 12,
-  },
-  sectionHeader: {
+  utilityTitleWrap: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 6,
   },
-  sectionTitle: {
+  utilityTitle: {
+    fontFamily: FontFamilies.robotoRegular,
     fontSize: 15,
-    fontWeight: '700',
+    lineHeight: 20,
     color: '#111827',
   },
-  sectionActionLink: {
+  redDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#EF4444',
+  },
+  utilityRightText: {
+    fontFamily: FontFamilies.robotoRegular,
     fontSize: 13,
-    fontWeight: '700',
-    color: '#0F766E',
+    lineHeight: 18,
+    color: '#9CA3AF',
+    maxWidth: 155,
   },
-  infoList: {
-    gap: 10,
+  utilityDivider: {
+    height: 1,
+    backgroundColor: '#F3F4F6',
+    marginLeft: 50,
   },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  infoIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#F0FDFA',
-    borderWidth: 1,
-    borderColor: '#CCFBF1',
+  signOutCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 1,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  infoTextWrap: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  infoLabel: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: UI.color.textSubtle,
-  },
-  infoValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
+  signOutText: {
+    fontFamily: FontFamilies.robotoRegular,
+    fontSize: 15,
     lineHeight: 20,
+    color: '#DC2626',
   },
-  infoPlaceholder: {
-    fontWeight: '400',
-    color: '#9CA3AF',
-    fontStyle: 'italic',
+  rowPressedBg: {
+    backgroundColor: '#F9FAFB',
   },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: '#E5E7EB',
+  pressedOpacity: {
+    opacity: 0.72,
   },
-  flexOne: {
-    flex: 1,
-  },
-  kycRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  kycLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  kycSub: {
-    fontSize: 12,
-    color: '#4B5563',
-  },
-  partnerBtn: {
-    borderColor: AgriColors.primary,
-  },
-  pressed: {
-    opacity: 0.75,
+  disabledOpacity: {
+    opacity: 0.6,
   },
 });

@@ -191,6 +191,13 @@ export async function uploadPrivateKycBase64(base64: string): Promise<string> {
   return data.storageKey;
 }
 
+export async function fetchKycSignedUrl(storageKey: string): Promise<string> {
+  const { data } = await apiClient.get<{ url: string }>('/uploads/kyc/signed-url', {
+    params: { key: storageKey },
+  });
+  return data.url;
+}
+
 export function extractApiErrorMessage(error: unknown, fallback = 'Đã xảy ra lỗi kết nối máy chủ.'): string {
   if (axios.isAxiosError<ApiErrorResponse>(error)) {
     const payload = error.response?.data;

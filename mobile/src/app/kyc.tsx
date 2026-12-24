@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,9 +21,11 @@ import Toast from 'react-native-toast-message';
 
 import { extractApiErrorMessage } from '../api/partner';
 import { fetchMyUser, submitMyKyc, type KycStatus } from '../api/user';
+import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { AgriColors } from '../constants/theme';
 import { kycFormSchema, type KycFormValues } from '../features/auth/schema';
 import { pickAndUploadKycDocument, type PickSource } from '../features/partner/imagePickerUpload';
+import { resolveKycPreviewUri, saveKycPreviewUri } from '../features/partner/kycPreviewCache';
 import { UI } from '../ui/tokens';
 
 function kycStatusBannerMeta(status?: KycStatus) {
@@ -67,6 +70,16 @@ export default function KycVerificationScreen() {
   const queryClient = useQueryClient();
 
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
+  const [previewUris, setPreviewUris] = useState<{
+    front: string | null;
+    back: string | null;
+    selfie: string | null;
+  }>({
+    front: null,
+    back: null,
+    selfie: null,
+  });
+  const [viewerImage, setViewerImage] = useState<{ uri: string; title: string } | null>(null);
 
   const meQuery = useQuery({
     queryKey: ['user-me'],
@@ -103,6 +116,23 @@ export default function KycVerificationScreen() {
       idBackKey: me.kycBackKey ?? '',
       selfieKey: me.kycSelfieKey ?? '',
     });
+
+    let active = true;
+    void Promise.all([
+      resolveKycPreviewUri(me.kycFrontKey),
+      resolveKycPreviewUri(me.kycBackKey),
+      resolveKycPreviewUri(me.kycSelfieKey),
+    ]).then(([front, back, selfie]) => {
+      if (!active) return;
+      setPreviewUris((prev) => ({
+        front: front ?? prev.front,
+        back: back ?? prev.back,
+        selfie: selfie ?? prev.selfie,
+      }));
+    });
+    return () => {
+      active = false;
+    };
   }, [me, reset]);
 
   const submitMutation = useMutation({
@@ -143,6 +173,8 @@ export default function KycVerificationScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
+        setPreviewUris((prev) => ({ ...prev, [slot]: uploaded.localUri }));
+        void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
         Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
       }
     } catch (err) {
@@ -157,6 +189,7 @@ export default function KycVerificationScreen() {
   };
 
   const banner = kycStatusBannerMeta(me?.kycStatus);
+  const hasExistingKyc = Boolean(me?.kycStatus && me.kycStatus !== 'UNSUBMITTED');
   const frontKey = watch('idFrontKey');
   const backKey = watch('idBackKey');
   const selfieKey = watch('selfieKey');
@@ -249,28 +282,46 @@ export default function KycVerificationScreen() {
               <KycPhotoSlot
                 label="1. Ảnh mặt trước CCCD *"
                 uploaded={Boolean(frontKey)}
+                previewUri={previewUris.front}
                 loading={uploadingSlot === 'front'}
                 error={errors.idFrontKey?.message}
                 onCamera={() => void handleUploadSlot('front', 'idFrontKey', 'camera')}
                 onLibrary={() => void handleUploadSlot('front', 'idFrontKey', 'library')}
+                onPreview={() => {
+                  if (previewUris.front) {
+                    setViewerImage({ uri: previewUris.front, title: 'Ảnh mặt trước CCCD' });
+                  }
+                }}
               />
 
               <KycPhotoSlot
                 label="2. Ảnh mặt sau CCCD *"
                 uploaded={Boolean(backKey)}
+                previewUri={previewUris.back}
                 loading={uploadingSlot === 'back'}
                 error={errors.idBackKey?.message}
                 onCamera={() => void handleUploadSlot('back', 'idBackKey', 'camera')}
                 onLibrary={() => void handleUploadSlot('back', 'idBackKey', 'library')}
+                onPreview={() => {
+                  if (previewUris.back) {
+                    setViewerImage({ uri: previewUris.back, title: 'Ảnh mặt sau CCCD' });
+                  }
+                }}
               />
 
               <KycPhotoSlot
                 label="3. Ảnh chân dung chụp thẳng rõ mặt *"
                 uploaded={Boolean(selfieKey)}
+                previewUri={previewUris.selfie}
                 loading={uploadingSlot === 'selfie'}
                 error={errors.selfieKey?.message}
                 onCamera={() => void handleUploadSlot('selfie', 'selfieKey', 'camera')}
                 onLibrary={() => void handleUploadSlot('selfie', 'selfieKey', 'library')}
+                onPreview={() => {
+                  if (previewUris.selfie) {
+                    setViewerImage({ uri: previewUris.selfie, title: 'Ảnh chân dung xác thực' });
+                  }
+                }}
               />
             </View>
 
@@ -286,13 +337,20 @@ export default function KycVerificationScreen() {
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.submitBtnText}>
-                  {me?.kycStatus === 'REJECTED' ? 'Gửi lại hồ sơ xác thực' : 'Gửi xác thực danh tính'}
+                  {hasExistingKyc ? 'Cập nhật' : 'Gửi xác thực danh tính'}
                 </Text>
               )}
             </Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ImagePreviewModal
+        visible={Boolean(viewerImage)}
+        uri={viewerImage?.uri ?? null}
+        title={viewerImage?.title}
+        onClose={() => setViewerImage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -300,17 +358,21 @@ export default function KycVerificationScreen() {
 function KycPhotoSlot({
   label,
   uploaded,
+  previewUri,
   loading,
   error,
   onCamera,
   onLibrary,
+  onPreview,
 }: {
   label: string;
   uploaded: boolean;
+  previewUri: string | null;
   loading: boolean;
   error?: string;
   onCamera: () => void;
   onLibrary: () => void;
+  onPreview: () => void;
 }) {
   return (
     <View style={styles.fieldWrap}>
@@ -338,6 +400,27 @@ function KycPhotoSlot({
             <Text style={styles.uploadBtnText}>Thư viện</Text>
           </Pressable>
         </View>
+
+        {previewUri ? (
+          <Pressable
+            onPress={onPreview}
+            accessibilityRole="button"
+            accessibilityLabel={`Xem phóng to ${label}`}
+            style={({ pressed }) => [
+              styles.thumbnailRow,
+              pressed ? styles.thumbnailPressed : null,
+            ]}
+          >
+            <Image source={{ uri: previewUri }} style={styles.thumbnailImage} resizeMode="cover" />
+            <View style={styles.thumbnailInfo}>
+              <Text style={styles.thumbnailHint}>Bấm vào ảnh để xem phóng to</Text>
+              <View style={styles.zoomTag}>
+                <Ionicons name="expand-outline" size={13} color={AgriColors.primary} />
+                <Text style={styles.zoomTagText}>Phóng to</Text>
+              </View>
+            </View>
+          </Pressable>
+        ) : null}
       </View>
       {error ? <Text style={styles.fieldError}>{error}</Text> : null}
     </View>
@@ -479,6 +562,44 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#111827',
+  },
+  thumbnailRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  thumbnailPressed: {
+    opacity: 0.78,
+  },
+  thumbnailImage: {
+    width: 76,
+    height: 54,
+    borderRadius: 8,
+    backgroundColor: '#E5E7EB',
+  },
+  thumbnailInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  thumbnailHint: {
+    fontSize: 12,
+    color: '#4B5563',
+  },
+  zoomTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  zoomTagText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: AgriColors.primary,
   },
   submitBtn: {
     minHeight: 48,

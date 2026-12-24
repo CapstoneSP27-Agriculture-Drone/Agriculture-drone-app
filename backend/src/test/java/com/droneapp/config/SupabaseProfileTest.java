@@ -47,8 +47,10 @@ class SupabaseProfileTest {
         runner.run(context -> {
             var env = context.getEnvironment();
             assertThat(env.getProperty("supabase.url")).isEqualTo("https://example.supabase.co");
+            assertThat(env.getProperty("supabase.storage.bucket-public")).isEqualTo("agridrone-public");
+            assertThat(env.getProperty("supabase.storage.bucket-kyc")).isEqualTo("agridrone-kyc");
             assertThat(env.getProperty("agridrone.storage.supabase.public-bucket")).isEqualTo("agridrone-public");
-            assertThat(env.getProperty("agridrone.storage.supabase.private-bucket")).isEqualTo("agridrone-private");
+            assertThat(env.getProperty("agridrone.storage.supabase.private-bucket")).isEqualTo("agridrone-kyc");
             assertThat(env.getProperty("spring.datasource.hikari.maximum-pool-size", Integer.class)).isEqualTo(5);
         });
     }

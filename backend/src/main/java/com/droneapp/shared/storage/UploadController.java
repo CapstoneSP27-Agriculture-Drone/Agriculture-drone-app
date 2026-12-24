@@ -1,33 +1,32 @@
 package com.droneapp.shared.storage;
 
+import com.droneapp.module.iam.enums.Role;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.util.Actor;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
-import org.springframework.lang.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.io.IOException;
-import java.nio.file.Path;
 
 /**
- * Image uploads. Scene photos for orders (BR05) are public; KYC identity documents are private and are only
- * ever read back by an admin through the backend (docs/api.md). The file type comes from the bytes, not from
- * the Content-Type the client claims.
+ * Image uploads backed by Supabase Storage.
+ * Public photos (avatars, drones, scene photos) go to the public bucket and return a direct HTTPS URL.
+ * Private KYC documents & licenses go to the private KYC bucket and return a storageKey bound to the uploader;
+ * authorized owners or admins can request a short-lived signed URL via GET /api/v1/uploads/kyc/signed-url.
  */
 @RestController
 @RequestMapping("/api/v1/uploads")
 public class UploadController {
+    private static final int SIGNED_URL_TTL_SECONDS = 3600;
+    private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
     private final ObjectStorage storage;
 
     public UploadController(ObjectStorage storage) { this.storage = storage; }
 
-    /** Scene photo → public URL to put in an order's photoUrls (multipart/form-data). */
+    /** Public photo → direct Supabase public URL (multipart/form-data). */
     @PostMapping(consumes = "multipart/form-data")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadResponse upload(@RequestParam("file") MultipartFile file) throws IOException {
@@ -37,7 +36,7 @@ public class UploadController {
         return new UploadResponse(storage.publicUrl(key));
     }
 
-    /** Scene photo → public URL via JSON Base64 (reliable fallback for React Native / Expo Go). */
+    /** Public photo → direct Supabase public URL via JSON Base64 (reliable fallback for React Native / Expo Go). */
     @PostMapping(consumes = "application/json")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadResponse uploadBase64(@RequestBody Base64UploadRequest request) {
@@ -48,8 +47,7 @@ public class UploadController {
     }
 
     /**
-     * KYC document → private storage key, to be sent in POST /partner-registration. The key is bound to the
-     * uploader, so nobody can register with a file somebody else uploaded.
+     * KYC / license document → private storage key in Supabase Storage, bound to the uploader's userId.
      */
     @PostMapping(path = "/kyc", consumes = "multipart/form-data")
     @ResponseStatus(HttpStatus.CREATED)
@@ -62,7 +60,7 @@ public class UploadController {
     }
 
     /**
-     * KYC document → private storage key via JSON Base64 (avoids React Native FormData networking bugs on Expo Go).
+     * KYC / license document → private storage key via JSON Base64 (avoids React Native FormData issues on Expo Go).
      */
     @PostMapping(path = "/kyc", consumes = "application/json")
     @ResponseStatus(HttpStatus.CREATED)
@@ -74,11 +72,26 @@ public class UploadController {
         return new KycUploadResponse(key);
     }
 
+    /**
+     * Issues a short-lived Supabase Signed URL for a private KYC/license document.
+     * Only the uploader (matching key prefix kyc/{userId}/...) or an ADMIN may access it.
+     */
+    @GetMapping("/kyc/signed-url")
+    public UploadResponse kycSignedUrl(Authentication auth, @RequestParam("key") String rawKey) {
+        var actor = Actor.of(auth);
+        String key = rawKey == null ? "" : rawKey.strip();
+        boolean isOwner = StorageKeys.isKycKeyOf(actor.userId(), key);
+        boolean isAdmin = actor.role() == Role.ADMIN && StorageKeys.isKycKey(key);
+        if (!isOwner && !isAdmin) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_KYC_DOCUMENT", "Bạn không có quyền xem tài liệu này.");
+        }
+        String signedUrl = storage.createSignedUrl(ObjectStorage.Visibility.PRIVATE, key, SIGNED_URL_TTL_SECONDS);
+        return new UploadResponse(signedUrl);
+    }
+
     private record Image(byte[] bytes, String mime) { }
 
     public record Base64UploadRequest(String base64) { }
-
-    private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
     private static Image readImage(MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {
@@ -123,22 +136,4 @@ public class UploadController {
     public record UploadResponse(String url) { }
 
     public record KycUploadResponse(String storageKey) { }
-
-    @ConfigurationProperties("agridrone.uploads")
-    public record UploadProperties(String dir, String publicBaseUrl) { }
-
-    /** Serves the locally stored public files (development). */
-    @Configuration
-    static class StaticUploads implements WebMvcConfigurer {
-        private final UploadProperties properties;
-        StaticUploads(UploadProperties properties) { this.properties = properties; }
-
-        @Override
-        public void addResourceHandlers(@NonNull ResourceHandlerRegistry registry) {
-            String location = Path.of(properties.dir()).toAbsolutePath().toUri().toString();
-            String normalizedLocation = location.endsWith("/") ? location : location + "/";
-            registry.addResourceHandler("/uploads/**", "/api/v1/uploads/**")
-                    .addResourceLocations(normalizedLocation);
-        }
-    }
 }

@@ -562,8 +562,18 @@ class PartnerRegistrationFlowTest {
         }
 
         @Override
+        public void delete(Visibility visibility, String key) {
+            objects.remove(visibility + ":" + key);
+        }
+
+        @Override
         public String publicUrl(String key) {
-            return "http://localhost:8080/uploads/" + key;
+            return "https://example.supabase.co/storage/v1/object/public/agridrone-public/" + key;
+        }
+
+        @Override
+        public String createSignedUrl(Visibility visibility, String key, int expiresInSeconds) {
+            return "https://example.supabase.co/storage/v1/object/sign/agridrone-kyc/" + key + "?token=test";
         }
     }
 }
