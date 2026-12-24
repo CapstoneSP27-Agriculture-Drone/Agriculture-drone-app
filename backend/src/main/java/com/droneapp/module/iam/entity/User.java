@@ -121,12 +121,15 @@ public class User {
     public boolean isKycApproved() { return kycStatus == KycStatus.APPROVED; }
     public void recordLogin(Instant now) { this.lastLoginAt = now; this.updatedAt = now; }
     public void rename(String fullName) { this.fullName = normalize(fullName); }
-    public void updateProfile(String fullName, String email, String avatarUrl, String province, String addressText) {
+    public void updateProfile(String fullName, String phone, String email,
+                              String avatarUrl, String province, String addressText, Instant now) {
         this.fullName = normalize(fullName);
+        this.phone = normalize(phone);
         this.email = normalize(email);
         this.avatarUrl = normalize(avatarUrl);
         this.province = normalize(province);
         this.addressText = normalize(addressText);
+        this.updatedAt = now;
     }
     public void submitKyc(String fullName, String idNumber, String frontKey, String backKey, String selfieKey, Instant now) {
         if (fullName != null && !fullName.isBlank()) {

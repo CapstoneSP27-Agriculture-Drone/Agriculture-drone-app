@@ -35,8 +35,34 @@ public final class PartnerDtos {
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "300.0") BigDecimal serviceRadiusKm,
             @Size(max = 20000) String serviceAreaGeojson,
             @Size(max = 100) String province,
-            @Size(max = 1000) String addressText
-    ) { }
+            @Size(max = 1000) String addressText,
+            @Size(max = 60) String flightPermitNo,
+            LocalDate flightPermitExpiryDate,
+            @Size(max = 500) String flightPermitStorageKey
+    ) {
+        public SubmitFlightProfileRequest(
+                String displayName,
+                String contactPhone,
+                LocalDate dateOfBirth,
+                String licenseNo,
+                LicenseClass licenseClass,
+                LocalDate licenseIssuedDate,
+                LocalDate licenseExpiryDate,
+                String licenseStorageKey,
+                String issuingAuthority,
+                Double baseLat,
+                Double baseLng,
+                BigDecimal serviceRadiusKm,
+                String serviceAreaGeojson,
+                String province,
+                String addressText
+        ) {
+            this(displayName, contactPhone, dateOfBirth, licenseNo, licenseClass,
+                    licenseIssuedDate, licenseExpiryDate, licenseStorageKey, issuingAuthority,
+                    baseLat, baseLng, serviceRadiusKm, serviceAreaGeojson, province, addressText,
+                    null, null, null);
+        }
+    }
 
     public record SubmitDroneRequest(
             @NotBlank @Size(max = 60) String brand,
@@ -59,6 +85,18 @@ public final class PartnerDtos {
             LicenseClass licenseClass,
             String issuingAuthority,
             LocalDate issuedDate,
+            LocalDate expiryDate,
+            String storageKey,
+            DocumentReviewStatus reviewStatus,
+            String reviewNote,
+            boolean expiringSoon,
+            boolean expired,
+            long daysUntilExpiry
+    ) { }
+
+    public record FlightPermitInfoResponse(
+            UUID documentId,
+            String documentNo,
             LocalDate expiryDate,
             String storageKey,
             DocumentReviewStatus reviewStatus,
@@ -113,6 +151,7 @@ public final class PartnerDtos {
             Instant verifiedAt,
             boolean eligibleForOrders,
             LicenseInfoResponse license,
+            FlightPermitInfoResponse flightPermit,
             List<DroneResponse> drones,
             List<String> expiryWarnings
     ) { }

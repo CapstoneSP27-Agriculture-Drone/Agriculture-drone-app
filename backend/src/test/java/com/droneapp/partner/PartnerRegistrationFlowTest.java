@@ -171,6 +171,7 @@ class PartnerRegistrationFlowTest {
             droneStore.put(d.getId(), d);
             return d;
         });
+        when(drones.findById(any())).thenAnswer(inv -> Optional.ofNullable(droneStore.get(inv.<UUID>getArgument(0))));
         when(drones.lockById(any())).thenAnswer(inv -> Optional.ofNullable(droneStore.get(inv.<UUID>getArgument(0))));
         when(drones.findByIdAndPartnerUserIdAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> {
             UUID id = inv.getArgument(0);
@@ -416,6 +417,85 @@ class PartnerRegistrationFlowTest {
 
         assertThat(profileStore.get(applicant.getId()).getOperationalStatus()).isEqualTo(OperationalStatus.SUSPENDED);
         assertThat(droneStore.get(drone.id()).getStatus()).isEqualTo(DroneStatus.INACTIVE);
+    }
+
+    @Test
+    void enforces403OnForeignDroneAccessAndSupportsOptionalFlightPermit() {
+        var actorA = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKeyA = putPrivateKyc(applicant.getId());
+        String permitKeyA = putPrivateKyc(applicant.getId());
+        String regDocKeyA = putPrivateKyc(applicant.getId());
+
+        String polygonGeoJson = "{\"type\":\"Polygon\",\"coordinates\":[[[105.70,10.00],[105.80,10.00],[105.80,10.10],[105.70,10.10],[105.70,10.00]]]}";
+        var profileWithPermit = partnerService.submitFlightProfile(actorA, new PartnerDtos.SubmitFlightProfileRequest(
+                "Đội bay Mekong",
+                "0901234567",
+                LocalDate.of(1996, 6, 15),
+                "UAV-VN-2026-999",
+                LicenseClass.EQUIPMENT_CONTROL,
+                LocalDate.of(2025, 1, 1),
+                TODAY.plusYears(2),
+                licenseKeyA,
+                "Cục Tác chiến",
+                10.0500,
+                105.7500,
+                new BigDecimal("25.0"),
+                polygonGeoJson,
+                "Cần Thơ",
+                "Ninh Kiều, Cần Thơ",
+                "GPB-2026-001",
+                TODAY.plusMonths(6),
+                permitKeyA
+        ));
+        assertThat(profileWithPermit.flightPermit()).isNotNull();
+        assertThat(profileWithPermit.flightPermit().documentNo()).isEqualTo("GPB-2026-001");
+        assertThat(profileWithPermit.serviceAreaGeojson()).isEqualTo(polygonGeoJson);
+
+        var partnerActorA = new Actor(applicant.getId(), Role.PARTNER);
+        var droneA = partnerService.addDrone(partnerActorA, validDroneRequest(
+                "SN-OWN-001", "VN-OWN-001", new BigDecimal("50.0"), TODAY.plusYears(1), regDocKeyA));
+
+        // Đối tác B cố tình xem hoặc sửa drone của Đối tác A -> trả đúng 403 FORBIDDEN
+        User userB = new User(UUID.randomUUID(), Role.FARMER, "Đối tác B", "0908887777", "b@agridrone.vn", FIXED_NOW);
+        userB.approveKyc(admin, "Duyệt KYC", FIXED_NOW);
+        userStore.put(userB.getId(), userB);
+        partnerService.submitFlightProfile(
+                new Actor(userB.getId(), Role.FARMER),
+                new PartnerDtos.SubmitFlightProfileRequest(
+                        "Đội bay Hậu Giang",
+                        "0908887777",
+                        LocalDate.of(1995, 2, 10),
+                        "UAV-VN-2026-777",
+                        LicenseClass.EQUIPMENT_CONTROL,
+                        LocalDate.of(2025, 1, 1),
+                        TODAY.plusYears(2),
+                        putPrivateKyc(userB.getId()),
+                        "Cục Tác chiến",
+                        9.7800,
+                        105.4700,
+                        new BigDecimal("20.0"),
+                        null,
+                        "Hậu Giang",
+                        "Vị Thanh, Hậu Giang"
+                ));
+
+        var partnerActorB = new Actor(userB.getId(), Role.PARTNER);
+        assertThatThrownBy(() -> partnerService.getMyDrone(partnerActorB, droneA.id()))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getStatus().value()).isEqualTo(403);
+                    assertThat(apiEx.getCode()).isEqualTo("FORBIDDEN_DRONE_ACCESS");
+                });
+
+        assertThatThrownBy(() -> partnerService.updateDrone(partnerActorB, droneA.id(), validDroneRequest(
+                "SN-OWN-001", "VN-OWN-001", new BigDecimal("50.0"), TODAY.plusYears(1), putPrivateKyc(userB.getId()))))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getStatus().value()).isEqualTo(403);
+                    assertThat(apiEx.getCode()).isEqualTo("FORBIDDEN_DRONE_ACCESS");
+                });
     }
 
     private String putPrivateKyc(UUID ownerId) {

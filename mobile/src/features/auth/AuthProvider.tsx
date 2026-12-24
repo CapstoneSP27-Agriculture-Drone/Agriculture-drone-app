@@ -10,7 +10,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import Toast from 'react-native-toast-message';
 
+import { fetchMyUser } from '../../api/user';
 import { supabase } from '../../lib/supabase';
 
 interface AuthContextValue {
@@ -91,6 +93,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       router.replace('/(auth)/login');
     }
   }, [queryClient, router]);
+
+  // Story #2: Mobile App chỉ dành cho Khách hàng (FARMER) và Đối tác (PARTNER / PILOT); chặn tài khoản Quản lý (ADMIN)
+  useEffect(() => {
+    if (!session?.access_token) return;
+    let cancelled = false;
+
+    void fetchMyUser()
+      .then((me) => {
+        if (cancelled) return;
+        if (me.role === 'ADMIN') {
+          Toast.show({
+            type: 'error',
+            text1: 'Tài khoản dành cho cổng Quản trị Web',
+            text2: 'Ứng dụng di động chỉ hỗ trợ đăng nhập cho Nông dân và Đối tác bay.',
+            visibilityTime: 5000,
+          });
+          void signOut();
+          return;
+        }
+        queryClient.setQueryData(['user-me'], me);
+      })
+      .catch(() => {
+        // Bỏ qua nếu máy chủ tạm thời chưa phản hồi
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token, queryClient, signOut]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

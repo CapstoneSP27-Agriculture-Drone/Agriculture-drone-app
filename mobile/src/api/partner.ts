@@ -33,6 +33,9 @@ export interface SubmitFlightProfileRequest {
   serviceAreaGeojson?: string | null;
   province?: string | null;
   addressText?: string | null;
+  flightPermitNo?: string | null;
+  flightPermitExpiryDate?: string | null;
+  flightPermitStorageKey?: string | null;
 }
 
 export interface SubmitDroneRequest {
@@ -56,6 +59,18 @@ export interface LicenseInfoResponse {
   licenseClass: LicenseClass;
   issuingAuthority: string | null;
   issuedDate: string | null;
+  expiryDate: string | null;
+  storageKey: string;
+  reviewStatus: DocumentReviewStatus;
+  reviewNote: string | null;
+  expiringSoon: boolean;
+  expired: boolean;
+  daysUntilExpiry: number;
+}
+
+export interface FlightPermitInfoResponse {
+  documentId: string;
+  documentNo: string;
   expiryDate: string | null;
   storageKey: string;
   reviewStatus: DocumentReviewStatus;
@@ -110,6 +125,7 @@ export interface PartnerMeResponse {
   verifiedAt: string | null;
   eligibleForOrders: boolean;
   license: LicenseInfoResponse | null;
+  flightPermit: FlightPermitInfoResponse | null;
   drones: DroneResponse[];
   expiryWarnings: string[];
 }

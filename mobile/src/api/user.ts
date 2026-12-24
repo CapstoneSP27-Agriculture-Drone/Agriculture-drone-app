@@ -25,6 +25,15 @@ export interface UserResponse {
   createdAt: string;
 }
 
+export interface UpdateProfileRequest {
+  fullName: string;
+  phone?: string | null;
+  email?: string | null;
+  avatarUrl?: string | null;
+  province?: string | null;
+  addressText?: string | null;
+}
+
 export interface SubmitKycRequest {
   fullName: string;
   idNumber: string;
@@ -35,6 +44,11 @@ export interface SubmitKycRequest {
 
 export async function fetchMyUser(): Promise<UserResponse> {
   const { data } = await apiClient.get<UserResponse>('/users/me');
+  return data;
+}
+
+export async function updateMyProfile(payload: UpdateProfileRequest): Promise<UserResponse> {
+  const { data } = await apiClient.patch<UserResponse>('/users/me', payload);
   return data;
 }
 

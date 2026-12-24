@@ -2,6 +2,7 @@ package com.droneapp.iam;
 
 import com.droneapp.module.admin.service.AdminUserService;
 import com.droneapp.module.iam.dto.KycDtos;
+import com.droneapp.module.iam.dto.UserProfileDtos;
 import com.droneapp.module.iam.entity.AuditLog;
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.KycStatus;
@@ -174,6 +175,41 @@ class UserProvisioningAndKycTest {
                 "127.0.0.1");
         assertThat(approved.kycStatus()).isEqualTo(KycStatus.APPROVED);
         assertThat(recordedAudits).hasSize(2);
+    }
+
+    @Test
+    void updateProfileNormalizesPhoneChecksDuplicatesAndRequiresAtLeastOneContact() {
+        UUID userAId = UUID.randomUUID();
+        UUID userBId = UUID.randomUUID();
+        userStore.put(userAId, new User(userAId, Role.FARMER, null, null, "usera@agridrone.vn", NOW));
+        userStore.put(userBId, new User(userBId, Role.FARMER, "Người B", "+84908889999", "userb@agridrone.vn", NOW));
+
+        var updated = userService.updateProfile(userAId, new UserProfileDtos.UpdateProfileRequest(
+                "  Lê Nguyễn  ",
+                "0901 234 567",
+                null,
+                "https://cdn.agridrone.vn/avatar.jpg",
+                "Cần Thơ",
+                "Quận Ninh Kiều, TP. Cần Thơ"));
+
+        assertThat(updated.fullName()).isEqualTo("Lê Nguyễn");
+        assertThat(updated.phone()).isEqualTo("+84901234567");
+        assertThat(updated.email()).isEqualTo("usera@agridrone.vn");
+        assertThat(updated.province()).isEqualTo("Cần Thơ");
+        assertThat(updated.addressText()).isEqualTo("Quận Ninh Kiều, TP. Cần Thơ");
+        assertThat(updated.avatarUrl()).isEqualTo("https://cdn.agridrone.vn/avatar.jpg");
+
+        // Trùng SĐT của người dùng khác -> 409 DUPLICATE_PHONE
+        assertThatThrownBy(() -> userService.updateProfile(userAId, new UserProfileDtos.UpdateProfileRequest(
+                "Lê Nguyễn", "0908889999", null, null, "Cần Thơ", null)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DUPLICATE_PHONE");
+
+        // Xóa cả SĐT lẫn Email -> 400 CONTACT_REQUIRED
+        assertThatThrownBy(() -> userService.updateProfile(userAId, new UserProfileDtos.UpdateProfileRequest(
+                "Lê Nguyễn", "   ", "   ", null, null, null)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("CONTACT_REQUIRED");
     }
 
     private String putKyc(UUID ownerId) {

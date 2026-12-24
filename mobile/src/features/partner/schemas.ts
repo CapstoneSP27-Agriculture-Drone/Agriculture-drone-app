@@ -96,8 +96,47 @@ export const flightProfileSchema = z.object({
       (v) => !Number.isNaN(Number(v)) && Number(v) > 0 && Number(v) <= 300,
       'Bán kính phục vụ phải từ 0.1 đến 300 km.',
     ),
+  serviceAreaGeojson: z.string().trim().max(20000).optional(),
   province: z.string().trim().max(100).optional(),
   addressText: z.string().trim().max(1000).optional(),
+  flightPermitNo: z.string().trim().max(60, 'Số giấy phép bay tối đa 60 ký tự.').optional(),
+  flightPermitExpiryDate: z.string().trim().optional(),
+  flightPermitStorageKey: z.string().trim().max(500).optional(),
+}).superRefine((vals, ctx) => {
+  const no = (vals.flightPermitNo ?? '').trim();
+  const exp = (vals.flightPermitExpiryDate ?? '').trim();
+  const key = (vals.flightPermitStorageKey ?? '').trim();
+  const hasAny = Boolean(no || exp || key);
+  if (!hasAny) {
+    return;
+  }
+  if (!no) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['flightPermitNo'],
+      message: 'Vui lòng nhập số giấy phép bay.',
+    });
+  }
+  if (!exp || !ISO_DATE_REGEX.test(exp)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['flightPermitExpiryDate'],
+      message: 'Nhập ngày hết hạn giấy phép bay theo định dạng NĂM-THÁNG-NGÀY.',
+    });
+  } else if (!isFutureDate(exp)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['flightPermitExpiryDate'],
+      message: 'Giấy phép bay phải còn thời hạn hiệu lực.',
+    });
+  }
+  if (!key) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['flightPermitStorageKey'],
+      message: 'Vui lòng tải lên ảnh giấy phép bay.',
+    });
+  }
 });
 
 export type FlightProfileFormValues = z.infer<typeof flightProfileSchema>;

@@ -92,6 +92,7 @@ public class PartnerService {
                     null,
                     false,
                     null,
+                    null,
                     List.of(),
                     List.of()
             );
@@ -190,6 +191,38 @@ public class PartnerService {
         }
         documents.save(licenseDoc);
 
+        if (hasFlightPermitFields(request)) {
+            PartnerDocument permitDoc = documents
+                    .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                            userId, PartnerDocumentType.OTHER)
+                    .orElse(null);
+            if (permitDoc == null) {
+                permitDoc = new PartnerDocument(
+                        profile,
+                        user,
+                        PartnerDocumentType.OTHER,
+                        request.flightPermitNo(),
+                        null,
+                        null,
+                        null,
+                        request.flightPermitExpiryDate(),
+                        request.flightPermitStorageKey(),
+                        now
+                );
+            } else {
+                permitDoc.resubmit(
+                        request.flightPermitNo(),
+                        null,
+                        null,
+                        null,
+                        request.flightPermitExpiryDate(),
+                        request.flightPermitStorageKey(),
+                        now
+                );
+            }
+            documents.save(permitDoc);
+        }
+
         return toPartnerMeResponse(profile);
     }
 
@@ -207,8 +240,12 @@ public class PartnerService {
     public PartnerDtos.DroneResponse getMyDrone(Actor actor, UUID droneId) {
         UUID userId = Objects.requireNonNull(actor.userId());
         requireRegisteredPartner(userId);
-        Drone drone = drones.findByIdAndPartnerUserIdAndDeletedAtIsNull(Objects.requireNonNull(droneId), userId)
+        Drone drone = drones.findById(Objects.requireNonNull(droneId))
+                .filter(d -> d.getDeletedAt() == null)
                 .orElseThrow(PartnerService::droneNotFound);
+        if (!drone.getPartner().getUserId().equals(userId)) {
+            throw forbiddenDroneAccess();
+        }
         return toDroneResponse(drone, currentDate());
     }
 
@@ -276,9 +313,11 @@ public class PartnerService {
                         userId, PartnerDocumentType.UAV_PILOT_LICENSE)
                 .orElseThrow(PartnerService::partnerProfileRequired);
 
-        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId))
+                .filter(d -> d.getDeletedAt() == null)
+                .orElseThrow(PartnerService::droneNotFound);
         if (!drone.getPartner().getUserId().equals(userId)) {
-            throw droneNotFound();
+            throw forbiddenDroneAccess();
         }
 
         Instant now = clock.instant();
@@ -316,6 +355,12 @@ public class PartnerService {
                 .orElse(null);
         PartnerDtos.LicenseInfoResponse licenseDto = licenseDoc == null ? null : toLicenseResponse(licenseDoc, today);
 
+        PartnerDocument permitDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.OTHER)
+                .orElse(null);
+        PartnerDtos.FlightPermitInfoResponse permitDto = permitDoc == null ? null : toFlightPermitResponse(permitDoc, today);
+
         List<PartnerDtos.DroneResponse> droneDtos = drones
                 .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId)
                 .stream()
@@ -328,6 +373,13 @@ public class PartnerService {
                 warnings.add("Giấy phép điều khiển drone đã hết hạn vào ngày " + licenseDto.expiryDate() + ".");
             } else if (licenseDto.expiringSoon()) {
                 warnings.add("Giấy phép điều khiển drone sẽ hết hạn sau " + licenseDto.daysUntilExpiry() + " ngày.");
+            }
+        }
+        if (permitDto != null) {
+            if (permitDto.expired()) {
+                warnings.add("Giấy phép bay đã hết hạn vào ngày " + permitDto.expiryDate() + ".");
+            } else if (permitDto.expiringSoon()) {
+                warnings.add("Giấy phép bay sẽ hết hạn sau " + permitDto.daysUntilExpiry() + " ngày.");
             }
         }
         for (var d : droneDtos) {
@@ -371,6 +423,7 @@ public class PartnerService {
                 profile.getVerifiedAt(),
                 eligible,
                 licenseDto,
+                permitDto,
                 droneDtos,
                 warnings
         );
@@ -387,6 +440,24 @@ public class PartnerService {
                 doc.getLicenseClass(),
                 doc.getIssuingAuthority(),
                 doc.getIssuedDate(),
+                expiry,
+                doc.getStorageKey(),
+                doc.getReviewStatus(),
+                doc.getReviewNote(),
+                expiringSoon,
+                expired,
+                expiry == null ? -1 : days
+        );
+    }
+
+    public static PartnerDtos.FlightPermitInfoResponse toFlightPermitResponse(PartnerDocument doc, LocalDate today) {
+        LocalDate expiry = doc.getExpiryDate();
+        long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
+        boolean expired = (expiry != null && expiry.isBefore(today)) || doc.getReviewStatus() == DocumentReviewStatus.EXPIRED;
+        boolean expiringSoon = !expired && expiry != null && days <= EXPIRY_WARNING_DAYS;
+        return new PartnerDtos.FlightPermitInfoResponse(
+                doc.getId(),
+                doc.getDocumentNo(),
                 expiry,
                 doc.getStorageKey(),
                 doc.getReviewStatus(),
@@ -500,6 +571,27 @@ public class PartnerService {
 
         validatePrivateKycDocument(userId, req.licenseStorageKey(), "INVALID_LICENSE_DOCUMENT",
                 "Ảnh giấy phép điều khiển không hợp lệ hoặc không thuộc tài khoản của bạn.");
+
+        if (hasFlightPermitFields(req)) {
+            if (req.flightPermitNo() == null || req.flightPermitNo().isBlank()
+                    || req.flightPermitExpiryDate() == null
+                    || req.flightPermitStorageKey() == null || req.flightPermitStorageKey().isBlank()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "FLIGHT_PERMIT_INCOMPLETE",
+                        "Khi khai báo giấy phép bay, vui lòng nhập đầy đủ số giấy phép bay, ngày hết hạn và ảnh đính kèm."
+                );
+            }
+            if (!req.flightPermitExpiryDate().isAfter(today)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "FLIGHT_PERMIT_EXPIRED",
+                        "Giấy phép bay phải còn thời hạn hiệu lực."
+                );
+            }
+            validatePrivateKycDocument(userId, req.flightPermitStorageKey(), "INVALID_FLIGHT_PERMIT_DOCUMENT",
+                    "Ảnh giấy phép bay không hợp lệ hoặc không thuộc tài khoản của bạn.");
+        }
 
         if (req.serviceAreaGeojson() != null && !req.serviceAreaGeojson().isBlank()) {
             validateGeoJsonPolygon(req.serviceAreaGeojson());
@@ -633,7 +725,21 @@ public class PartnerService {
         return new ApiException(HttpStatus.NOT_FOUND, "PARTNER_NOT_FOUND", "Không tìm thấy hồ sơ đối tác.");
     }
 
+    private static boolean hasFlightPermitFields(PartnerDtos.SubmitFlightProfileRequest req) {
+        return (req.flightPermitNo() != null && !req.flightPermitNo().isBlank())
+                || req.flightPermitExpiryDate() != null
+                || (req.flightPermitStorageKey() != null && !req.flightPermitStorageKey().isBlank());
+    }
+
     public static ApiException droneNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "DRONE_NOT_FOUND", "Không tìm thấy thông tin drone.");
+    }
+
+    public static ApiException forbiddenDroneAccess() {
+        return new ApiException(
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN_DRONE_ACCESS",
+                "Bạn không có quyền truy cập hoặc chỉnh sửa thiết bị của đối tác khác."
+        );
     }
 }
