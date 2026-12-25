@@ -84,16 +84,25 @@ export const flightProfileSchema = z.object({
   baseLat: z
     .string()
     .trim()
-    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -90 && Number(v) <= 90, 'Vĩ độ phải từ -90 đến 90.'),
+    .min(1, 'Vui lòng chọn vị trí tâm trên bản đồ hoặc bấm Lấy vị trí hiện tại.')
+    .refine(
+      (v) => v.length > 0 && Number.isFinite(Number(v)) && Number(v) >= -90 && Number(v) <= 90,
+      'Vĩ độ phải từ -90 đến 90.',
+    ),
   baseLng: z
     .string()
     .trim()
-    .refine((v) => !Number.isNaN(Number(v)) && Number(v) >= -180 && Number(v) <= 180, 'Kinh độ phải từ -180 đến 180.'),
+    .min(1, 'Vui lòng chọn vị trí tâm trên bản đồ hoặc bấm Lấy vị trí hiện tại.')
+    .refine(
+      (v) => v.length > 0 && Number.isFinite(Number(v)) && Number(v) >= -180 && Number(v) <= 180,
+      'Kinh độ phải từ -180 đến 180.',
+    ),
   serviceRadiusKm: z
     .string()
     .trim()
+    .min(1, 'Vui lòng nhập bán kính phục vụ (km).')
     .refine(
-      (v) => !Number.isNaN(Number(v)) && Number(v) > 0 && Number(v) <= 300,
+      (v) => v.length > 0 && Number.isFinite(Number(v)) && Number(v) >= 0.1 && Number(v) <= 300,
       'Bán kính phục vụ phải từ 0.1 đến 300 km.',
     ),
   serviceAreaGeojson: z.string().trim().max(20000).optional(),

@@ -26,6 +26,7 @@ import {
   fetchMyPartnerProfile,
   updatePartnerDrone,
 } from '../../api/partner';
+import { DatePickerField } from '../../components/DatePickerField';
 import { AgriColors } from '../../constants/theme';
 import {
   pickAndUploadKycDocument,
@@ -73,11 +74,11 @@ export default function DroneFormScreen() {
   } = useForm<DroneFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      brand: 'DJI',
+      brand: '',
       modelName: '',
       serialNumber: '',
       registrationNo: '',
-      registrationExpiryDate: '2028-12-31',
+      registrationExpiryDate: '',
       registrationDocKey: '',
       nickname: '',
       maxTakeoffWeightKg: '',
@@ -96,7 +97,7 @@ export default function DroneFormScreen() {
       modelName: d.modelName,
       serialNumber: d.serialNumber,
       registrationNo: d.registrationNo ?? '',
-      registrationExpiryDate: d.registrationExpiryDate ?? '2028-12-31',
+      registrationExpiryDate: d.registrationExpiryDate ?? '',
       registrationDocKey: d.registrationDocKey ?? '',
       nickname: d.nickname ?? '',
       maxTakeoffWeightKg: d.maxTakeoffWeightKg != null ? String(d.maxTakeoffWeightKg) : '',
@@ -322,20 +323,19 @@ export default function DroneFormScreen() {
               </FormField>
 
               <FormField
-                label="Ngày hết hạn giấy đăng ký (NĂM-THÁNG-NGÀY) *"
+                label="Ngày hết hạn giấy đăng ký *"
                 error={errors.registrationExpiryDate?.message}
               >
                 <Controller
                   control={control}
                   name="registrationExpiryDate"
-                  render={({ field: { onChange, onBlur, value } }) => (
-                    <TextInput
-                      style={styles.input}
-                      placeholder="2028-12-31"
-                      placeholderTextColor="#9CA3AF"
+                  render={({ field: { onChange, value } }) => (
+                    <DatePickerField
                       value={value}
-                      onBlur={onBlur}
-                      onChangeText={onChange}
+                      onChange={onChange}
+                      placeholder="Chọn ngày hết hạn giấy đăng ký"
+                      minimumDate={new Date()}
+                      modalTitle="Ngày hết hạn giấy đăng ký"
                     />
                   )}
                 />

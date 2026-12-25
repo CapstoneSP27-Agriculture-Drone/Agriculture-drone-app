@@ -31,7 +31,11 @@ import { fetchMyUser } from '../../api/user';
 import { DatePickerField } from '../../components/DatePickerField';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
-import { ServiceAreaMapPicker } from '../../components/partner/ServiceAreaMapPicker';
+import {
+  buildCirclePolygonGeoJson,
+  isGeneratedCircleGeoJson,
+  ServiceAreaMapPicker,
+} from '../../components/partner/ServiceAreaMapPicker';
 import { pickAndUploadKycDocument, type PickSource } from '../../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import {
@@ -94,16 +98,16 @@ export default function FlightProfileScreen() {
     defaultValues: {
       displayName: '',
       contactPhone: '',
-      dateOfBirth: '1998-01-01',
+      dateOfBirth: '',
       licenseNo: '',
       licenseClass: 'EQUIPMENT_CONTROL',
       licenseIssuedDate: '',
-      licenseExpiryDate: '2028-12-31',
+      licenseExpiryDate: '',
       licenseStorageKey: '',
       issuingAuthority: '',
-      baseLat: '10.0452',
-      baseLng: '105.7469',
-      serviceRadiusKm: '30',
+      baseLat: '',
+      baseLng: '',
+      serviceRadiusKm: '',
       serviceAreaGeojson: '',
       province: '',
       addressText: '',
@@ -113,22 +117,110 @@ export default function FlightProfileScreen() {
     },
   });
 
+  const reverseFillLocationText = async (lat: number, lng: number, overwriteExisting: boolean) => {
+    try {
+      let nextProvince = '';
+      let nextAddress = '';
+
+      if (Platform.OS !== 'web') {
+        const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+        const first = places[0];
+        if (first) {
+          nextProvince = (first.region || first.city || '').trim();
+          const parts = [first.street, first.district || first.subregion, first.city]
+            .map((p) => (p ? p.trim() : ''))
+            .filter(Boolean);
+          nextAddress = Array.from(new Set(parts)).join(', ');
+        }
+      }
+
+      if (!nextProvince || !nextAddress) {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=vi`,
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            address?: Record<string, string | undefined>;
+          };
+          const addr = data.address ?? {};
+          nextProvince =
+            nextProvince ||
+            (addr.city || addr.state || addr.province || addr.county || '').trim();
+          const addrParts = [
+            addr.road,
+            addr.suburb || addr.quarter || addr.village || addr.town,
+            addr.city_district || addr.district || addr.county,
+          ]
+            .map((p) => (p ? p.trim() : ''))
+            .filter(Boolean);
+          nextAddress = nextAddress || Array.from(new Set(addrParts)).join(', ');
+        }
+      }
+
+      const currentProvince = (watch('province') ?? '').trim();
+      const currentAddress = (watch('addressText') ?? '').trim();
+      if (nextProvince && (overwriteExisting || !currentProvince)) {
+        setValue('province', nextProvince, { shouldValidate: true });
+      }
+      if (nextAddress && (overwriteExisting || !currentAddress)) {
+        setValue('addressText', nextAddress, { shouldValidate: true });
+      }
+    } catch {
+      // Không chặn luồng nếu không tra cứu ngược được tên địa danh
+    }
+  };
+
   useEffect(() => {
     if (!existing) return;
+    if (!existing.registered) {
+      reset({
+        displayName: existing.displayName ?? meQuery.data?.fullName ?? '',
+        contactPhone: existing.contactPhone ?? meQuery.data?.phone ?? '',
+        dateOfBirth: '',
+        licenseNo: '',
+        licenseClass: 'EQUIPMENT_CONTROL',
+        licenseIssuedDate: '',
+        licenseExpiryDate: '',
+        licenseStorageKey: '',
+        issuingAuthority: '',
+        baseLat: '',
+        baseLng: '',
+        serviceRadiusKm: '',
+        serviceAreaGeojson: '',
+        province: existing.province ?? meQuery.data?.province ?? '',
+        addressText: existing.addressText ?? meQuery.data?.addressText ?? '',
+        flightPermitNo: '',
+        flightPermitExpiryDate: '',
+        flightPermitStorageKey: '',
+      });
+      return;
+    }
+
+    const savedCustomGeo =
+      existing.serviceAreaGeojson &&
+      !isGeneratedCircleGeoJson(
+        existing.serviceAreaGeojson,
+        existing.baseLat,
+        existing.baseLng,
+        existing.serviceRadiusKm,
+      )
+        ? existing.serviceAreaGeojson
+        : '';
+
     reset({
       displayName: existing.displayName ?? '',
       contactPhone: existing.contactPhone ?? '',
-      dateOfBirth: existing.dateOfBirth ?? '1998-01-01',
+      dateOfBirth: existing.dateOfBirth ?? '',
       licenseNo: existing.license?.documentNo ?? '',
       licenseClass: existing.license?.licenseClass ?? 'EQUIPMENT_CONTROL',
       licenseIssuedDate: existing.license?.issuedDate ?? '',
-      licenseExpiryDate: existing.license?.expiryDate ?? '2028-12-31',
+      licenseExpiryDate: existing.license?.expiryDate ?? '',
       licenseStorageKey: existing.license?.storageKey ?? '',
       issuingAuthority: existing.license?.issuingAuthority ?? '',
-      baseLat: existing.baseLat != null ? String(existing.baseLat) : '10.0452',
-      baseLng: existing.baseLng != null ? String(existing.baseLng) : '105.7469',
-      serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '30',
-      serviceAreaGeojson: existing.serviceAreaGeojson ?? '',
+      baseLat: existing.baseLat != null ? String(existing.baseLat) : '',
+      baseLng: existing.baseLng != null ? String(existing.baseLng) : '',
+      serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '',
+      serviceAreaGeojson: savedCustomGeo,
       province: existing.province ?? '',
       addressText: existing.addressText ?? '',
       flightPermitNo: existing.flightPermit?.documentNo ?? '',
@@ -152,6 +244,12 @@ export default function FlightProfileScreen() {
       const permitNo = values.flightPermitNo?.trim() || null;
       const permitExp = values.flightPermitExpiryDate?.trim() || null;
       const permitKey = values.flightPermitStorageKey?.trim() || null;
+      const latNum = Number(values.baseLat);
+      const lngNum = Number(values.baseLng);
+      const radiusNum = Number(values.serviceRadiusKm);
+      const customGeo = values.serviceAreaGeojson?.trim() || null;
+      const effectiveGeoJson = customGeo ?? buildCirclePolygonGeoJson(latNum, lngNum, radiusNum);
+
       const payload = {
         displayName: values.displayName.trim(),
         contactPhone: values.contactPhone.trim(),
@@ -162,10 +260,10 @@ export default function FlightProfileScreen() {
         licenseExpiryDate: values.licenseExpiryDate.trim(),
         licenseStorageKey: values.licenseStorageKey.trim(),
         issuingAuthority: values.issuingAuthority?.trim() || null,
-        baseLat: Number(values.baseLat),
-        baseLng: Number(values.baseLng),
-        serviceRadiusKm: Number(values.serviceRadiusKm),
-        serviceAreaGeojson: values.serviceAreaGeojson?.trim() || null,
+        baseLat: latNum,
+        baseLng: lngNum,
+        serviceRadiusKm: radiusNum,
+        serviceAreaGeojson: effectiveGeoJson,
         province: values.province?.trim() || null,
         addressText: values.addressText?.trim() || null,
         flightPermitNo: permitNo,
@@ -234,6 +332,7 @@ export default function FlightProfileScreen() {
       });
       setValue('baseLat', pos.coords.latitude.toFixed(6), { shouldValidate: true });
       setValue('baseLng', pos.coords.longitude.toFixed(6), { shouldValidate: true });
+      void reverseFillLocationText(pos.coords.latitude, pos.coords.longitude, true);
       Toast.show({
         type: 'success',
         text1: 'Đã lấy tọa độ GPS',
@@ -702,14 +801,15 @@ export default function FlightProfileScreen() {
               </View>
 
               <ServiceAreaMapPicker
-                baseLat={Number(baseLatStr)}
-                baseLng={Number(baseLngStr)}
-                radiusKm={Number(radiusStr) || 30}
+                baseLat={baseLatStr.trim().length > 0 && Number.isFinite(Number(baseLatStr)) ? Number(baseLatStr) : null}
+                baseLng={baseLngStr.trim().length > 0 && Number.isFinite(Number(baseLngStr)) ? Number(baseLngStr) : null}
+                radiusKm={radiusStr.trim().length > 0 && Number.isFinite(Number(radiusStr)) ? Number(radiusStr) : null}
                 geojson={serviceAreaGeojson || null}
                 onChangeArea={({ baseLat, baseLng, geojson }) => {
                   setValue('baseLat', baseLat.toFixed(6), { shouldValidate: true });
                   setValue('baseLng', baseLng.toFixed(6), { shouldValidate: true });
                   setValue('serviceAreaGeojson', geojson ?? '', { shouldValidate: true });
+                  void reverseFillLocationText(baseLat, baseLng, false);
                 }}
               />
 
@@ -722,7 +822,7 @@ export default function FlightProfileScreen() {
                       render={({ field: { onChange, onBlur, value } }) => (
                         <TextInput
                           style={styles.input}
-                          placeholder="10.0452"
+                          placeholder="Chọn từ Bản đồ / GPS"
                           placeholderTextColor="#9CA3AF"
                           keyboardType="decimal-pad"
                           value={value}
@@ -742,7 +842,7 @@ export default function FlightProfileScreen() {
                       render={({ field: { onChange, onBlur, value } }) => (
                         <TextInput
                           style={styles.input}
-                          placeholder="105.7469"
+                          placeholder="Chọn từ Bản đồ / GPS"
                           placeholderTextColor="#9CA3AF"
                           keyboardType="decimal-pad"
                           value={value}
@@ -762,7 +862,7 @@ export default function FlightProfileScreen() {
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
                       style={styles.input}
-                      placeholder="30"
+                      placeholder="Nhập bán kính (ví dụ: 20)"
                       placeholderTextColor="#9CA3AF"
                       keyboardType="decimal-pad"
                       value={value}
@@ -780,7 +880,7 @@ export default function FlightProfileScreen() {
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
                       style={styles.input}
-                      placeholder="Cần Thơ"
+                      placeholder="Tự động điền theo GPS hoặc tự nhập"
                       placeholderTextColor="#9CA3AF"
                       value={value ?? ''}
                       onBlur={onBlur}

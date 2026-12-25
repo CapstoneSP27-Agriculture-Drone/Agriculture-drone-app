@@ -263,6 +263,8 @@ class PartnerRegistrationFlowTest {
         assertThat(submitted.registered()).isTrue();
         assertThat(submitted.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(submitted.verificationStatus()).isEqualTo(VerificationStatus.PENDING);
+        assertThat(submitted.serviceAreaGeojson()).isNotBlank();
+        assertThat(submitted.serviceAreaGeojson()).startsWith("{\"type\":\"Polygon\",\"coordinates\":[[");
         assertThat(submitted.eligibleForOrders()).isFalse();
         assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
 

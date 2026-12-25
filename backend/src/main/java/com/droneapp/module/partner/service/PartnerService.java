@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -143,6 +144,13 @@ public class PartnerService {
             }
         }
 
+        String resolvedServiceAreaGeoJson = resolveServiceAreaGeoJson(
+                request.baseLat(),
+                request.baseLng(),
+                request.serviceRadiusKm(),
+                request.serviceAreaGeojson()
+        );
+
         profile.submitFlightProfile(
                 request.displayName(),
                 request.contactPhone(),
@@ -150,7 +158,7 @@ public class PartnerService {
                 request.baseLat(),
                 request.baseLng(),
                 request.serviceRadiusKm(),
-                request.serviceAreaGeojson(),
+                resolvedServiceAreaGeoJson,
                 request.province(),
                 request.addressText(),
                 now
@@ -404,6 +412,13 @@ public class PartnerService {
                 && licenseValid
                 && hasApprovedActiveDrone;
 
+        String effectiveServiceAreaGeoJson = resolveServiceAreaGeoJson(
+                profile.getBaseLat(),
+                profile.getBaseLng(),
+                profile.getServiceRadiusKm(),
+                profile.getServiceAreaGeojson()
+        );
+
         return new PartnerDtos.PartnerMeResponse(
                 true,
                 partnerId,
@@ -413,7 +428,7 @@ public class PartnerService {
                 profile.getBaseLat(),
                 profile.getBaseLng(),
                 profile.getServiceRadiusKm(),
-                profile.getServiceAreaGeojson(),
+                effectiveServiceAreaGeoJson,
                 profile.getProvince(),
                 profile.getAddressText(),
                 profile.getVerificationStatus(),
@@ -650,6 +665,51 @@ public class PartnerService {
         if (!StorageKeys.isKycKeyOf(userId, key) || !storage.exists(ObjectStorage.Visibility.PRIVATE, key)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, errorCode, message);
         }
+    }
+
+    private String resolveServiceAreaGeoJson(Double baseLat, Double baseLng, BigDecimal serviceRadiusKm,
+                                             String rawGeoJson) {
+        if (rawGeoJson != null && !rawGeoJson.isBlank()) {
+            return rawGeoJson.strip();
+        }
+        if (baseLat == null || baseLng == null || serviceRadiusKm == null
+                || serviceRadiusKm.doubleValue() <= 0) {
+            return null;
+        }
+        return buildCirclePolygonGeoJson(baseLat, baseLng, serviceRadiusKm.doubleValue());
+    }
+
+    /**
+     * Quy đổi hình tròn (Tâm + Bán kính km) sang GeoJSON Polygon chuẩn RFC 7946 (32 cạnh khép kín),
+     * đảm bảo serviceAreaGeojson không bao giờ bị null khi đối tác chọn theo bán kính.
+     */
+    public static String buildCirclePolygonGeoJson(double centerLat, double centerLng, double radiusKm) {
+        final int segments = 32;
+        final double earthRadiusKm = 6371.0088;
+        double latRad = Math.toRadians(centerLat);
+        double cosLat = Math.max(0.01, Math.cos(latRad));
+        double angularDist = radiusKm / earthRadiusKm;
+
+        StringBuilder sb = new StringBuilder(640);
+        sb.append("{\"type\":\"Polygon\",\"coordinates\":[[");
+        double firstLat = 0;
+        double firstLng = 0;
+        for (int i = 0; i < segments; i++) {
+            double bearing = (2.0 * Math.PI * i) / segments;
+            double dLat = Math.toDegrees(angularDist * Math.cos(bearing));
+            double dLng = Math.toDegrees((angularDist * Math.sin(bearing)) / cosLat);
+            double ptLat = Math.max(-89.9999, Math.min(89.9999, centerLat + dLat));
+            double ptLng = Math.max(-179.9999, Math.min(179.9999, centerLng + dLng));
+            if (i == 0) {
+                firstLat = ptLat;
+                firstLng = ptLng;
+            } else {
+                sb.append(',');
+            }
+            sb.append('[').append(String.format(Locale.US, "%.6f,%.6f", ptLng, ptLat)).append(']');
+        }
+        sb.append(",[").append(String.format(Locale.US, "%.6f,%.6f", firstLng, firstLat)).append("]]]}");
+        return sb.toString();
     }
 
     private void validateGeoJsonPolygon(String rawGeoJson) {

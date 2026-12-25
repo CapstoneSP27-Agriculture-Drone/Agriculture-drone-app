@@ -67,6 +67,7 @@ export default function RootLayout() {
                   <Stack.Screen name="partner/flight-profile" />
                   <Stack.Screen name="partner/drone-list" />
                   <Stack.Screen name="partner/drone-form" />
+                  <Stack.Screen name="garden/garden-form" />
                 </Stack>
                 <StatusBar style="auto" />
                 <Toast />
