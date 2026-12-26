@@ -47,6 +47,7 @@ export default function TabsLayout() {
         name="map"
         options={{
           title: 'Ruộng',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons
               name="map-outline"

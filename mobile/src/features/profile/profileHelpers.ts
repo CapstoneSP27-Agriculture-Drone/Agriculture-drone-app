@@ -71,9 +71,9 @@ export function resolveKycBadge(status?: KycStatus): StatusBadgeStyle {
     case 'APPROVED':
       return {
         label: 'Đã xác thực',
-        bg: '#ECFDF5',
-        text: '#047857',
-        dotColor: '#10B981',
+        bg: '#F0FDFA',
+        text: '#0F766E',
+        dotColor: '#2DD4BF',
       };
     case 'PENDING':
       return {
@@ -106,9 +106,9 @@ export function resolvePartnerBadge(
     case 'ACTIVE':
       return {
         label: 'Đang hoạt động',
-        bg: '#ECFDF5',
-        text: '#047857',
-        dotColor: '#10B981',
+        bg: '#F0FDFA',
+        text: '#0F766E',
+        dotColor: '#2DD4BF',
       };
     case 'SUBMITTED':
       return {

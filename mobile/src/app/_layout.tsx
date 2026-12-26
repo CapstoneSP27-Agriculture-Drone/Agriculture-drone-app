@@ -62,9 +62,12 @@ export default function RootLayout() {
                   <Stack.Screen name="(auth)" />
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="weather" />
+                  <Stack.Screen name="profile-edit" />
                   <Stack.Screen name="kyc" />
                   <Stack.Screen name="partner/flight-profile" />
+                  <Stack.Screen name="partner/drone-list" />
                   <Stack.Screen name="partner/drone-form" />
+                  <Stack.Screen name="garden/garden-form" />
                 </Stack>
                 <StatusBar style="auto" />
                 <Toast />

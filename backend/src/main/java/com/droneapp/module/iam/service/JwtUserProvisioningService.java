@@ -60,6 +60,12 @@ public class JwtUserProvisioningService {
 
         String fullName = extractFullName(jwt);
         Role role = isBootstrapAdminPhone(normalizedPhone) ? Role.ADMIN : Role.FARMER;
+        if (role == Role.ADMIN && (fullName == null || fullName.isBlank()) && bootstrapAdmin != null) {
+            String configuredName = bootstrapAdmin.fullName();
+            if (configuredName != null && !configuredName.isBlank()) {
+                fullName = configuredName.strip();
+            }
+        }
 
         User created = new User(id, role, fullName, normalizedPhone, email, now);
         created.recordLogin(now);

@@ -1,6 +1,7 @@
 package com.droneapp.module.iam.service;
 
 import com.droneapp.module.iam.dto.KycDtos;
+import com.droneapp.module.iam.dto.UserProfileDtos;
 import com.droneapp.module.iam.dto.UserResponse;
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.KycStatus;
@@ -12,11 +13,13 @@ import com.droneapp.module.partner.repository.PartnerProfileRepository;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.storage.ObjectStorage;
 import com.droneapp.shared.storage.StorageKeys;
+import com.droneapp.shared.util.PhoneNumbers;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -51,13 +54,64 @@ public class UserService {
     }
 
     @Transactional
-    public UserResponse updateProfile(UUID id, String fullName, String email,
-                                      String avatarUrl, String province, String addressText) {
-        var user = users.lockById(id).orElseThrow(UserService::notFound);
+    public UserResponse updateProfile(UUID id, UserProfileDtos.UpdateProfileRequest request) {
+        UUID userId = Objects.requireNonNull(id);
+        var user = users.lockById(userId).orElseThrow(UserService::notFound);
         if (!user.isActive()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "This account is locked.");
+            throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản đã bị khóa.");
         }
-        user.updateProfile(fullName, email, avatarUrl, province, addressText);
+
+        String nextPhone;
+        if (request.phone() == null) {
+            nextPhone = user.getPhone();
+        } else if (request.phone().isBlank()) {
+            nextPhone = null;
+        } else {
+            nextPhone = PhoneNumbers.toE164(request.phone().strip());
+            users.findByPhoneAndDeletedAtIsNull(nextPhone).ifPresent(existing -> {
+                if (!existing.getId().equals(userId)) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "DUPLICATE_PHONE",
+                            "Số điện thoại này đã được liên kết với một tài khoản khác.");
+                }
+            });
+        }
+
+        String nextEmail;
+        if (request.email() == null) {
+            nextEmail = user.getEmail();
+        } else if (request.email().isBlank()) {
+            nextEmail = null;
+        } else {
+            nextEmail = request.email().strip().toLowerCase(Locale.ROOT);
+            users.findByEmailIgnoreCaseAndDeletedAtIsNull(nextEmail).ifPresent(existing -> {
+                if (!existing.getId().equals(userId)) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "DUPLICATE_EMAIL",
+                            "Địa chỉ email này đã được liên kết với một tài khoản khác.");
+                }
+            });
+        }
+
+        if (nextPhone == null && nextEmail == null) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "CONTACT_REQUIRED",
+                    "Hồ sơ phải có ít nhất Số điện thoại hoặc Email liên hệ.");
+        }
+
+        String nextAvatarUrl = request.avatarUrl() == null ? user.getAvatarUrl() : request.avatarUrl();
+
+        user.updateProfile(
+                request.fullName(),
+                nextPhone,
+                nextEmail,
+                nextAvatarUrl,
+                request.province(),
+                request.addressText(),
+                clock.instant());
         return toResponse(user);
     }
 

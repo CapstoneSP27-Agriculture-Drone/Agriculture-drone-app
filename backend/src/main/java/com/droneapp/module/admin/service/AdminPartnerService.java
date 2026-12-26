@@ -129,6 +129,10 @@ public class AdminPartnerService {
                 .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
                         partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
                 .orElse(null);
+        PartnerDocument permitDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.OTHER)
+                .orElse(null);
 
         if (request.decision() == ReviewDecision.APPROVED) {
             if (licenseDoc == null) {
@@ -156,6 +160,10 @@ public class AdminPartnerService {
             profile.approve(admin, request.reason(), now);
             licenseDoc.approve(admin, request.reason(), now);
             documents.save(licenseDoc);
+            if (permitDoc != null && (permitDoc.getExpiryDate() == null || !permitDoc.getExpiryDate().isBefore(today))) {
+                permitDoc.approve(admin, request.reason(), now);
+                documents.save(permitDoc);
+            }
 
             recordAudit(admin, "PARTNER_APPROVED", "PARTNER_PROFILE", partnerId,
                     oldState,
@@ -173,6 +181,10 @@ public class AdminPartnerService {
             if (licenseDoc != null) {
                 licenseDoc.reject(admin, reason, now);
                 documents.save(licenseDoc);
+            }
+            if (permitDoc != null) {
+                permitDoc.reject(admin, reason, now);
+                documents.save(permitDoc);
             }
 
             recordAudit(admin, "PARTNER_REJECTED", "PARTNER_PROFILE", partnerId,

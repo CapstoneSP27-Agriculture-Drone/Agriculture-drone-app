@@ -31,6 +31,11 @@ import { fetchMyUser } from '../../api/user';
 import { DatePickerField } from '../../components/DatePickerField';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
+import {
+  buildCirclePolygonGeoJson,
+  isGeneratedCircleGeoJson,
+  ServiceAreaMapPicker,
+} from '../../components/partner/ServiceAreaMapPicker';
 import { pickAndUploadKycDocument, type PickSource } from '../../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import {
@@ -44,6 +49,7 @@ export default function FlightProfileScreen() {
   const queryClient = useQueryClient();
 
   const [uploadingLicense, setUploadingLicense] = useState(false);
+  const [uploadingPermit, setUploadingPermit] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [licensePreviewUri, setLicensePreviewUri] = useState<string | null>(null);
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
@@ -92,38 +98,134 @@ export default function FlightProfileScreen() {
     defaultValues: {
       displayName: '',
       contactPhone: '',
-      dateOfBirth: '1998-01-01',
+      dateOfBirth: '',
       licenseNo: '',
       licenseClass: 'EQUIPMENT_CONTROL',
       licenseIssuedDate: '',
-      licenseExpiryDate: '2028-12-31',
+      licenseExpiryDate: '',
       licenseStorageKey: '',
       issuingAuthority: '',
-      baseLat: '10.0452',
-      baseLng: '105.7469',
-      serviceRadiusKm: '30',
+      baseLat: '',
+      baseLng: '',
+      serviceRadiusKm: '',
+      serviceAreaGeojson: '',
       province: '',
       addressText: '',
+      flightPermitNo: '',
+      flightPermitExpiryDate: '',
+      flightPermitStorageKey: '',
     },
   });
 
+  const reverseFillLocationText = async (lat: number, lng: number, overwriteExisting: boolean) => {
+    try {
+      let nextProvince = '';
+      let nextAddress = '';
+
+      if (Platform.OS !== 'web') {
+        const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+        const first = places[0];
+        if (first) {
+          nextProvince = (first.region || first.city || '').trim();
+          const parts = [first.street, first.district || first.subregion, first.city]
+            .map((p) => (p ? p.trim() : ''))
+            .filter(Boolean);
+          nextAddress = Array.from(new Set(parts)).join(', ');
+        }
+      }
+
+      if (!nextProvince || !nextAddress) {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=vi`,
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            address?: Record<string, string | undefined>;
+          };
+          const addr = data.address ?? {};
+          nextProvince =
+            nextProvince ||
+            (addr.city || addr.state || addr.province || addr.county || '').trim();
+          const addrParts = [
+            addr.road,
+            addr.suburb || addr.quarter || addr.village || addr.town,
+            addr.city_district || addr.district || addr.county,
+          ]
+            .map((p) => (p ? p.trim() : ''))
+            .filter(Boolean);
+          nextAddress = nextAddress || Array.from(new Set(addrParts)).join(', ');
+        }
+      }
+
+      const currentProvince = (watch('province') ?? '').trim();
+      const currentAddress = (watch('addressText') ?? '').trim();
+      if (nextProvince && (overwriteExisting || !currentProvince)) {
+        setValue('province', nextProvince, { shouldValidate: true });
+      }
+      if (nextAddress && (overwriteExisting || !currentAddress)) {
+        setValue('addressText', nextAddress, { shouldValidate: true });
+      }
+    } catch {
+      // Không chặn luồng nếu không tra cứu ngược được tên địa danh
+    }
+  };
+
   useEffect(() => {
     if (!existing) return;
+    if (!existing.registered) {
+      reset({
+        displayName: existing.displayName ?? meQuery.data?.fullName ?? '',
+        contactPhone: existing.contactPhone ?? meQuery.data?.phone ?? '',
+        dateOfBirth: '',
+        licenseNo: '',
+        licenseClass: 'EQUIPMENT_CONTROL',
+        licenseIssuedDate: '',
+        licenseExpiryDate: '',
+        licenseStorageKey: '',
+        issuingAuthority: '',
+        baseLat: '',
+        baseLng: '',
+        serviceRadiusKm: '',
+        serviceAreaGeojson: '',
+        province: existing.province ?? meQuery.data?.province ?? '',
+        addressText: existing.addressText ?? meQuery.data?.addressText ?? '',
+        flightPermitNo: '',
+        flightPermitExpiryDate: '',
+        flightPermitStorageKey: '',
+      });
+      return;
+    }
+
+    const savedCustomGeo =
+      existing.serviceAreaGeojson &&
+      !isGeneratedCircleGeoJson(
+        existing.serviceAreaGeojson,
+        existing.baseLat,
+        existing.baseLng,
+        existing.serviceRadiusKm,
+      )
+        ? existing.serviceAreaGeojson
+        : '';
+
     reset({
       displayName: existing.displayName ?? '',
       contactPhone: existing.contactPhone ?? '',
-      dateOfBirth: existing.dateOfBirth ?? '1998-01-01',
+      dateOfBirth: existing.dateOfBirth ?? '',
       licenseNo: existing.license?.documentNo ?? '',
       licenseClass: existing.license?.licenseClass ?? 'EQUIPMENT_CONTROL',
       licenseIssuedDate: existing.license?.issuedDate ?? '',
-      licenseExpiryDate: existing.license?.expiryDate ?? '2028-12-31',
+      licenseExpiryDate: existing.license?.expiryDate ?? '',
       licenseStorageKey: existing.license?.storageKey ?? '',
       issuingAuthority: existing.license?.issuingAuthority ?? '',
-      baseLat: existing.baseLat != null ? String(existing.baseLat) : '10.0452',
-      baseLng: existing.baseLng != null ? String(existing.baseLng) : '105.7469',
-      serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '30',
+      baseLat: existing.baseLat != null ? String(existing.baseLat) : '',
+      baseLng: existing.baseLng != null ? String(existing.baseLng) : '',
+      serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '',
+      serviceAreaGeojson: savedCustomGeo,
       province: existing.province ?? '',
       addressText: existing.addressText ?? '',
+      flightPermitNo: existing.flightPermit?.documentNo ?? '',
+      flightPermitExpiryDate: existing.flightPermit?.expiryDate ?? '',
+      flightPermitStorageKey: existing.flightPermit?.storageKey ?? '',
     });
 
     let active = true;
@@ -139,6 +241,15 @@ export default function FlightProfileScreen() {
 
   const submitMutation = useMutation({
     mutationFn: async (values: FlightProfileFormValues) => {
+      const permitNo = values.flightPermitNo?.trim() || null;
+      const permitExp = values.flightPermitExpiryDate?.trim() || null;
+      const permitKey = values.flightPermitStorageKey?.trim() || null;
+      const latNum = Number(values.baseLat);
+      const lngNum = Number(values.baseLng);
+      const radiusNum = Number(values.serviceRadiusKm);
+      const customGeo = values.serviceAreaGeojson?.trim() || null;
+      const effectiveGeoJson = customGeo ?? buildCirclePolygonGeoJson(latNum, lngNum, radiusNum);
+
       const payload = {
         displayName: values.displayName.trim(),
         contactPhone: values.contactPhone.trim(),
@@ -149,11 +260,15 @@ export default function FlightProfileScreen() {
         licenseExpiryDate: values.licenseExpiryDate.trim(),
         licenseStorageKey: values.licenseStorageKey.trim(),
         issuingAuthority: values.issuingAuthority?.trim() || null,
-        baseLat: Number(values.baseLat),
-        baseLng: Number(values.baseLng),
-        serviceRadiusKm: Number(values.serviceRadiusKm),
+        baseLat: latNum,
+        baseLng: lngNum,
+        serviceRadiusKm: radiusNum,
+        serviceAreaGeojson: effectiveGeoJson,
         province: values.province?.trim() || null,
         addressText: values.addressText?.trim() || null,
+        flightPermitNo: permitNo,
+        flightPermitExpiryDate: permitExp,
+        flightPermitStorageKey: permitKey,
       };
       return isRegistered ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
     },
@@ -217,6 +332,7 @@ export default function FlightProfileScreen() {
       });
       setValue('baseLat', pos.coords.latitude.toFixed(6), { shouldValidate: true });
       setValue('baseLng', pos.coords.longitude.toFixed(6), { shouldValidate: true });
+      void reverseFillLocationText(pos.coords.latitude, pos.coords.longitude, true);
       Toast.show({
         type: 'success',
         text1: 'Đã lấy tọa độ GPS',
@@ -233,8 +349,36 @@ export default function FlightProfileScreen() {
     }
   };
 
+  const handleUploadFlightPermit = async (source: PickSource) => {
+    try {
+      setUploadingPermit(true);
+      const uploaded = await pickAndUploadKycDocument(source);
+      if (uploaded) {
+        setValue('flightPermitStorageKey', uploaded.remoteValue, { shouldValidate: true });
+        Toast.show({
+          type: 'success',
+          text1: 'Đã tải ảnh giấy phép bay',
+          text2: 'Tệp đã được lưu an toàn trong kho bảo mật.',
+        });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Tải ảnh thất bại',
+        text2: extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép bay lên máy chủ.'),
+      });
+    } finally {
+      setUploadingPermit(false);
+    }
+  };
+
   const selectedClass = watch('licenseClass');
   const licenseKey = watch('licenseStorageKey');
+  const flightPermitKey = watch('flightPermitStorageKey');
+  const baseLatStr = watch('baseLat');
+  const baseLngStr = watch('baseLng');
+  const radiusStr = watch('serviceRadiusKm');
+  const serviceAreaGeojson = watch('serviceAreaGeojson');
   const today = new Date();
 
   if (meQuery.isLoading || !isKycApproved) {
@@ -537,10 +681,111 @@ export default function FlightProfileScreen() {
               </FormField>
             </View>
 
-            {/* Nhóm 3: Khu vực phục vụ */}
+            {/* Nhóm 3: Giấy phép bay (nếu có / tùy chọn) */}
             <View style={styles.card}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>3. Khu vực phục vụ</Text>
+                <Text style={styles.sectionTitle}>3. Giấy phép bay (nếu có)</Text>
+                {flightPermitKey || watch('flightPermitNo') || watch('flightPermitExpiryDate') ? (
+                  <Pressable
+                    onPress={() => {
+                      setValue('flightPermitNo', '', { shouldValidate: true });
+                      setValue('flightPermitExpiryDate', '', { shouldValidate: true });
+                      setValue('flightPermitStorageKey', '', { shouldValidate: true });
+                    }}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.clearOptionalText}>Xóa mục này</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={styles.optionalSubtitle}>
+                Không bắt buộc khi mới đăng ký. Nếu đã được cấp giấy phép bay cho khu vực hoạt động, vui lòng đính kèm để quản trị viên đối chiếu nhanh hơn.
+              </Text>
+
+              <FormField label="Số giấy phép bay" error={errors.flightPermitNo?.message}>
+                <Controller
+                  control={control}
+                  name="flightPermitNo"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ví dụ: GPB-TC-2026-0045"
+                      placeholderTextColor="#9CA3AF"
+                      autoCapitalize="characters"
+                      value={value ?? ''}
+                      onBlur={onBlur}
+                      onChangeText={onChange}
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ngày hết hạn giấy phép bay"
+                error={errors.flightPermitExpiryDate?.message}
+              >
+                <Controller
+                  control={control}
+                  name="flightPermitExpiryDate"
+                  render={({ field: { onChange, value } }) => (
+                    <DatePickerField
+                      value={value ?? ''}
+                      onChange={onChange}
+                      placeholder="Chọn ngày hết hạn giấy phép bay"
+                      minimumDate={today}
+                      allowClear
+                      modalTitle="Ngày hết hạn giấy phép bay"
+                    />
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                label="Ảnh giấy phép bay"
+                error={errors.flightPermitStorageKey?.message}
+              >
+                <View style={styles.uploadBox}>
+                  <View style={styles.uploadStatusRow}>
+                    <Ionicons
+                      name={flightPermitKey ? 'checkmark-circle' : 'document-outline'}
+                      size={20}
+                      color={flightPermitKey ? AgriColors.primary : UI.color.textSubtle}
+                    />
+                    <Text style={styles.uploadStatusText} numberOfLines={1}>
+                      {flightPermitKey ? 'Đã đính kèm ảnh giấy phép bay' : 'Chưa tải ảnh giấy phép bay'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.uploadActions}>
+                    <Pressable
+                      disabled={uploadingPermit}
+                      onPress={() => void handleUploadFlightPermit('camera')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="camera-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Chụp ảnh</Text>
+                    </Pressable>
+
+                    <Pressable
+                      disabled={uploadingPermit}
+                      onPress={() => void handleUploadFlightPermit('library')}
+                      style={styles.uploadBtn}
+                    >
+                      <Ionicons name="images-outline" size={17} color={UI.color.text} />
+                      <Text style={styles.uploadBtnText}>Thư viện</Text>
+                    </Pressable>
+                  </View>
+                  {uploadingPermit ? (
+                    <ActivityIndicator size="small" color={AgriColors.primary} />
+                  ) : null}
+                </View>
+              </FormField>
+            </View>
+
+            {/* Nhóm 4: Khu vực phục vụ */}
+            <View style={styles.card}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>4. Khu vực phục vụ</Text>
                 <Pressable
                   disabled={locatingGps}
                   onPress={() => void handleUseCurrentGps()}
@@ -555,6 +800,19 @@ export default function FlightProfileScreen() {
                 </Pressable>
               </View>
 
+              <ServiceAreaMapPicker
+                baseLat={baseLatStr.trim().length > 0 && Number.isFinite(Number(baseLatStr)) ? Number(baseLatStr) : null}
+                baseLng={baseLngStr.trim().length > 0 && Number.isFinite(Number(baseLngStr)) ? Number(baseLngStr) : null}
+                radiusKm={radiusStr.trim().length > 0 && Number.isFinite(Number(radiusStr)) ? Number(radiusStr) : null}
+                geojson={serviceAreaGeojson || null}
+                onChangeArea={({ baseLat, baseLng, geojson }) => {
+                  setValue('baseLat', baseLat.toFixed(6), { shouldValidate: true });
+                  setValue('baseLng', baseLng.toFixed(6), { shouldValidate: true });
+                  setValue('serviceAreaGeojson', geojson ?? '', { shouldValidate: true });
+                  void reverseFillLocationText(baseLat, baseLng, false);
+                }}
+              />
+
               <View style={styles.twoCol}>
                 <View style={styles.col}>
                   <FormField label="Vĩ độ tâm *" error={errors.baseLat?.message}>
@@ -564,7 +822,7 @@ export default function FlightProfileScreen() {
                       render={({ field: { onChange, onBlur, value } }) => (
                         <TextInput
                           style={styles.input}
-                          placeholder="10.0452"
+                          placeholder="Chọn từ Bản đồ / GPS"
                           placeholderTextColor="#9CA3AF"
                           keyboardType="decimal-pad"
                           value={value}
@@ -584,7 +842,7 @@ export default function FlightProfileScreen() {
                       render={({ field: { onChange, onBlur, value } }) => (
                         <TextInput
                           style={styles.input}
-                          placeholder="105.7469"
+                          placeholder="Chọn từ Bản đồ / GPS"
                           placeholderTextColor="#9CA3AF"
                           keyboardType="decimal-pad"
                           value={value}
@@ -604,7 +862,7 @@ export default function FlightProfileScreen() {
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
                       style={styles.input}
-                      placeholder="30"
+                      placeholder="Nhập bán kính (ví dụ: 20)"
                       placeholderTextColor="#9CA3AF"
                       keyboardType="decimal-pad"
                       value={value}
@@ -622,7 +880,7 @@ export default function FlightProfileScreen() {
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
                       style={styles.input}
-                      placeholder="Cần Thơ"
+                      placeholder="Tự động điền theo GPS hoặc tự nhập"
                       placeholderTextColor="#9CA3AF"
                       value={value ?? ''}
                       onBlur={onBlur}
@@ -651,11 +909,11 @@ export default function FlightProfileScreen() {
             </View>
 
             <Pressable
-              disabled={submitMutation.isPending || uploadingLicense}
+              disabled={submitMutation.isPending || uploadingLicense || uploadingPermit}
               onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
               style={({ pressed }) => [
                 styles.submitBtn,
-                (submitMutation.isPending || uploadingLicense) && styles.submitBtnDisabled,
+                (submitMutation.isPending || uploadingLicense || uploadingPermit) && styles.submitBtnDisabled,
                 pressed && styles.submitBtnPressed,
               ]}
             >
@@ -807,6 +1065,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#111827',
+  },
+  optionalSubtitle: {
+    fontSize: 12,
+    color: UI.color.textSubtle,
+    lineHeight: 17,
+  },
+  clearOptionalText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: UI.color.danger,
   },
   fieldWrap: {
     gap: 5,

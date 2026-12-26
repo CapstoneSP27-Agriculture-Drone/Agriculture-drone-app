@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -92,6 +93,7 @@ public class PartnerService {
                     null,
                     false,
                     null,
+                    null,
                     List.of(),
                     List.of()
             );
@@ -142,6 +144,13 @@ public class PartnerService {
             }
         }
 
+        String resolvedServiceAreaGeoJson = resolveServiceAreaGeoJson(
+                request.baseLat(),
+                request.baseLng(),
+                request.serviceRadiusKm(),
+                request.serviceAreaGeojson()
+        );
+
         profile.submitFlightProfile(
                 request.displayName(),
                 request.contactPhone(),
@@ -149,7 +158,7 @@ public class PartnerService {
                 request.baseLat(),
                 request.baseLng(),
                 request.serviceRadiusKm(),
-                request.serviceAreaGeojson(),
+                resolvedServiceAreaGeoJson,
                 request.province(),
                 request.addressText(),
                 now
@@ -190,6 +199,38 @@ public class PartnerService {
         }
         documents.save(licenseDoc);
 
+        if (hasFlightPermitFields(request)) {
+            PartnerDocument permitDoc = documents
+                    .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                            userId, PartnerDocumentType.OTHER)
+                    .orElse(null);
+            if (permitDoc == null) {
+                permitDoc = new PartnerDocument(
+                        profile,
+                        user,
+                        PartnerDocumentType.OTHER,
+                        request.flightPermitNo(),
+                        null,
+                        null,
+                        null,
+                        request.flightPermitExpiryDate(),
+                        request.flightPermitStorageKey(),
+                        now
+                );
+            } else {
+                permitDoc.resubmit(
+                        request.flightPermitNo(),
+                        null,
+                        null,
+                        null,
+                        request.flightPermitExpiryDate(),
+                        request.flightPermitStorageKey(),
+                        now
+                );
+            }
+            documents.save(permitDoc);
+        }
+
         return toPartnerMeResponse(profile);
     }
 
@@ -207,8 +248,12 @@ public class PartnerService {
     public PartnerDtos.DroneResponse getMyDrone(Actor actor, UUID droneId) {
         UUID userId = Objects.requireNonNull(actor.userId());
         requireRegisteredPartner(userId);
-        Drone drone = drones.findByIdAndPartnerUserIdAndDeletedAtIsNull(Objects.requireNonNull(droneId), userId)
+        Drone drone = drones.findById(Objects.requireNonNull(droneId))
+                .filter(d -> d.getDeletedAt() == null)
                 .orElseThrow(PartnerService::droneNotFound);
+        if (!drone.getPartner().getUserId().equals(userId)) {
+            throw forbiddenDroneAccess();
+        }
         return toDroneResponse(drone, currentDate());
     }
 
@@ -276,9 +321,11 @@ public class PartnerService {
                         userId, PartnerDocumentType.UAV_PILOT_LICENSE)
                 .orElseThrow(PartnerService::partnerProfileRequired);
 
-        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId))
+                .filter(d -> d.getDeletedAt() == null)
+                .orElseThrow(PartnerService::droneNotFound);
         if (!drone.getPartner().getUserId().equals(userId)) {
-            throw droneNotFound();
+            throw forbiddenDroneAccess();
         }
 
         Instant now = clock.instant();
@@ -316,6 +363,12 @@ public class PartnerService {
                 .orElse(null);
         PartnerDtos.LicenseInfoResponse licenseDto = licenseDoc == null ? null : toLicenseResponse(licenseDoc, today);
 
+        PartnerDocument permitDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        partnerId, PartnerDocumentType.OTHER)
+                .orElse(null);
+        PartnerDtos.FlightPermitInfoResponse permitDto = permitDoc == null ? null : toFlightPermitResponse(permitDoc, today);
+
         List<PartnerDtos.DroneResponse> droneDtos = drones
                 .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId)
                 .stream()
@@ -328,6 +381,13 @@ public class PartnerService {
                 warnings.add("Giấy phép điều khiển drone đã hết hạn vào ngày " + licenseDto.expiryDate() + ".");
             } else if (licenseDto.expiringSoon()) {
                 warnings.add("Giấy phép điều khiển drone sẽ hết hạn sau " + licenseDto.daysUntilExpiry() + " ngày.");
+            }
+        }
+        if (permitDto != null) {
+            if (permitDto.expired()) {
+                warnings.add("Giấy phép bay đã hết hạn vào ngày " + permitDto.expiryDate() + ".");
+            } else if (permitDto.expiringSoon()) {
+                warnings.add("Giấy phép bay sẽ hết hạn sau " + permitDto.daysUntilExpiry() + " ngày.");
             }
         }
         for (var d : droneDtos) {
@@ -352,6 +412,13 @@ public class PartnerService {
                 && licenseValid
                 && hasApprovedActiveDrone;
 
+        String effectiveServiceAreaGeoJson = resolveServiceAreaGeoJson(
+                profile.getBaseLat(),
+                profile.getBaseLng(),
+                profile.getServiceRadiusKm(),
+                profile.getServiceAreaGeojson()
+        );
+
         return new PartnerDtos.PartnerMeResponse(
                 true,
                 partnerId,
@@ -361,7 +428,7 @@ public class PartnerService {
                 profile.getBaseLat(),
                 profile.getBaseLng(),
                 profile.getServiceRadiusKm(),
-                profile.getServiceAreaGeojson(),
+                effectiveServiceAreaGeoJson,
                 profile.getProvince(),
                 profile.getAddressText(),
                 profile.getVerificationStatus(),
@@ -371,6 +438,7 @@ public class PartnerService {
                 profile.getVerifiedAt(),
                 eligible,
                 licenseDto,
+                permitDto,
                 droneDtos,
                 warnings
         );
@@ -387,6 +455,24 @@ public class PartnerService {
                 doc.getLicenseClass(),
                 doc.getIssuingAuthority(),
                 doc.getIssuedDate(),
+                expiry,
+                doc.getStorageKey(),
+                doc.getReviewStatus(),
+                doc.getReviewNote(),
+                expiringSoon,
+                expired,
+                expiry == null ? -1 : days
+        );
+    }
+
+    public static PartnerDtos.FlightPermitInfoResponse toFlightPermitResponse(PartnerDocument doc, LocalDate today) {
+        LocalDate expiry = doc.getExpiryDate();
+        long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
+        boolean expired = (expiry != null && expiry.isBefore(today)) || doc.getReviewStatus() == DocumentReviewStatus.EXPIRED;
+        boolean expiringSoon = !expired && expiry != null && days <= EXPIRY_WARNING_DAYS;
+        return new PartnerDtos.FlightPermitInfoResponse(
+                doc.getId(),
+                doc.getDocumentNo(),
                 expiry,
                 doc.getStorageKey(),
                 doc.getReviewStatus(),
@@ -501,6 +587,27 @@ public class PartnerService {
         validatePrivateKycDocument(userId, req.licenseStorageKey(), "INVALID_LICENSE_DOCUMENT",
                 "Ảnh giấy phép điều khiển không hợp lệ hoặc không thuộc tài khoản của bạn.");
 
+        if (hasFlightPermitFields(req)) {
+            if (req.flightPermitNo() == null || req.flightPermitNo().isBlank()
+                    || req.flightPermitExpiryDate() == null
+                    || req.flightPermitStorageKey() == null || req.flightPermitStorageKey().isBlank()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "FLIGHT_PERMIT_INCOMPLETE",
+                        "Khi khai báo giấy phép bay, vui lòng nhập đầy đủ số giấy phép bay, ngày hết hạn và ảnh đính kèm."
+                );
+            }
+            if (!req.flightPermitExpiryDate().isAfter(today)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "FLIGHT_PERMIT_EXPIRED",
+                        "Giấy phép bay phải còn thời hạn hiệu lực."
+                );
+            }
+            validatePrivateKycDocument(userId, req.flightPermitStorageKey(), "INVALID_FLIGHT_PERMIT_DOCUMENT",
+                    "Ảnh giấy phép bay không hợp lệ hoặc không thuộc tài khoản của bạn.");
+        }
+
         if (req.serviceAreaGeojson() != null && !req.serviceAreaGeojson().isBlank()) {
             validateGeoJsonPolygon(req.serviceAreaGeojson());
         }
@@ -558,6 +665,51 @@ public class PartnerService {
         if (!StorageKeys.isKycKeyOf(userId, key) || !storage.exists(ObjectStorage.Visibility.PRIVATE, key)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, errorCode, message);
         }
+    }
+
+    private String resolveServiceAreaGeoJson(Double baseLat, Double baseLng, BigDecimal serviceRadiusKm,
+                                             String rawGeoJson) {
+        if (rawGeoJson != null && !rawGeoJson.isBlank()) {
+            return rawGeoJson.strip();
+        }
+        if (baseLat == null || baseLng == null || serviceRadiusKm == null
+                || serviceRadiusKm.doubleValue() <= 0) {
+            return null;
+        }
+        return buildCirclePolygonGeoJson(baseLat, baseLng, serviceRadiusKm.doubleValue());
+    }
+
+    /**
+     * Quy đổi hình tròn (Tâm + Bán kính km) sang GeoJSON Polygon chuẩn RFC 7946 (32 cạnh khép kín),
+     * đảm bảo serviceAreaGeojson không bao giờ bị null khi đối tác chọn theo bán kính.
+     */
+    public static String buildCirclePolygonGeoJson(double centerLat, double centerLng, double radiusKm) {
+        final int segments = 32;
+        final double earthRadiusKm = 6371.0088;
+        double latRad = Math.toRadians(centerLat);
+        double cosLat = Math.max(0.01, Math.cos(latRad));
+        double angularDist = radiusKm / earthRadiusKm;
+
+        StringBuilder sb = new StringBuilder(640);
+        sb.append("{\"type\":\"Polygon\",\"coordinates\":[[");
+        double firstLat = 0;
+        double firstLng = 0;
+        for (int i = 0; i < segments; i++) {
+            double bearing = (2.0 * Math.PI * i) / segments;
+            double dLat = Math.toDegrees(angularDist * Math.cos(bearing));
+            double dLng = Math.toDegrees((angularDist * Math.sin(bearing)) / cosLat);
+            double ptLat = Math.max(-89.9999, Math.min(89.9999, centerLat + dLat));
+            double ptLng = Math.max(-179.9999, Math.min(179.9999, centerLng + dLng));
+            if (i == 0) {
+                firstLat = ptLat;
+                firstLng = ptLng;
+            } else {
+                sb.append(',');
+            }
+            sb.append('[').append(String.format(Locale.US, "%.6f,%.6f", ptLng, ptLat)).append(']');
+        }
+        sb.append(",[").append(String.format(Locale.US, "%.6f,%.6f", firstLng, firstLat)).append("]]]}");
+        return sb.toString();
     }
 
     private void validateGeoJsonPolygon(String rawGeoJson) {
@@ -633,7 +785,21 @@ public class PartnerService {
         return new ApiException(HttpStatus.NOT_FOUND, "PARTNER_NOT_FOUND", "Không tìm thấy hồ sơ đối tác.");
     }
 
+    private static boolean hasFlightPermitFields(PartnerDtos.SubmitFlightProfileRequest req) {
+        return (req.flightPermitNo() != null && !req.flightPermitNo().isBlank())
+                || req.flightPermitExpiryDate() != null
+                || (req.flightPermitStorageKey() != null && !req.flightPermitStorageKey().isBlank());
+    }
+
     public static ApiException droneNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "DRONE_NOT_FOUND", "Không tìm thấy thông tin drone.");
+    }
+
+    public static ApiException forbiddenDroneAccess() {
+        return new ApiException(
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN_DRONE_ACCESS",
+                "Bạn không có quyền truy cập hoặc chỉnh sửa thiết bị của đối tác khác."
+        );
     }
 }

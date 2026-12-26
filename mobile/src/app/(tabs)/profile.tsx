@@ -31,6 +31,7 @@ import {
   resolveRoleLabel,
   type StatusBadgeStyle,
 } from '../../features/profile/profileHelpers';
+import { formatPhoneForDisplay } from '../../features/profile/schema';
 
 const SUPPORT_EMAIL = 'support@agridrone.vn';
 const SCREEN_BG = '#F6F7F9';
@@ -85,6 +86,9 @@ export default function ProfileTab() {
   const roleLabel = resolveRoleLabel(me?.role);
   const kycBadge = resolveKycBadge(me?.kycStatus);
   const partnerBadge = resolvePartnerBadge(partner?.stateLabel);
+  const displayPhone = formatPhoneForDisplay(me?.phone || user?.phone);
+  const displayEmail = me?.email || user?.email || '';
+  const contactSummary = [displayPhone, displayEmail, me?.province].filter(Boolean).join(' • ');
 
   const showComingSoon = useCallback((featureName?: string) => {
     Toast.show({
@@ -146,7 +150,7 @@ export default function ProfileTab() {
       router.push('/(auth)/login');
       return;
     }
-    setEditNameVisible(true);
+    router.push('/profile-edit' as never);
   }, [isAuthenticated, router]);
 
   const handlePressPartnerEntry = useCallback(() => {
@@ -154,7 +158,7 @@ export default function ProfileTab() {
       Toast.show({
         type: 'info',
         text1: 'Chưa thể đăng ký đối tác bay',
-        text2: 'Hãy vui lòng xác minh danh tính trước khi trở thành đối tác nhé!',
+        text2: 'Vui lòng xác thực căn cước công dân trước khi trở thành đối tác bay.',
       });
       return;
     }
@@ -222,7 +226,7 @@ export default function ProfileTab() {
         style={[styles.headerGradientWrap, { height: headerGradientHeight }]}
       >
         <LinearGradient
-          colors={['#E2F6EF', '#F3F7EC', '#FBF5E8']}
+          colors={['#CCFBF1', '#F0FDFA', '#FBF5E8']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0.35 }}
           style={styles.headerGradientFill}
@@ -263,7 +267,7 @@ export default function ProfileTab() {
         {/* Top-right action toolbar */}
         <View style={styles.topToolbar}>
           <Pressable
-            onPress={() => showComingSoon('Quét mã QR')}
+            onPress={() => showComingSoon('Quét mã')}
             accessibilityRole="button"
             accessibilityLabel="Quét mã"
             style={({ pressed }) => [
@@ -295,12 +299,20 @@ export default function ProfileTab() {
             {isAuthenticated ? (
               <>
                 <Menu.Item
+                  leadingIcon="card-account-details-outline"
+                  onPress={() => {
+                    setSettingsMenuVisible(false);
+                    router.push('/profile-edit' as never);
+                  }}
+                  title="Cập nhật hồ sơ & liên hệ"
+                />
+                <Menu.Item
                   leadingIcon="account-edit-outline"
                   onPress={() => {
                     setSettingsMenuVisible(false);
                     setEditNameVisible(true);
                   }}
-                  title="Chỉnh sửa thông tin"
+                  title="Đổi nhanh tên hiển thị"
                 />
                 <Menu.Item
                   leadingIcon="logout"
@@ -324,12 +336,12 @@ export default function ProfileTab() {
           </Menu>
         </View>
 
-        {/* User info row: Avatar + Display Name + QR icon */}
+        {/* User info row: Avatar + Display Name + Edit icon */}
         <Pressable
           onPress={handlePressUserHeader}
           accessibilityRole="button"
           accessibilityLabel={
-            isAuthenticated ? 'Chỉnh sửa thông tin tài khoản' : 'Đăng nhập tài khoản'
+            isAuthenticated ? 'Xem và chỉnh sửa hồ sơ cá nhân' : 'Đăng nhập tài khoản'
           }
           style={({ pressed }) => [
             styles.userRow,
@@ -341,7 +353,7 @@ export default function ProfileTab() {
               <Image source={{ uri: me.avatarUrl }} style={styles.avatarImage} />
             ) : (
               <View style={styles.avatarPlaceholder}>
-                <Ionicons name="person" size={28} color="#9CA3AF" />
+                <Ionicons name="person" size={28} color={AgriColors.primary} />
               </View>
             )}
           </View>
@@ -350,14 +362,22 @@ export default function ProfileTab() {
             <Text style={styles.displayName} numberOfLines={1}>
               {isAuthenticated ? displayName : 'Đăng nhập / Đăng ký'}
             </Text>
-            {!isAuthenticated ? (
+            {isAuthenticated ? (
               <Text style={styles.loginHint} numberOfLines={1}>
-                Chạm để đăng nhập tài khoản AgriDrone
+                {contactSummary || 'Chạm để bổ sung số điện thoại & địa chỉ liên hệ'}
               </Text>
-            ) : null}
+            ) : (
+              <Text style={styles.loginHint} numberOfLines={1}>
+                Chạm để đăng nhập tài khoản
+              </Text>
+            )}
           </View>
 
-          <Ionicons name="qr-code-outline" size={20} color="#9CA3AF" />
+          <Ionicons
+            name={isAuthenticated ? 'create-outline' : 'chevron-forward'}
+            size={20}
+            color={AgriColors.primary}
+          />
         </Pressable>
 
         {/* Role header & 3-column activity statistics */}
@@ -392,13 +412,40 @@ export default function ProfileTab() {
           </View>
         </View>
 
-        {/* KYC & Partner verification card (authenticated users) */}
+        {/* Personal profile, KYC & Partner verification card */}
         {isAuthenticated ? (
           <View style={styles.whiteCard}>
             <Pressable
+              onPress={() => router.push('/profile-edit' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Thông tin hồ sơ và liên hệ"
+              style={({ pressed }) => [
+                styles.featureRow,
+                pressed ? styles.rowPressedBg : null,
+              ]}
+            >
+              <View style={styles.featureIconCircle}>
+                <Ionicons name="person-circle-outline" size={21} color={AgriColors.primary} />
+              </View>
+              <View style={styles.featureTextCol}>
+                <View style={styles.featureTitleRow}>
+                  <Text style={styles.featureTitle}>Thông tin hồ sơ & liên hệ</Text>
+                </View>
+                <Text style={styles.featureSubtitle} numberOfLines={2}>
+                  {displayPhone
+                    ? `SĐT: ${displayPhone}${me?.addressText ? ` • ${me.addressText}` : me?.province ? ` • ${me.province}` : ''}`
+                    : 'Chưa có số điện thoại hoặc địa chỉ liên hệ — chạm để cập nhật'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+            </Pressable>
+
+            <View style={styles.rowDivider} />
+
+            <Pressable
               onPress={() => router.push('/kyc' as never)}
               accessibilityRole="button"
-              accessibilityLabel="Xác thực CCCD"
+              accessibilityLabel="Xác thực căn cước công dân"
               style={({ pressed }) => [
                 styles.featureRow,
                 pressed ? styles.rowPressedBg : null,
@@ -409,7 +456,7 @@ export default function ProfileTab() {
               </View>
               <View style={styles.featureTextCol}>
                 <View style={styles.featureTitleRow}>
-                  <Text style={styles.featureTitle}>Xác thực CCCD (KYC)</Text>
+                  <Text style={styles.featureTitle}>Xác thực danh tính (CCCD)</Text>
                   <StatusPill badge={kycBadge} />
                 </View>
                 <Text
@@ -448,7 +495,7 @@ export default function ProfileTab() {
                 </View>
                 <Text style={styles.featureSubtitle} numberOfLines={2}>
                   {partner?.registered
-                    ? 'Quản lý hồ sơ năng lực, chứng chỉ phi công & thiết bị bay'
+                    ? 'Quản lý hồ sơ năng lực, giấy phép bay & thiết bị máy bay'
                     : 'Đăng ký hồ sơ bay để nhận đơn dịch vụ phun rải nông nghiệp'}
                 </Text>
               </View>
@@ -469,7 +516,7 @@ export default function ProfileTab() {
             <View style={styles.featureTextCol}>
               <Text style={styles.featureTitle}>Đăng nhập để mở đầy đủ tính năng</Text>
               <Text style={styles.featureSubtitle}>
-                Xác thực CCCD, quản lý ruộng vườn và đăng ký trở thành đối tác bay.
+                Cập nhật hồ sơ, xác thực căn cước và đăng ký trở thành đối tác bay.
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
@@ -509,7 +556,27 @@ export default function ProfileTab() {
         </View>
 
         {/* Sign Out button card */}
-
+        {isAuthenticated ? (
+          <Pressable
+            disabled={signingOut}
+            onPress={() => {
+              void handleSignOut();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Đăng xuất"
+            style={({ pressed }) => [
+              styles.signOutCard,
+              pressed ? styles.pressedOpacity : null,
+              signingOut ? styles.disabledOpacity : null,
+            ]}
+          >
+            {signingOut ? (
+              <ActivityIndicator size="small" color="#DC2626" />
+            ) : (
+              <Text style={styles.signOutText}>Đăng xuất</Text>
+            )}
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       <EditNameModal
@@ -586,6 +653,8 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 29,
     backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#2DD4BF',
     padding: 2,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
@@ -601,7 +670,7 @@ const styles = StyleSheet.create({
   avatarPlaceholder: {
     flex: 1,
     borderRadius: 27,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#F0FDFA',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -619,7 +688,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.robotoRegular,
     fontSize: 12,
     lineHeight: 16,
-    color: '#6B7280',
+    color: '#4B5563',
     marginTop: 2,
   },
   statsSection: {
@@ -630,7 +699,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.robotoBold,
     fontSize: 15,
     lineHeight: 20,
-    color: '#1F2937',
+    color: '#0F766E',
     marginBottom: 12,
   },
   statsRow: {
@@ -652,7 +721,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.robotoBold,
     fontSize: 23,
     lineHeight: 28,
-    color: '#111827',
+    color: '#0F766E',
   },
   statUnit: {
     fontFamily: FontFamilies.robotoRegular,

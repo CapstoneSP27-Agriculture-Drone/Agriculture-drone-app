@@ -45,6 +45,7 @@ export function EditNameModal({
     mutationFn: (trimmedName: string) =>
       updateMyProfile({
         fullName: trimmedName,
+        phone: me?.phone ?? undefined,
         email: me?.email ?? undefined,
         avatarUrl: me?.avatarUrl ?? undefined,
         province: me?.province ?? undefined,

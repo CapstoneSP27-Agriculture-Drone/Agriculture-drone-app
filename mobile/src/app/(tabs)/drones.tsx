@@ -167,6 +167,13 @@ export default function DronesTab() {
       onPress: openFlightProfile,
     },
     {
+      id: 'partner-drone-list',
+      iconName: 'list-outline',
+      title: `Danh sách máy bay (${drones.length})`,
+      description: 'Xem trạng thái phê duyệt, lý do từ chối và gửi lại hồ sơ từng máy bay',
+      onPress: () => router.push('/partner/drone-list' as never),
+    },
+    {
       id: 'device-information',
       iconName: 'hardware-chip-outline',
       title: 'Thông tin thiết bị',

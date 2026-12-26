@@ -109,6 +109,7 @@ public class SecurityConfig {
                 .httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/pricing",
                                 "/uploads/**", "/api/v1/uploads/**", "/api/v1/ping").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/ping", "/uploads/**", "/api/v1/uploads/**").permitAll()

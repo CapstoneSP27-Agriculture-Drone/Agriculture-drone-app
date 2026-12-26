@@ -25,20 +25,21 @@ export interface UserResponse {
   createdAt: string;
 }
 
+export interface UpdateProfileRequest {
+  fullName: string;
+  phone?: string | null;
+  email?: string | null;
+  avatarUrl?: string | null;
+  province?: string | null;
+  addressText?: string | null;
+}
+
 export interface SubmitKycRequest {
   fullName: string;
   idNumber: string;
   idFrontKey: string;
   idBackKey: string;
   selfieKey: string;
-}
-
-export interface UpdateProfileRequest {
-  fullName: string;
-  email?: string | null;
-  avatarUrl?: string | null;
-  province?: string | null;
-  addressText?: string | null;
 }
 
 export async function fetchMyUser(): Promise<UserResponse> {
