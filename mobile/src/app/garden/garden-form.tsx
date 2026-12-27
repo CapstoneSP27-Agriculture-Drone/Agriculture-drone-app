@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -21,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { extractApiErrorMessage } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
@@ -41,6 +41,8 @@ import {
   type GardenPhotoItem,
   type LatLngPoint,
 } from '../../features/garden/types';
+import { pickAndUploadKycDocument } from '../../features/partner/imagePickerUpload';
+import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import { UI } from '../../ui/tokens';
 
 const CROP_GROUP_OPTIONS: CropGroup[] = [
@@ -189,6 +191,31 @@ export default function GardenFormScreen() {
     router.navigate('/(tabs)/map' as never);
   };
 
+  // Tải signed URL xem trước cho các ảnh thực địa đã lưu trên Supabase Storage
+  useEffect(() => {
+    let active = true;
+    const missingPreview = photos.filter((p) => !p.uri && p.storageKey);
+    if (missingPreview.length === 0) return;
+
+    void Promise.all(
+      missingPreview.map(async (p) => ({
+        id: p.id,
+        uri: await resolveKycPreviewUri(p.storageKey),
+      })),
+    ).then((resolved) => {
+      if (!active) return;
+      const byId = new Map(resolved.filter((r) => r.uri).map((r) => [r.id, r.uri!]));
+      if (byId.size === 0) return;
+      setPhotos((prev) =>
+        prev.map((item) => (byId.has(item.id) ? { ...item, uri: byId.get(item.id)! } : item)),
+      );
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [photos]);
+
   const handleCaptureFieldPhoto = async () => {
     if (vertices.length < 3) {
       Toast.show({
@@ -201,16 +228,6 @@ export default function GardenFormScreen() {
 
     try {
       setCapturingPhoto(true);
-      const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!camPerm.granted) {
-        Toast.show({
-          type: 'error',
-          text1: 'Chưa cấp quyền Camera',
-          text2: 'Theo quy định xác thực vườn, ảnh phải chụp trực tiếp từ Camera trong ứng dụng.',
-        });
-        return;
-      }
-
       const locPerm = await Location.requestForegroundPermissionsAsync();
       if (locPerm.status !== 'granted') {
         Toast.show({
@@ -221,12 +238,8 @@ export default function GardenFormScreen() {
         return;
       }
 
-      const captureResult = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.8,
-      });
-
-      if (captureResult.canceled || !captureResult.assets[0]) {
+      const uploaded = await pickAndUploadKycDocument('camera');
+      if (!uploaded) {
         return;
       }
 
@@ -247,18 +260,18 @@ export default function GardenFormScreen() {
         return;
       }
 
-      const inside =
-        photoLat != null && photoLng != null
-          ? isPointInsideOrNearPolygon(photoLat, photoLng, vertices)
-          : false;
+      void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
+      const inside = isPointInsideOrNearPolygon(photoLat, photoLng, vertices);
 
       const nextItem: GardenPhotoItem = {
         id: `photo-${Date.now()}`,
-        uri: captureResult.assets[0].uri,
+        storageKey: uploaded.remoteValue,
+        uri: uploaded.localUri,
         lat: photoLat,
         lng: photoLng,
         takenAt: new Date().toISOString(),
         insidePolygon: inside,
+        persisted: false,
       };
 
       setPhotos((prev) => [...prev, nextItem]);
@@ -272,15 +285,15 @@ export default function GardenFormScreen() {
       } else {
         Toast.show({
           type: 'success',
-          text1: 'Đã ghi nhận ảnh thực địa hợp lệ',
+          text1: 'Đã tải ảnh thực địa hợp lệ lên hệ thống',
           text2: `Tọa độ GPS (${photoLat.toFixed(4)}, ${photoLng.toFixed(4)}) nằm trong ranh ruộng.`,
         });
       }
-    } catch {
+    } catch (err) {
       Toast.show({
         type: 'error',
-        text1: 'Không thể chụp ảnh',
-        text2: 'Thiết bị hoặc trình duyệt hiện tại không mở được Camera trực tiếp.',
+        text1: 'Không thể chụp / tải ảnh thực địa',
+        text2: extractApiErrorMessage(err, 'Vui lòng kiểm tra Camera và kết nối máy chủ.'),
       });
     } finally {
       setCapturingPhoto(false);
@@ -367,6 +380,12 @@ export default function GardenFormScreen() {
           : 'Bạn có thể ra đồng chụp bổ sung ảnh GPS và gửi duyệt bất cứ lúc nào.',
       });
       router.navigate('/(tabs)/map' as never);
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: submitForReview ? 'Không thể gửi duyệt hồ sơ ruộng' : 'Lưu thửa ruộng thất bại',
+        text2: extractApiErrorMessage(err),
+      });
     } finally {
       setSubmittingMode(null);
     }
@@ -375,12 +394,20 @@ export default function GardenFormScreen() {
   const handleDelete = () => {
     if (!existing) return;
     const runDelete = async () => {
-      await deleteGarden(existing.id);
-      Toast.show({
-        type: 'success',
-        text1: 'Đã xóa thửa ruộng',
-      });
-      router.navigate('/(tabs)/map' as never);
+      try {
+        await deleteGarden(existing.id);
+        Toast.show({
+          type: 'success',
+          text1: 'Đã xóa thửa ruộng',
+        });
+        router.navigate('/(tabs)/map' as never);
+      } catch (err) {
+        Toast.show({
+          type: 'error',
+          text1: 'Không thể xóa thửa ruộng',
+          text2: extractApiErrorMessage(err),
+        });
+      }
     };
 
     if (Platform.OS === 'web') {

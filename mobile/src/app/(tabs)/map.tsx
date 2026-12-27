@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -71,9 +71,11 @@ export default function FieldManagementMapTab() {
   const [isDrawing, setIsDrawing] = useState(false);
   const [draftVertices, setDraftVertices] = useState<LatLngPoint[]>([]);
 
-  useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+  useFocusEffect(
+    useCallback(() => {
+      void hydrate(true);
+    }, [hydrate]),
+  );
 
   // Nếu từ màn hình form bấm "Vẽ lại ranh trên bản đồ" quay về tab Ruộng -> tự bật chế độ vẽ với các đỉnh hiện tại
   useEffect(() => {
