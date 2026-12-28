@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -31,6 +31,7 @@ import {
   calculatePolygonPerimeterM,
   evaluateAreaMismatch,
   formatAreaHaDisplay,
+  verticesToGeoJson,
 } from '../../features/garden/geoUtils';
 import {
   CROP_GROUP_LABELS,
@@ -52,6 +53,13 @@ const CROP_GROUP_OPTIONS: CropGroup[] = [
   'OTHER',
 ];
 
+function formatAreaForInput(areaHa: number): string {
+  if (!Number.isFinite(areaHa) || areaHa <= 0) {
+    return '';
+  }
+  return Number(areaHa.toFixed(4)).toString();
+}
+
 export default function GardenFormScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string; fromMap?: string }>();
@@ -59,7 +67,10 @@ export default function GardenFormScreen() {
 
   const gardens = useGardenStore((s) => s.gardens);
   const pendingDraftVertices = useGardenStore((s) => s.pendingDraftVertices);
-  const setPendingDraftVertices = useGardenStore((s) => s.setPendingDraftVertices);
+  const editingBoundaryGardenId = useGardenStore((s) => s.editingBoundaryGardenId);
+  const boundaryDraftRevision = useGardenStore((s) => s.boundaryDraftRevision);
+  const requestBoundaryRedraw = useGardenStore((s) => s.requestBoundaryRedraw);
+  const clearPendingDraftVertices = useGardenStore((s) => s.clearPendingDraftVertices);
   const upsertGarden = useGardenStore((s) => s.upsertGarden);
   const deleteGarden = useGardenStore((s) => s.deleteGarden);
 
@@ -74,22 +85,33 @@ export default function GardenFormScreen() {
     retry: false,
   });
 
+  const initialVertices = useMemo(() => {
+    const matchesTarget = existing
+      ? editingBoundaryGardenId === existing.id
+      : editingBoundaryGardenId === null;
+    if (matchesTarget && pendingDraftVertices.length >= 3) {
+      return pendingDraftVertices;
+    }
+    return existing?.vertices ?? [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [name, setName] = useState(existing?.name ?? '');
   const [cropGroup, setCropGroup] = useState<CropGroup>(existing?.cropGroup ?? 'RICE');
   const [cropType, setCropType] = useState(existing?.cropType ?? '');
-  const [declaredAreaStr, setDeclaredAreaStr] = useState(
-    existing ? String(existing.declaredAreaHa) : '',
-  );
+  const [declaredAreaStr, setDeclaredAreaStr] = useState(() => {
+    if (existing) {
+      return String(existing.declaredAreaHa);
+    }
+    return formatAreaForInput(calculatePolygonAreaHa(initialVertices));
+  });
+  const hasManualAreaEditRef = useRef(Boolean(existing));
+  const lastAppliedRevisionRef = useRef(boundaryDraftRevision);
   const [difficultTerrain, setDifficultTerrain] = useState(existing?.difficultTerrain ?? false);
   const [province, setProvince] = useState(existing?.province ?? '');
   const [addressText, setAddressText] = useState(existing?.addressText ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
-  const [vertices, setVertices] = useState<LatLngPoint[]>(() => {
-    if (pendingDraftVertices.length >= 3) {
-      return pendingDraftVertices;
-    }
-    return existing?.vertices ?? [];
-  });
+  const [vertices, setVertices] = useState<LatLngPoint[]>(initialVertices);
   const [photos, setPhotos] = useState<GardenPhotoItem[]>(existing?.photos ?? []);
 
   const [capturingPhoto, setCapturingPhoto] = useState(false);
@@ -97,16 +119,78 @@ export default function GardenFormScreen() {
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  // Cập nhật đỉnh ranh mới nếu người dùng vừa chỉnh lại ranh từ Tab Ruộng quay sang
+  // Chỉ cập nhật đa giác & diện tích tự động khi người dùng bấm "Áp dụng" ranh mới từ bản đồ
   useEffect(() => {
-    if (pendingDraftVertices.length >= 3) {
-      setVertices(pendingDraftVertices);
+    if (boundaryDraftRevision === lastAppliedRevisionRef.current) {
+      return;
     }
-  }, [pendingDraftVertices]);
+    const matchesTarget = existing
+      ? editingBoundaryGardenId === existing.id
+      : editingBoundaryGardenId === null;
+    if (!matchesTarget || pendingDraftVertices.length < 3) {
+      return;
+    }
+    lastAppliedRevisionRef.current = boundaryDraftRevision;
+
+    const prevGeoJson = verticesToGeoJson(vertices);
+    const nextGeoJson = verticesToGeoJson(pendingDraftVertices);
+    if (nextGeoJson !== prevGeoJson) {
+      setVertices(pendingDraftVertices);
+      hasManualAreaEditRef.current = false;
+    }
+  }, [boundaryDraftRevision, editingBoundaryGardenId, existing, pendingDraftVertices, vertices]);
 
   const measuredAreaHa = useMemo(() => calculatePolygonAreaHa(vertices), [vertices]);
   const perimeterM = useMemo(() => calculatePolygonPerimeterM(vertices), [vertices]);
   const centroid = useMemo(() => calculateCentroid(vertices), [vertices]);
+
+  // Tự động điền diện tích đo từ đa giác trên bản đồ nếu người dùng chưa sửa tay
+  useEffect(() => {
+    if (measuredAreaHa <= 0) return;
+    if (!hasManualAreaEditRef.current) {
+      setDeclaredAreaStr(formatAreaForInput(measuredAreaHa));
+      setFieldErrors((prev) => {
+        if (!prev.declaredArea) return prev;
+        const { declaredArea: _removed, ...rest } = prev;
+        return rest;
+      });
+    }
+  }, [measuredAreaHa]);
+
+  const handleChangeDeclaredArea = (text: string) => {
+    const sanitized = text.replace(/[^0-9.,]/g, '');
+    hasManualAreaEditRef.current = true;
+    setDeclaredAreaStr(sanitized);
+    if (fieldErrors.declaredArea) {
+      setFieldErrors((prev) => {
+        const { declaredArea: _removed, ...rest } = prev;
+        return rest;
+      });
+    }
+  };
+
+  const handleSyncAreaFromMap = () => {
+    if (measuredAreaHa <= 0) {
+      Toast.show({
+        type: 'info',
+        text1: 'Chưa có số đo từ bản đồ',
+        text2: 'Hãy vẽ ít nhất 3 góc ranh ruộng trên bản đồ vệ tinh trước.',
+      });
+      return;
+    }
+    hasManualAreaEditRef.current = false;
+    setDeclaredAreaStr(formatAreaForInput(measuredAreaHa));
+    setFieldErrors((prev) => {
+      if (!prev.declaredArea) return prev;
+      const { declaredArea: _removed, ...rest } = prev;
+      return rest;
+    });
+    Toast.show({
+      type: 'success',
+      text1: 'Đã đồng bộ diện tích theo bản đồ',
+      text2: `${measuredAreaHa.toFixed(3)} ha`,
+    });
+  };
 
   const declaredNum = Number(declaredAreaStr.replace(',', '.'));
   const mismatch = useMemo(
@@ -185,8 +269,37 @@ export default function GardenFormScreen() {
     [photos],
   );
 
+  const openRedrawMap = () => {
+    requestBoundaryRedraw(vertices, existing?.id ?? null);
+    router.navigate('/(tabs)/map' as never);
+  };
+
   const handleRedrawOnMap = () => {
-    setPendingDraftVertices(vertices, existing?.id ?? null);
+    const needsConfirm =
+      existing?.status === 'APPROVED' || existing?.status === 'PENDING_REVIEW';
+    if (!needsConfirm) {
+      openRedrawMap();
+      return;
+    }
+
+    const message = 'Vẽ lại ranh giới ruộng sẽ chuyển bản duyệt sang trạng thái chờ duyệt';
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined' || window.confirm(message)) {
+        openRedrawMap();
+      }
+      return;
+    }
+
+    Alert.alert('Xác nhận vẽ lại ranh', message, [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Đồng ý', onPress: openRedrawMap },
+    ]);
+  };
+
+  const handleCloseForm = () => {
+    if (!existing) {
+      clearPendingDraftVertices();
+    }
     router.navigate('/(tabs)/map' as never);
   };
 
@@ -397,7 +510,7 @@ export default function GardenFormScreen() {
       >
         <View style={styles.topBar}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleCloseForm}
             accessibilityRole="button"
             accessibilityLabel="Quay lại bản đồ ruộng"
             style={styles.iconBtn}
@@ -435,11 +548,6 @@ export default function GardenFormScreen() {
                 <Text style={[styles.statusHeaderBadge, { color: statusMeta.color }]}>
                   Trạng thái: {statusMeta.label}
                 </Text>
-                {existing.status === 'APPROVED' ? (
-                  <Text style={styles.statusHeaderNote}>
-                    Lưu ý: Nếu chỉnh sửa lại ranh giới, ruộng sẽ chuyển về Chờ duyệt lại.
-                  </Text>
-                ) : null}
               </View>
               {existing.status === 'REJECTED' && existing.rejectionReason ? (
                 <Text style={styles.rejectReasonBody}>
@@ -553,27 +661,33 @@ export default function GardenFormScreen() {
             </View>
 
             <View style={styles.fieldGroup}>
-              <View style={styles.labelWithActionRow}>
-                <Text style={styles.fieldLabel}>Diện tích khai báo (ha) *</Text>
+              <Text style={styles.fieldLabel}>Diện tích khai báo (ha) *</Text>
+              <View style={styles.areaInputRow}>
+                <TextInput
+                  style={[styles.input, styles.areaInputFlex]}
+                  placeholder="Tự điền từ bản đồ hoặc nhập (ha)"
+                  placeholderTextColor="#9CA3AF"
+                  keyboardType="decimal-pad"
+                  value={declaredAreaStr}
+                  onChangeText={handleChangeDeclaredArea}
+                />
                 {measuredAreaHa > 0 ? (
                   <Pressable
-                    onPress={() => setDeclaredAreaStr(String(measuredAreaHa))}
-                    hitSlop={8}
+                    onPress={handleSyncAreaFromMap}
+                    accessibilityRole="button"
+                    accessibilityLabel="Lấy lại diện tích đo từ bản đồ"
+                    style={({ pressed }) => [styles.syncAreaBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.fillMeasuredLink}>
-                      Lấy theo số đo ranh ({measuredAreaHa.toFixed(3)} ha)
-                    </Text>
+                    <Ionicons name="sync-outline" size={16} color={AgriColors.primary} />
+                    <Text style={styles.syncAreaBtnText}>Lấy theo bản đồ</Text>
                   </Pressable>
                 ) : null}
               </View>
-              <TextInput
-                style={styles.input}
-                placeholder="Nhập diện tích canh tác theo sổ / thực tế (ha)"
-                placeholderTextColor="#9CA3AF"
-                keyboardType="decimal-pad"
-                value={declaredAreaStr}
-                onChangeText={setDeclaredAreaStr}
-              />
+              {measuredAreaHa > 0 ? (
+                <Text style={styles.areaMeasureHint}>
+                  Số đo từ ranh bản đồ: {measuredAreaHa.toFixed(3)} ha
+                </Text>
+              ) : null}
               {fieldErrors.declaredArea ? (
                 <Text style={styles.errorText}>{fieldErrors.declaredArea}</Text>
               ) : null}
@@ -812,10 +926,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
-  statusHeaderNote: {
-    fontSize: 12,
-    color: '#0F766E',
-  },
   rejectReasonBody: {
     fontSize: 12,
     fontWeight: '600',
@@ -908,10 +1018,35 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1E293B',
   },
-  fillMeasuredLink: {
+  areaInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  areaInputFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
+  syncAreaBtn: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#2DD4BF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  syncAreaBtnText: {
     fontSize: 12,
     fontWeight: '700',
     color: AgriColors.primary,
+  },
+  areaMeasureHint: {
+    fontSize: 12,
+    color: '#64748B',
   },
   input: {
     minHeight: 46,
