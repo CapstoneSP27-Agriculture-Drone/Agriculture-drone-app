@@ -86,3 +86,8 @@ agridrone:
   bootstrap-admin:
     phone: ${BOOTSTRAP_ADMIN_PHONE:}
     full-name: ${BOOTSTRAP_ADMIN_NAME:AgriDrone Admin}
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    timeout: ${GEMINI_TIMEOUT:30s}

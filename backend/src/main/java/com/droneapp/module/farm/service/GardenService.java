@@ -187,7 +187,7 @@ public class GardenService {
                 boolean inside = GeoPolygonMath.isPointInsideOrNearPolygon(p.getLat(), p.getLng(), metrics.vertices());
                 p.updateInsidePolygon(inside);
             }
-            photos.saveAll(existingPhotos);
+            photos.saveAll(Objects.requireNonNull(existingPhotos));
         }
 
         // Quy tắc E4 Luồng 2: Khách sửa ranh hoặc vị trí của vườn đã APPROVED -> quay về PENDING_REVIEW
@@ -268,7 +268,7 @@ public class GardenService {
 
         // Kiểm tra tối thiểu 2 ảnh chụp Camera có GPS nằm trong ranh (E2 Luồng 2)
         List<GardenPhoto> fieldPhotos = photos.findByFieldIdAndDeletedAtIsNullOrderByCreatedAtAsc(field.getId());
-        long validInsidePhotos = fieldPhotos.stream().filter(GardenPhoto::isInsidePolygon).count();
+        long validInsidePhotos = fieldPhotos.stream().filter(p -> p.isInsidePolygon()).count();
         if (validInsidePhotos < MIN_GARDEN_PHOTOS) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -327,7 +327,7 @@ public class GardenService {
         List<GardenDtos.GardenPhotoResponse> photoDtos = photoEntities.stream()
                 .map(GardenService::toPhotoResponse)
                 .toList();
-        int validCount = (int) photoEntities.stream().filter(GardenPhoto::isInsidePolygon).count();
+        int validCount = (int) photoEntities.stream().filter(p -> p.isInsidePolygon()).count();
         User owner = field.getFarm().getFarmer();
 
         return new GardenDtos.GardenResponse(
@@ -388,7 +388,7 @@ public class GardenService {
     }
 
     private Field requireOwnedField(UUID userId, UUID gardenId) {
-        Field field = fields.findById(gardenId)
+        Field field = fields.findById(Objects.requireNonNull(gardenId))
                 .filter(f -> f.getDeletedAt() == null)
                 .orElseThrow(GardenService::gardenNotFound);
         if (!field.getFarm().getFarmer().getId().equals(userId)) {

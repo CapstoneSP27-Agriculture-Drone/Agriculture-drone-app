@@ -19,6 +19,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { extractKycDocumentAi } from '../../api/kycAi';
 import {
   createPartnerDrone,
   extractApiErrorMessage,
@@ -153,7 +154,28 @@ export default function DroneFormScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('registrationDocKey', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({ type: 'success', text1: 'Đã tải ảnh giấy chứng nhận đăng ký' });
+        Toast.show({ type: 'success', text1: 'Đã tải ảnh giấy đăng ký — Gemini AI đang quét OCR...' });
+        try {
+          const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'DRONE_REG');
+          if (!ocr.is_valid_format) {
+            Toast.show({
+              type: 'error',
+              text1: 'Ảnh giấy đăng ký Drone chưa đạt',
+              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy chứng nhận.',
+            });
+          } else {
+            if (ocr.document_number) setValue('registrationNo', ocr.document_number, { shouldValidate: true });
+            if (ocr.expiry_date) setValue('registrationExpiryDate', ocr.expiry_date, { shouldValidate: true });
+            if (ocr.drone_model) setValue('modelName', ocr.drone_model, { shouldValidate: true });
+            Toast.show({
+              type: 'success',
+              text1: `AI đã trích xuất giấy đăng ký (${Math.round(ocr.ocr_confidence)}%)`,
+              text2: 'Đã tự điền số đăng ký, hạn dùng và dòng máy bay.',
+            });
+          }
+        } catch {
+          // Cho phép người dùng tự điền nếu AI không phản hồi
+        }
       }
     } catch (err) {
       Toast.show({

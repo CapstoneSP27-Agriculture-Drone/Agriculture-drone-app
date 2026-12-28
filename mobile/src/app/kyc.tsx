@@ -19,6 +19,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import {
+  compareKycFacesAi,
+  extractKycDocumentAi,
+  type FaceCompareResult,
+  type OcrDocumentResult,
+} from '../api/kycAi';
 import { extractApiErrorMessage } from '../api/partner';
 import { fetchMyUser, submitMyKyc, type KycStatus } from '../api/user';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
@@ -70,6 +76,9 @@ export default function KycVerificationScreen() {
   const queryClient = useQueryClient();
 
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
+  const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
+  const [frontOcrResult, setFrontOcrResult] = useState<OcrDocumentResult | null>(null);
+  const [faceResult, setFaceResult] = useState<FaceCompareResult | null>(null);
   const [previewUris, setPreviewUris] = useState<{
     front: string | null;
     back: string | null;
@@ -163,6 +172,41 @@ export default function KycVerificationScreen() {
     },
   });
 
+  const runFaceComparison = async (cccdKey: string, selfieStorageKey: string) => {
+    try {
+      setAiBusyLabel('Đang đối chiếu khuôn mặt bằng Gemini AI...');
+      const res = await compareKycFacesAi(cccdKey, selfieStorageKey);
+      setFaceResult(res);
+      if (res.isBothImgIDCard) {
+        Toast.show({
+          type: 'error',
+          text1: 'Cảnh báo gian lận ảnh xác thực',
+          text2: res.reason || 'Vui lòng chụp ảnh chân dung người thật thay vì ảnh CCCD.',
+        });
+      } else if (res.isMatch) {
+        Toast.show({
+          type: 'success',
+          text1: `Khuôn mặt khớp ${Math.round(res.similarity)}%`,
+          text2: res.reason,
+        });
+      } else {
+        Toast.show({
+          type: 'info',
+          text1: `Độ khớp khuôn mặt thấp (${Math.round(res.similarity)}%)`,
+          text2: res.reason,
+        });
+      }
+    } catch (err) {
+      Toast.show({
+        type: 'info',
+        text1: 'Chưa thể đối chiếu khuôn mặt tự động',
+        text2: extractApiErrorMessage(err, 'Hồ sơ vẫn có thể gửi để Quản trị viên duyệt thủ công.'),
+      });
+    } finally {
+      setAiBusyLabel(null);
+    }
+  };
+
   const handleUploadSlot = async (
     slot: 'front' | 'back' | 'selfie',
     fieldName: 'idFrontKey' | 'idBackKey' | 'selfieKey',
@@ -171,11 +215,63 @@ export default function KycVerificationScreen() {
     try {
       setUploadingSlot(slot);
       const uploaded = await pickAndUploadKycDocument(source);
-      if (uploaded) {
-        setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
-        setPreviewUris((prev) => ({ ...prev, [slot]: uploaded.localUri }));
-        void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
-        Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
+      if (!uploaded) {
+        return;
+      }
+      setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
+      setPreviewUris((prev) => ({ ...prev, [slot]: uploaded.localUri }));
+      void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
+      Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
+
+      // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau
+      if (slot === 'front' || slot === 'back') {
+        try {
+          setAiBusyLabel(
+            slot === 'front'
+              ? 'Gemini AI đang đọc thông tin CCCD mặt trước...'
+              : 'Gemini AI đang kiểm tra CCCD mặt sau...',
+          );
+          const ocr = await extractKycDocumentAi(
+            uploaded.remoteValue,
+            slot === 'front' ? 'CCCD_FRONT' : 'CCCD_BACK',
+          );
+          if (slot === 'front') {
+            setFrontOcrResult(ocr);
+          }
+          if (!ocr.is_valid_format) {
+            Toast.show({
+              type: 'error',
+              text1: 'Ảnh CCCD chưa đạt chuẩn',
+              text2: ocr.validation_error || 'Ảnh bị mờ, lóa hoặc sai loại giấy tờ. Vui lòng chụp lại.',
+            });
+          } else if (slot === 'front') {
+            if (ocr.full_name) {
+              setValue('fullName', ocr.full_name, { shouldValidate: true });
+            }
+            if (ocr.document_number) {
+              const digitsOnly = ocr.document_number.replace(/\D/g, '');
+              if (digitsOnly.length >= 9 && digitsOnly.length <= 12) {
+                setValue('idNumber', digitsOnly, { shouldValidate: true });
+              }
+            }
+            Toast.show({
+              type: 'success',
+              text1: `AI đã tự điền CCCD (tin cậy ${Math.round(ocr.ocr_confidence)}%)`,
+              text2: 'Vui lòng kiểm tra lại họ tên và số CCCD trước khi gửi.',
+            });
+          }
+        } catch {
+          // Cho phép người dùng nhập tay nếu AI đang bận
+        } finally {
+          setAiBusyLabel(null);
+        }
+      }
+
+      // Khi đã có đủ CCCD mặt trước và ảnh Selfie -> tự động đối chiếu khuôn mặt
+      const nextFrontKey = slot === 'front' ? uploaded.remoteValue : watch('idFrontKey');
+      const nextSelfieKey = slot === 'selfie' ? uploaded.remoteValue : watch('selfieKey');
+      if ((slot === 'front' || slot === 'selfie') && nextFrontKey && nextSelfieKey) {
+        await runFaceComparison(nextFrontKey, nextSelfieKey);
       }
     } catch (err) {
       Toast.show({
@@ -323,6 +419,77 @@ export default function KycVerificationScreen() {
                   }
                 }}
               />
+
+              {aiBusyLabel ? (
+                <View style={styles.aiLoadingRow}>
+                  <ActivityIndicator size="small" color={AgriColors.primary} />
+                  <Text style={styles.aiLoadingText}>{aiBusyLabel}</Text>
+                </View>
+              ) : null}
+
+              {frontOcrResult && !frontOcrResult.is_valid_format ? (
+                <View style={styles.aiWarnBox}>
+                  <Ionicons name="alert-circle" size={18} color="#B91C1C" />
+                  <Text style={styles.aiWarnText}>
+                    AI kiểm tra CCCD: {frontOcrResult.validation_error || 'Ảnh chưa rõ nét hoặc sai giấy tờ.'}
+                  </Text>
+                </View>
+              ) : null}
+
+              {faceResult ? (
+                <View
+                  style={[
+                    styles.aiResultCard,
+                    faceResult.isMatch && !faceResult.isBothImgIDCard
+                      ? styles.aiResultPass
+                      : styles.aiResultFail,
+                  ]}
+                >
+                  <View style={styles.aiResultHeader}>
+                    <Ionicons
+                      name={
+                        faceResult.isMatch && !faceResult.isBothImgIDCard
+                          ? 'shield-checkmark'
+                          : 'warning'
+                      }
+                      size={18}
+                      color={
+                        faceResult.isMatch && !faceResult.isBothImgIDCard
+                          ? '#0F766E'
+                          : '#B91C1C'
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.aiResultTitle,
+                        {
+                          color:
+                            faceResult.isMatch && !faceResult.isBothImgIDCard
+                              ? '#0F766E'
+                              : '#B91C1C',
+                        },
+                      ]}
+                    >
+                      {faceResult.isBothImgIDCard
+                        ? 'Phát hiện 2 ảnh đều là CCCD'
+                        : faceResult.isMatch
+                          ? `Đối chiếu khuôn mặt khớp (${Math.round(faceResult.similarity)}%)`
+                          : `Khuôn mặt chưa khớp (${Math.round(faceResult.similarity)}%)`}
+                    </Text>
+                  </View>
+                  <Text style={styles.aiResultReason}>{faceResult.reason}</Text>
+                </View>
+              ) : null}
+
+              {frontKey && selfieKey && !aiBusyLabel ? (
+                <Pressable
+                  onPress={() => void runFaceComparison(frontKey, selfieKey)}
+                  style={styles.aiRecheckBtn}
+                >
+                  <Ionicons name="sparkles-outline" size={16} color={AgriColors.primary} />
+                  <Text style={styles.aiRecheckText}>Chạy lại đối chiếu khuôn mặt AI</Text>
+                </Pressable>
+              ) : null}
             </View>
 
             <Pressable
@@ -615,5 +782,79 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  aiLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+  },
+  aiLoadingText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F766E',
+  },
+  aiWarnBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#FEE2E2',
+  },
+  aiWarnText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#991B1B',
+  },
+  aiResultCard: {
+    padding: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  aiResultPass: {
+    backgroundColor: '#F0FDFA',
+    borderColor: '#2DD4BF',
+  },
+  aiResultFail: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  aiResultHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  aiResultTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  aiResultReason: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#374151',
+  },
+  aiRecheckBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+  },
+  aiRecheckText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: AgriColors.primary,
   },
 });

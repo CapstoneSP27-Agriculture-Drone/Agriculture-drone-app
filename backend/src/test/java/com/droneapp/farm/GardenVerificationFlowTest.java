@@ -48,6 +48,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@SuppressWarnings("null")
 class GardenVerificationFlowTest {
     private static final Instant NOW = Instant.parse("2026-12-27T08:00:00Z");
     private static final String SAMPLE_GARDEN_POLYGON = """
