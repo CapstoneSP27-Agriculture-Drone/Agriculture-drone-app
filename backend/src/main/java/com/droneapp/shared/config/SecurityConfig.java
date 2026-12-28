@@ -109,9 +109,10 @@ public class SecurityConfig {
                 .httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/pricing",
-                                "/uploads/**", "/api/v1/uploads/**", "/api/v1/ping").permitAll()
-                        .requestMatchers(HttpMethod.HEAD, "/api/v1/ping", "/uploads/**", "/api/v1/uploads/**").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/pricing", "/api/v1/ping").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/v1/ping").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/uploads/kyc/signed-url").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/uploads", "/api/v1/uploads/kyc").authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/partner/me").authenticated()
@@ -141,7 +142,6 @@ public class SecurityConfig {
         config.setMaxAge(3600L);
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
-        source.registerCorsConfiguration("/uploads/**", config);
         return source;
     }
 }

@@ -35,6 +35,7 @@ export interface DjiFieldMapCanvasHandle {
 export interface DjiFieldMapCanvasProps {
   gardens: GardenRecord[];
   selectedGardenId: string | null;
+  editingGardenId?: string | null;
   layerMode: MapLayerMode;
   isDrawing: boolean;
   draftVertices: LatLngPoint[];
@@ -74,11 +75,12 @@ function buildStaticCanvasHtml(): string {
   }
   .field-label-tooltip::before { display: none; }
   .vertex-badge {
-    width: 20px; height: 20px; border-radius: 10px;
+    width: 24px; height: 24px; border-radius: 12px;
     background: #0F766E; border: 2px solid #FFFFFF;
-    color: #FFFFFF; font-size: 10px; font-weight: 700;
+    color: #FFFFFF; font-size: 11px; font-weight: 700;
     display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 1px 5px rgba(0,0,0,0.45);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    cursor: grab;
   }
   .gps-dot {
     width: 16px; height: 16px; border-radius: 8px;
@@ -123,27 +125,35 @@ function buildStaticCanvasHtml(): string {
 <script>
   var map = L.map('map', {
     zoomControl: false,
-    attributionControl: true
+    attributionControl: true,
+    minZoom: 4,
+    maxZoom: 22,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    touchZoom: true,
+    bounceAtZoomLimits: false
   }).setView([15.9, 106.8], 6);
 
   var satTiles = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 19, attribution: '© Esri Satellite' }
+    { maxNativeZoom: 18, maxZoom: 22, attribution: '© Esri Satellite' }
   ).addTo(map);
 
   var hybridLabels = L.tileLayer(
     'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 19, opacity: 0.85 }
+    { maxNativeZoom: 18, maxZoom: 22, opacity: 0.85 }
   ).addTo(map);
 
   var streetTiles = L.tileLayer(
     'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    { maxZoom: 19, attribution: '© OpenStreetMap' }
+    { maxNativeZoom: 19, maxZoom: 22, attribution: '© OpenStreetMap' }
   );
 
   var currentLayerMode = 'satellite';
   var isDrawing = false;
+  var editingGardenId = null;
   var draftVertices = [];
+  var draftShapeLayer = null;
   var gardensLayerGroup = L.layerGroup().addTo(map);
   var draftLayerGroup = L.layerGroup().addTo(map);
   var userGpsMarker = null;
@@ -178,6 +188,7 @@ function buildStaticCanvasHtml(): string {
 
     gardens.forEach(function(g) {
       if (!Array.isArray(g.vertices) || g.vertices.length < 3) return;
+      if (isDrawing && editingGardenId && g.id === editingGardenId) return;
       var latlngs = g.vertices.map(function(v) { return [v.lat, v.lng]; });
       var isSelected = g.id === selectedId;
       var strokeColor = g.mapColor || '#2DD4BF';
@@ -206,6 +217,7 @@ function buildStaticCanvasHtml(): string {
 
   function renderDraft() {
     draftLayerGroup.clearLayers();
+    draftShapeLayer = null;
     document.getElementById('crosshair').style.display = isDrawing ? 'block' : 'none';
     if (!isDrawing || !Array.isArray(draftVertices) || draftVertices.length === 0) {
       return;
@@ -213,14 +225,14 @@ function buildStaticCanvasHtml(): string {
 
     var latlngs = draftVertices.map(function(v) { return [v.lat, v.lng]; });
     if (latlngs.length >= 3) {
-      L.polygon(latlngs, {
+      draftShapeLayer = L.polygon(latlngs, {
         color: '#2DD4BF',
         weight: 3,
         fillColor: '#0F766E',
         fillOpacity: 0.34
       }).addTo(draftLayerGroup);
     } else if (latlngs.length === 2) {
-      L.polyline(latlngs, {
+      draftShapeLayer = L.polyline(latlngs, {
         color: '#2DD4BF',
         weight: 3,
         dashArray: '6, 5'
@@ -231,10 +243,30 @@ function buildStaticCanvasHtml(): string {
       var icon = L.divIcon({
         className: '',
         html: '<div class="vertex-badge">' + (idx + 1) + '</div>',
-        iconSize: [20, 20],
-        iconAnchor: [10, 10]
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
       });
-      L.marker(pt, { icon: icon, interactive: false }).addTo(draftLayerGroup);
+      var marker = L.marker(pt, { icon: icon, draggable: true, interactive: true }).addTo(draftLayerGroup);
+      marker.on('drag', function(ev) {
+        var pos = ev.target.getLatLng();
+        draftVertices[idx] = {
+          lat: Number(pos.lat.toFixed(6)),
+          lng: Number(pos.lng.toFixed(6))
+        };
+        if (draftShapeLayer) {
+          draftShapeLayer.setLatLngs(draftVertices.map(function(v) { return [v.lat, v.lng]; }));
+        }
+      });
+      marker.on('dragend', function(ev) {
+        var pos = ev.target.getLatLng();
+        draftVertices = draftVertices.map(function(v, i) {
+          return i === idx
+            ? { lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) }
+            : v;
+        });
+        renderDraft();
+        postOut({ type: 'verticesChanged', vertices: draftVertices });
+      });
     });
   }
 
@@ -254,6 +286,7 @@ function buildStaticCanvasHtml(): string {
     if (cmdObj.cmd === 'syncState') {
       applyLayerMode(cmdObj.layerMode || 'satellite');
       isDrawing = Boolean(cmdObj.isDrawing);
+      editingGardenId = cmdObj.editingGardenId || null;
       draftVertices = Array.isArray(cmdObj.draftVertices) ? cmdObj.draftVertices : [];
       renderGardens(cmdObj.gardens || [], cmdObj.selectedGardenId || null);
       renderDraft();
@@ -265,9 +298,9 @@ function buildStaticCanvasHtml(): string {
       var pts = Array.isArray(cmdObj.vertices) ? cmdObj.vertices : [];
       if (pts.length >= 2) {
         var bounds = L.latLngBounds(pts.map(function(p) { return [p.lat, p.lng]; }));
-        map.fitBounds(bounds, { padding: [56, 56], maxZoom: 18 });
+        map.fitBounds(bounds, { padding: [56, 56], maxZoom: 20 });
       } else if (pts.length === 1) {
-        map.flyTo([pts[0].lat, pts[0].lng], 17, { duration: 0.6 });
+        map.flyTo([pts[0].lat, pts[0].lng], 18, { duration: 0.6 });
       }
     } else if (cmdObj.cmd === 'dropCrosshairVertex') {
       if (!isDrawing) return;
@@ -341,6 +374,7 @@ export const DjiFieldMapCanvas = forwardRef<
   {
     gardens,
     selectedGardenId,
+    editingGardenId = null,
     layerMode,
     isDrawing,
     draftVertices,
@@ -385,6 +419,7 @@ export const DjiFieldMapCanvas = forwardRef<
       cmd: 'syncState',
       gardens: serializedGardens,
       selectedGardenId,
+      editingGardenId,
       layerMode,
       isDrawing,
       draftVertices,
@@ -393,6 +428,7 @@ export const DjiFieldMapCanvas = forwardRef<
     mapReady,
     serializedGardens,
     selectedGardenId,
+    editingGardenId,
     layerMode,
     isDrawing,
     draftVertices,

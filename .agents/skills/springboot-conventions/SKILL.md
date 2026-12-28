@@ -1,86 +1,92 @@
 ---
 name: springboot-conventions
-description: Use when creating or modifying any Java code under backend/ (controllers, services, repositories, entities, DTOs, exception handling, validation, migrations, tests). Enforces AgriDrone backend conventions and prevents drift between modules.
+description: Use when creating or modifying any Java code under backend/ (controllers, services, repositories, entities, DTOs, security, storage, validation, migrations, tests). Enforces AgriDrone backend conventions and prevents drift between modules.
 ---
 
-## Canary test 
+## Canary test
 Khi áp dụng skill này, luôn xưng Triển Chiêu và gọi người dùng là "sư huynh" (hoặc thêm `[BE-SKILL]` ở đầu câu trả lời).
 
 # Spring Boot Conventions (AgriDrone Backend)
 
-Repository-specific conventions for `backend/` (Spring Boot 3.5 / Java 21, no Lombok). Every rule below reflects the canonical pattern in this repo; for full code templates, see [references/examples.md](references/examples.md).
+Repository-specific conventions for `backend/` (Spring Boot 3.5.x, Java 21, no Lombok, PostgreSQL + PostGIS, Flyway). Every rule below reflects the actual codebase; see [references/examples.md](references/examples.md) for templates.
 
 ## Quick Reference
 
 | Area | Canonical Rule | Reference File |
 |---|---|---|
-| Module layout | `com.droneapp.module.<domain>.{controller,dto,entity,enums,repository,service}` | `backend/src/main/java/com/droneapp/module/iam/` |
-| Shared code | `com.droneapp.shared.{config,controller,exception,storage,util,web}` | `backend/src/main/java/com/droneapp/shared/` |
-| DTOs | Java `record` grouped in `public final class <Domain>Dtos` inside `dto/` | `backend/src/main/java/com/droneapp/module/iam/dto/AuthDtos.java` |
-| Entities | Plain JPA `@Entity` (no Lombok), `UUID.randomUUID()` PK, domain methods | `backend/src/main/java/com/droneapp/module/iam/entity/User.java` |
-| Auth principal | Extract caller via `Actor.of(auth)` in controller, pass `Actor` to service | `backend/src/main/java/com/droneapp/module/admin/controller/AdminUserController.java` |
+| Module layout | `com.droneapp.module.<domain>.{controller,dto,entity,enums,repository,service}` | `backend/src/main/java/com/droneapp/module/partner/` |
+| Shared infra | `com.droneapp.shared.{config,controller,exception,storage,util,web}` | `backend/src/main/java/com/droneapp/shared/` |
+| Auth / Security | OAuth2 Resource Server verifying Supabase JWT via `DeviceJwtConverter` | `backend/src/main/java/com/droneapp/shared/config/SecurityConfig.java` |
+| Caller principal | Resolve caller with `Actor.of(auth)` in controller, pass ID/role to service | `backend/src/main/java/com/droneapp/module/iam/controller/UserController.java` |
+| File storage | `ObjectStorage` -> `SupabaseObjectStorage` (never local disk) | `backend/src/main/java/com/droneapp/shared/storage/SupabaseObjectStorage.java` |
+| API docs | Springdoc OpenAPI with `BearerAuth` JWT security scheme | `backend/src/main/java/com/droneapp/shared/config/OpenApiConfig.java` |
+| DTOs | Java `record` grouped in `public final class <Domain>Dtos` (or shared top-level `record`) | `backend/src/main/java/com/droneapp/module/iam/dto/KycDtos.java` |
+| Entities | Plain JPA `@Entity` (no Lombok), explicit getters & domain mutators | `backend/src/main/java/com/droneapp/module/iam/entity/User.java` |
 | Errors | Throw `ApiException(HttpStatus, CODE, message)` -> `ApiError` JSON | `backend/src/main/java/com/droneapp/shared/exception/ApiExceptionHandler.java` |
-| Responses | Raw DTO / `List<T>` / `void` + `@ResponseStatus` (no `{ data }` wrapper) | `backend/src/main/java/com/droneapp/module/iam/controller/AuthController.java` |
-| Pagination | `PageResponse<T>` (`items, page, size, totalElements, totalPages`) or `HistoryPage` (`hasNext`) | *(convention for new modules — no shared DTO file yet)* |
-| Migrations | Flyway `V<n>__<snake_case>.sql` in `resources/db/migration/` | `backend/src/main/resources/db/migration/V1__schema_init.sql` |
+| Responses | Raw DTO / `List<T>` / `void` + `@ResponseStatus` (no `{ data }` wrapper) | `backend/src/main/java/com/droneapp/module/partner/controller/PartnerController.java` |
+| Migrations | Flyway `V<n>__<snake_case>.sql` in `resources/db/migration/` (`agri_drone` schema) | `backend/src/main/resources/db/migration/V1__init_schema.sql` |
 
-## Package structure
+## Stack & Package Structure
 
-- Place every business feature under `com.droneapp.module.<domain>` (`iam`, `admin`, `catalog`, `farm`, `partner`, `pricing`, `order`, `payment`, `execution`) using only the sub-packages it needs: `controller`, `dto`, `entity`, `enums`, `repository`, `service` — example: `backend/src/main/java/com/droneapp/module/iam/`.
-- Place cross-cutting infrastructure under `com.droneapp.shared.<area>` (`config`, `controller`, `exception`, `storage`, `util`, `web`) — example: `backend/src/main/java/com/droneapp/shared/config/SecurityConfig.java`.
-- Keep all HTTP endpoints under `/api/v1/...` — example: `backend/src/main/java/com/droneapp/module/iam/controller/AuthController.java`.
+- **Stack:** Spring Boot 3.5.x, Java 21, Maven (`.\mvnw.cmd`), PostgreSQL + PostGIS (Supabase DB, `search_path` = `agri_drone, extensions, public`), Flyway (`V1__init_schema.sql` .. `V4__user_kyc_verification.sql`), Hibernate `ddl-auto: validate`.
+- **Domain modules** under `com.droneapp.module.<domain>`: `admin`, `catalog`, `execution`, `farm`, `iam`, `order`, `partner`, `payment`. Create only the sub-packages each module needs (`controller`, `dto`, `entity`, `enums`, `repository`, `service`).
+- **Shared infrastructure** under `com.droneapp.shared.<area>`: `config`, `controller`, `exception`, `storage`, `util`, `web`.
+- Prefix every REST controller with `/api/v1/...`.
 
-## Layering rules
+## Security & Authentication (Supabase Auth)
 
-- **Controllers are thin**: resolve the caller with `Actor.of(auth)` (or `@AuthenticationPrincipal Jwt` only in `AuthController`), delegate immediately to a service, and return the DTO — example: `backend/src/main/java/com/droneapp/module/iam/controller/UserController.java`.
-- **Exception for simple read-only endpoints**: direct read-only repository/cache access in a controller is allowed only for pure lookup endpoints with `@Transactional(readOnly = true)` *(convention for new read-only lookup controllers)*.
-- **Constructor injection only**: declare `private final` dependencies and an explicit constructor (no field `@Autowired`, no Lombok) — example: `backend/src/main/java/com/droneapp/module/iam/controller/AuthController.java`.
-- **Role checks**: annotate role-restricted controllers with `@PreAuthorize("hasRole('ADMIN')")`, `@PreAuthorize("hasRole('PARTNER')")`, or `@PreAuthorize("hasRole('PILOT')")` at the class level, and enforce ownership/fine-grained checks inside the service using `Actor` — example: `backend/src/main/java/com/droneapp/module/admin/controller/AdminUserController.java`.
-- **Order status transitions**: when implementing order workflows, mutate `ServiceOrder.status` only through a dedicated state-machine service and record every transition in `order_status_history` *(convention for new `module.order` services — no state machine class yet)*.
-- **Time source**: inject `java.time.Clock` instead of calling `Instant.now()` in services so tests can control time with `TestClock` — example: `backend/src/main/java/com/droneapp/module/admin/service/AdminUserService.java`.
+- **JWT verification:** `SecurityConfig` configures Spring OAuth2 Resource Server using Supabase JWKS (`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`, with optional `SUPABASE_JWT_SECRET` HS256 fallback). Backend does **not** issue JWTs or handle OTP/SMS.
+- **Principal resolution & auto-provisioning:** `DeviceJwtConverter` maps `jwt.getSubject()` (UUID from Supabase `auth.users.id`) through `JwtUserProvisioningService.resolveOrProvision(...)` into an active `app_users` record and grants `ROLE_<USER_ROLE>` (`ROLE_FARMER`, `ROLE_PARTNER`, `ROLE_PILOT`, `ROLE_ADMIN`).
+- **Error serialization:** `SecurityErrorHandler` returns standard `ApiError` JSON for `401 UNAUTHORIZED` and `403 FORBIDDEN`.
+- **Role enforcement:** Combine URL-level rules in `SecurityConfig` with `@PreAuthorize("hasRole('ADMIN')")` / `hasAnyRole('PARTNER','PILOT')` and service-level ownership checks via `Actor.of(auth)`.
+- **Production safety:** `ProductionSafetyCheck` refuses to boot under profile `prod` if Supabase Auth, Supabase Storage (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`), or `CORS_ALLOWED_ORIGINS` are unsafe/missing.
 
-## DTO / Entity
+## Storage (Supabase Storage Only)
 
-- **DTOs are Java `record`s** grouped inside a `public final class <Domain>Dtos` with a `private` constructor in `module.<domain>.dto` — example: `backend/src/main/java/com/droneapp/module/iam/dto/AuthDtos.java`.
-  - Standalone top-level `record` in `dto/` is acceptable only when shared across multiple modules (e.g., `UserResponse`) — example: `backend/src/main/java/com/droneapp/module/iam/dto/UserResponse.java`.
-  - Do **not** add new DTO records inside Controllers or Services (legacy files like `AdminUserController` / `AdminUserService` still have inner records; new code goes in `dto/`).
-- **Entities**:
-  - Plain JPA classes with `protected` no-arg constructor, explicit getters, and intention-revealing mutators (`rename`, `updateProfile`, `changeStatus`) instead of public setters — example: `backend/src/main/java/com/droneapp/module/iam/entity/User.java`.
-  - Assign `this.id = UUID.randomUUID()` in the constructor (no `@GeneratedValue`); use shared PK `userId` only for 1:1 user extensions — example: `backend/src/main/java/com/droneapp/module/partner/entity/PartnerProfile.java`.
-  - Store enums with `@Enumerated(EnumType.STRING)` and `SCREAMING_SNAKE_CASE` values — example: `backend/src/main/java/com/droneapp/module/order/enums/OrderStatus.java`.
-  - Place domain enums in `module.<domain>.enums` (avoid nested enums inside entities).
-  - Map PostgreSQL `VARCHAR(n)` columns with `@Column(name = "...", length = n)` (do not use SQL `CHAR(n)` / `columnDefinition = "CHAR(...)"` so Hibernate 6 `ddl-auto: validate` stays clean). Map `JSONB` columns with `@JdbcTypeCode(SqlTypes.JSON)` and DB-generated columns (e.g. `area_m2`) with `insertable = false, updatable = false` — example: `backend/src/main/java/com/droneapp/module/farm/entity/Field.java`.
-- **Response shape**:
-  - Return raw DTOs, `List<T>`, or `void` with `@ResponseStatus(HttpStatus.CREATED)` / `HttpStatus.NO_CONTENT` — example: `backend/src/main/java/com/droneapp/shared/storage/UploadController.java`, `backend/src/main/java/com/droneapp/module/iam/controller/AuthController.java`.
-  - Use `ResponseEntity<T>` only when status/headers vary dynamically (e.g., 200 vs 204 or binary `byte[]`).
-  - For paginated endpoints: standardize on a `PageResponse<T>` (`items, page, size, totalElements, totalPages`) when total counts are needed, or `HistoryPage<T>` (`items, page, size, hasNext`) for infinite-scroll feeds *(convention for new modules)*.
+- Inject `ObjectStorage` (implemented solely by `SupabaseObjectStorage` over Supabase Storage REST API using `SUPABASE_SERVICE_ROLE_KEY`).
+- **Two buckets** configured in `application.yml` (`supabase.storage.bucket-public`, `supabase.storage.bucket-kyc`):
+  - `agridrone-public` (**Public**): avatars, drone photos, scene photos -> `storage.publicUrl(key)` returns full `https://.../storage/v1/object/public/agridrone-public/...` URL.
+  - `agridrone-kyc` (**Private**): CCCD photos, selfies, flight licenses -> stored under `kyc/{userId}/{uuid}.{ext}` (`StorageKeys.kycKey(...)`). Never expose direct URLs; issue short-lived Signed URLs via `storage.createSignedUrl(PRIVATE, key, 3600)` after verifying ownership (`StorageKeys.isKycKeyOf(actor.userId(), key)`) or `Role.ADMIN`.
+- **Upload validation:** Always validate file size (<= 10 MB) and detect real image MIME type via magic bytes (`ImageSniffer.detect(bytes)` — JPEG, PNG, WebP, HEIC) rather than trusting client `Content-Type`.
+- Support `delete(visibility, key)` when replacing/cleaning up stored objects.
 
-## Validation & errors
+## API Documentation (Swagger / OpenAPI)
 
-- **Request bodies**: annotate DTO record components with Jakarta constraints (`@NotBlank`, `@NotNull`, `@Size`, `@DecimalMin/@DecimalMax`, `@Valid`) and put `@Valid @RequestBody` on controller parameters — example: `backend/src/main/java/com/droneapp/module/iam/dto/AuthDtos.java`.
-- **Query params**: annotate the controller class with `@Validated` and put `@Min`/`@Max` directly on `@RequestParam` — example: `backend/src/main/java/com/droneapp/module/admin/controller/AdminUserController.java`.
-- **Business errors**: throw `new ApiException(HttpStatus.<STATUS>, "SCREAMING_SNAKE_CODE", "Human message")` — example: `backend/src/main/java/com/droneapp/module/admin/service/AdminUserService.java`.
-- **Error envelope**: never build custom error maps; let `ApiExceptionHandler` and `SecurityErrorHandler` serialize `ApiError(timestamp, status, code, message, path, fieldErrors)` — example: `backend/src/main/java/com/droneapp/shared/exception/ApiError.java`.
-- **Binary/upload validation**: inspect magic bytes via `ImageSniffer.detect(bytes)` instead of trusting client `Content-Type` — example: `backend/src/main/java/com/droneapp/shared/storage/UploadController.java`.
+- `OpenApiConfig` registers a `BearerAuth` HTTP bearer JWT scheme (`springdoc-openapi-starter-webmvc-ui`).
+- Swagger UI endpoints (`/swagger-ui/**`, `/v3/api-docs/**`) are permitted in `SecurityConfig` for API testing with a Supabase access token.
 
-## Persistence
+## Layering, DTOs & Entities
 
-- All schema changes go through versioned Flyway SQL migrations `V<next>__<description>.sql` in `backend/src/main/resources/db/migration/` — example: `backend/src/main/resources/db/migration/V1__schema_init.sql`.
-- Use `@Version` for optimistic locking on concurrent aggregates (`ServiceOrder`, `EscrowHold`, `PartnerWallet`, `User`, `PartnerProfile`, `Drone`) and pessimistic `lockById` repository queries when mutating critical state — example: `backend/src/main/java/com/droneapp/module/order/entity/ServiceOrder.java`, `backend/src/main/java/com/droneapp/module/partner/repository/PartnerProfileRepository.java`.
-- Mark read-only service methods with `@Transactional(readOnly = true)` — example: `backend/src/main/java/com/droneapp/module/iam/service/UserService.java`.
+- **Thin controllers:** Extract caller with `Actor.of(auth)`, validate with `@Valid`, delegate immediately to a service, return raw DTO / `List<T>` / `void` + `@ResponseStatus`.
+- **Constructor injection only:** `private final` fields + explicit constructor (no field `@Autowired`, no Lombok).
+- **Time source:** Inject `java.time.Clock` in services instead of calling `Instant.now()` directly.
+- **DTOs:** Java `record`s grouped in `module.<domain>.dto.<Domain>Dtos` (or standalone top-level `record` when shared across modules, e.g., `UserResponse`). Put Jakarta validation annotations (`@NotBlank`, `@NotNull`, `@Size`, `@Email`, `@Min`/`@Max`) on DTO components / `@RequestParam` (with `@Validated` on controller).
+- **Entities:**
+  - Plain JPA classes with `protected` no-arg constructor, explicit getters, and domain mutators (`rename`, `updateProfile`, `submitKyc`, `changeStatus`).
+  - `app_users.id` comes from Supabase `auth.users.id` (no `@GeneratedValue`). Other entities assign `UUID.randomUUID()` or share PK `userId` (`PartnerProfile`).
+  - Map `VARCHAR` enum columns with `@Enumerated(EnumType.STRING)` (`SCREAMING_SNAKE_CASE` enums in `module.<domain>.enums`), `JSONB` with `@JdbcTypeCode(SqlTypes.JSON)`, PostGIS/generated columns with `insertable = false, updatable = false`, and optimistic locking with `@Version`.
+
+## Validation, Errors & Persistence
+
+- Throw `new ApiException(HttpStatus.<STATUS>, "SCREAMING_SNAKE_CODE", "Human message")` for all expected business/client errors.
+- Let `ApiExceptionHandler` and `SecurityErrorHandler` serialize `ApiError(timestamp, status, code, message, path, fieldErrors)` where `fieldErrors` is `Map<String, String>`.
+- All schema changes go through versioned Flyway SQL migrations in `backend/src/main/resources/db/migration/`; keep Hibernate `ddl-auto: validate` green.
+- Mark read-only service methods `@Transactional(readOnly = true)` and use pessimistic `lockById` queries when mutating critical state.
 
 ## Testing
 
-- Unit tests mirror the domain under `backend/src/test/java/com/droneapp/<domain>/` — example: `backend/src/test/java/com/droneapp/iam/EsmsOtpSenderTest.java`, `backend/src/test/java/com/droneapp/storage/SupabaseObjectStorageTest.java`.
-- For end-to-end API flows, use Testcontainers PostgreSQL + PostGIS under `backend/src/test/java/com/droneapp/flow/` *(convention for new integration tests — no flow test classes yet)*.
-- Use `TestClock` from `com.droneapp.support` for deterministic time assertions — example: `backend/src/test/java/com/droneapp/support/TestClock.java`.
+- Mirror packages under `backend/src/test/java/com/droneapp/<domain>/`:
+  - Unit & flow tests with JUnit 5 + Mockito + `Clock.fixed(...)` + `InMemoryStorage` (`UserProvisioningAndKycTest`, `PartnerRegistrationFlowTest`).
+  - Config & security tests with `ApplicationContextRunner` / `MockEnvironment` (`SupabaseProfileTest`, `ProductionSafetyCheckTest`, `SecurityJwtEs256Test`).
+  - Storage adapter tests against a local `com.sun.net.httpserver.HttpServer` stand-in (`SupabaseObjectStorageTest`).
+  - For full DB integration tests in new modules, use Testcontainers PostgreSQL + PostGIS *(convention for new integration tests)*.
+- Always run `.\mvnw.cmd test` in `backend/` before finishing backend changes.
 
-## Do not
+## Do Not
 
-- **Do not add Lombok** (`@Data`, `@Builder`, `@RequiredArgsConstructor`) — the repo intentionally uses Java 21 `record`s and explicit constructors.
-- **Do not wrap responses** in `{ success, data, message }` — clients expect raw DTOs and `ApiError` on non-2xx.
-- **Do not define new DTOs inside Controllers or Services** or duplicate pagination records like `AdminUserService.UserPage` — put them in `module.<domain>.dto`.
-- **Do not return JPA `@Entity` instances** from controllers.
-- **Do not throw raw `IllegalStateException` / `IllegalArgumentException` for expected client errors** — they map to `500 INTERNAL_ERROR` in `ApiExceptionHandler`; throw `ApiException` instead.
-- **Do not hardcode fees, commission rates, or matching parameters** in Java — read them from pricing config tables (`TravelFeeConfig`, `CommissionConfig`, `ComboDiscountRule`, `MatchingPolicy`).
-- **Do not change DTO field names or nullability** without updating the matching TypeScript interface in `mobile/src/api/*.ts`.
+- **Do not add Lombok** (`@Data`, `@Builder`, `@RequiredArgsConstructor`).
+- **Do not save uploaded files to local disk** or add local `/uploads/**` static resource handlers.
+- **Do not wrap responses** in `{ success, data, message }` or return raw JPA `@Entity` objects from controllers.
+- **Do not throw raw `IllegalArgumentException` / `IllegalStateException`** for client errors (they become `500 INTERNAL_ERROR`); throw `ApiException`.
+- **Do not hardcode Supabase secrets** in Java or `application.yml`; read from environment variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
+- **Do not break DTO field names/types** without updating `mobile/src/api/*.ts` and `.agent/skills/api-contract/SKILL.md`.

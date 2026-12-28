@@ -18,7 +18,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { extractKycDocumentAi } from '../../api/kycAi';
 import {
@@ -38,6 +37,7 @@ import {
   type PickSource,
 } from '../../features/partner/imagePickerUpload';
 import { createDroneFormSchema, type DroneFormValues } from '../../features/partner/schemas';
+import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 const CROP_OPTIONS: ReadonlyArray<{ type: DroneCropType; label: string; hint: string }> = [
@@ -249,27 +249,15 @@ export default function DroneFormScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (droneId) {
         await queryClient.invalidateQueries({ queryKey: ['partner-drone', droneId] });
-        Toast.show({
-          type: 'success',
-          text1: 'Đã cập nhật hồ sơ máy bay',
-          text2: 'Thiết bị đang ở trạng thái chờ phê duyệt.',
-        });
+        toast.success('Đã cập nhật hồ sơ máy bay', 'Thiết bị đang chờ phê duyệt.');
         router.back();
         return;
       }
-      Toast.show({
-        type: 'success',
-        text1: 'Đã lưu máy bay mới',
-        text2: 'Thiết bị đang ở trạng thái chờ phê duyệt.',
-      });
+      toast.success('Đã lưu máy bay mới', 'Thiết bị đang chờ phê duyệt.');
       setShowAddAnotherModal(true);
     },
     onError: (err) => {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể lưu thông tin máy bay',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Không thể lưu máy bay', extractApiErrorMessage(err));
     },
   });
 
@@ -279,35 +267,29 @@ export default function DroneFormScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('registrationDocKey', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({ type: 'success', text1: 'Đã tải ảnh giấy đăng ký — Gemini AI đang quét OCR...' });
+        toast.info('Đã tải giấy đăng ký', 'AI đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'DRONE_REG');
           if (!ocr.is_valid_format) {
-            Toast.show({
-              type: 'error',
-              text1: 'Ảnh giấy đăng ký Drone chưa đạt',
-              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy chứng nhận.',
-            });
+            toast.error(
+              'Ảnh giấy đăng ký chưa đạt',
+              ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy chứng nhận.',
+            );
           } else {
             if (ocr.document_number) setValue('registrationNo', ocr.document_number, { shouldValidate: true });
             if (ocr.expiry_date) setValue('registrationExpiryDate', ocr.expiry_date, { shouldValidate: true });
             if (ocr.drone_model) setValue('modelName', ocr.drone_model, { shouldValidate: true });
-            Toast.show({
-              type: 'success',
-              text1: `AI đã trích xuất giấy đăng ký (${Math.round(ocr.ocr_confidence)}%)`,
-              text2: 'Đã tự điền số đăng ký, hạn dùng và dòng máy bay.',
-            });
+            toast.success(
+              `AI đã đọc giấy đăng ký (${Math.round(ocr.ocr_confidence)}%)`,
+              'Kiểm tra số đăng ký và dòng máy bay.',
+            );
           }
         } catch {
           // Cho phép người dùng tự điền nếu AI không phản hồi
         }
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Tải ảnh thất bại',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Tải ảnh thất bại', extractApiErrorMessage(err));
     } finally {
       setUploadingRegDoc(false);
     }
@@ -319,14 +301,10 @@ export default function DroneFormScreen() {
       const uploaded = await pickAndUploadPublicPhoto(source);
       if (uploaded) {
         setValue('imageUrl', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({ type: 'success', text1: 'Đã tải ảnh máy bay' });
+        toast.success('Đã tải ảnh máy bay');
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Tải ảnh máy thất bại',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Tải ảnh máy thất bại', extractApiErrorMessage(err));
     } finally {
       setUploadingPhoto(false);
     }

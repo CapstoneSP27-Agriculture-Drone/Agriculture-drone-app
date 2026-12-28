@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { Button, HelperText, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { fetchMyUser } from '../../api/user';
 import { AuthBackgroundVideo } from '../../features/auth/components/AuthBackgroundVideo';
@@ -24,6 +23,7 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
 } from '../../features/auth/schema';
 import { supabase } from '../../lib/supabase';
+import { toast } from '../../ui/feedback';
 
 const ACCENT_COLOR = '#0F766E';
 const ACCENT_LINK_LIGHT = '#2DD4BF';
@@ -79,11 +79,7 @@ export default function VerifyOtpScreen() {
       if (error) {
         const friendly = mapSupabaseAuthError(error);
         setErrorMessage(friendly);
-        Toast.show({
-          type: 'error',
-          text1: 'Xác thực thất bại',
-          text2: friendly,
-        });
+        toast.error('Xác thực thất bại', friendly);
         return;
       }
 
@@ -95,24 +91,16 @@ export default function VerifyOtpScreen() {
         } catch {
           // Session is active; user profile can still load lazily on tabs.
         }
-        Toast.show({
-          type: 'success',
-          text1: 'Đăng nhập thành công',
-          text2: `Chào mừng ${email} đến với AgriDrone.`,
-        });
+        toast.success('Đăng nhập thành công', `Chào mừng ${email}.`);
         router.replace('/(tabs)');
       } else {
         const fallback = 'Không nhận được phiên đăng nhập. Vui lòng thử lại.';
         setErrorMessage(fallback);
       }
     } catch {
-      const msg = 'Không thể kết nối tới máy chủ xác thực. Vui lòng thử lại.';
+      const msg = 'Không thể kết nối máy chủ xác thực. Thử lại sau.';
       setErrorMessage(msg);
-      Toast.show({
-        type: 'error',
-        text1: 'Lỗi kết nối',
-        text2: msg,
-      });
+      toast.error('Lỗi kết nối', msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -131,28 +119,16 @@ export default function VerifyOtpScreen() {
 
       if (error) {
         const friendly = mapSupabaseAuthError(error);
-        Toast.show({
-          type: 'error',
-          text1: 'Không thể gửi lại mã',
-          text2: friendly,
-        });
+        toast.error('Không thể gửi lại mã', friendly);
         return;
       }
 
       setOtpCode('');
       setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
-      Toast.show({
-        type: 'success',
-        text1: 'Đã gửi lại mã xác nhận',
-        text2: `Kiểm tra hộp thư ${email} để lấy mã mới.`,
-      });
+      toast.success('Đã gửi lại mã xác nhận', `Kiểm tra hộp thư ${email}.`);
       inputRef.current?.focus();
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Lỗi kết nối',
-        text2: 'Không thể gửi lại mã lúc này. Vui lòng thử lại.',
-      });
+      toast.error('Lỗi kết nối', 'Không thể gửi lại mã lúc này.');
     } finally {
       setIsResending(false);
     }
