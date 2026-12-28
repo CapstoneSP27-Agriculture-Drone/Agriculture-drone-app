@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { extractKycDocumentAi } from '../../api/kycAi';
 import {
   extractApiErrorMessage,
   fetchMyPartnerProfile,
@@ -31,6 +32,7 @@ import { fetchMyUser } from '../../api/user';
 import { DatePickerField } from '../../components/DatePickerField';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
+import { getBestCurrentLocation } from '../../features/garden/locationHelper';
 import {
   buildCirclePolygonGeoJson,
   isGeneratedCircleGeoJson,
@@ -300,9 +302,29 @@ export default function FlightProfileScreen() {
         void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
         Toast.show({
           type: 'success',
-          text1: 'Đã tải ảnh giấy phép',
-          text2: 'Tệp đã được lưu an toàn trên hệ thống.',
+          text1: 'Đã tải ảnh giấy phép — Gemini AI đang quét OCR...',
         });
+        try {
+          const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'PILOT_LICENSE_B');
+          if (!ocr.is_valid_format) {
+            Toast.show({
+              type: 'error',
+              text1: 'Ảnh giấy phép điều khiển chưa đạt',
+              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép.',
+            });
+          } else {
+            if (ocr.document_number) setValue('licenseNo', ocr.document_number, { shouldValidate: true });
+            if (ocr.issue_date) setValue('licenseIssuedDate', ocr.issue_date, { shouldValidate: true });
+            if (ocr.expiry_date) setValue('licenseExpiryDate', ocr.expiry_date, { shouldValidate: true });
+            Toast.show({
+              type: 'success',
+              text1: `AI đã trích xuất giấy phép (${Math.round(ocr.ocr_confidence)}%)`,
+              text2: 'Kiểm tra lại số giấy phép và ngày hết hạn đã tự điền.',
+            });
+          }
+        } catch {
+          // Không chặn người dùng nhập tay nếu AI lỗi
+        }
       }
     } catch (err) {
       Toast.show({
@@ -327,16 +349,17 @@ export default function FlightProfileScreen() {
         });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setValue('baseLat', pos.coords.latitude.toFixed(6), { shouldValidate: true });
-      setValue('baseLng', pos.coords.longitude.toFixed(6), { shouldValidate: true });
-      void reverseFillLocationText(pos.coords.latitude, pos.coords.longitude, true);
+      const fix = await getBestCurrentLocation(4500);
+      setValue('baseLat', fix.lat.toFixed(6), { shouldValidate: true });
+      setValue('baseLng', fix.lng.toFixed(6), { shouldValidate: true });
+      void reverseFillLocationText(fix.lat, fix.lng, true);
       Toast.show({
         type: 'success',
-        text1: 'Đã lấy tọa độ GPS',
-        text2: `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
+        text1:
+          fix.accuracyMeters != null
+            ? `Đã lấy tọa độ GPS (±${fix.accuracyMeters} m)`
+            : 'Đã lấy tọa độ GPS',
+        text2: `${fix.lat.toFixed(4)}, ${fix.lng.toFixed(4)}`,
       });
     } catch {
       Toast.show({
@@ -357,9 +380,28 @@ export default function FlightProfileScreen() {
         setValue('flightPermitStorageKey', uploaded.remoteValue, { shouldValidate: true });
         Toast.show({
           type: 'success',
-          text1: 'Đã tải ảnh giấy phép bay',
-          text2: 'Tệp đã được lưu an toàn trong kho bảo mật.',
+          text1: 'Đã tải ảnh giấy phép bay — Gemini AI đang quét OCR...',
         });
+        try {
+          const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'FLIGHT_PERMIT');
+          if (!ocr.is_valid_format) {
+            Toast.show({
+              type: 'error',
+              text1: 'Ảnh giấy phép bay chưa đạt',
+              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép bay.',
+            });
+          } else {
+            if (ocr.document_number) setValue('flightPermitNo', ocr.document_number, { shouldValidate: true });
+            if (ocr.expiry_date) setValue('flightPermitExpiryDate', ocr.expiry_date, { shouldValidate: true });
+            Toast.show({
+              type: 'success',
+              text1: `AI đã đọc giấy phép bay (${Math.round(ocr.ocr_confidence)}%)`,
+              text2: ocr.permit_area_description || 'Đã tự điền số giấy phép bay và ngày hết hạn.',
+            });
+          }
+        } catch {
+          // Không chặn người dùng nhập tay nếu AI lỗi
+        }
       }
     } catch (err) {
       Toast.show({

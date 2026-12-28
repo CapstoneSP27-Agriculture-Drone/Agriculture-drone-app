@@ -1,24 +1,24 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
-  calculateCentroid,
-  calculatePolygonAreaHa,
-  calculatePolygonPerimeterM,
-  evaluateAreaMismatch,
-  verticesToGeoJson,
-} from './geoUtils';
+  addGardenPhotoApi,
+  createGardenDraftApi,
+  deleteGardenApi,
+  deleteGardenPhotoApi,
+  fetchMyGarden,
+  fetchMyGardens,
+  mapGardenApiToRecord,
+  submitGardenForReviewApi,
+  updateGardenApi,
+  type SaveGardenPayload,
+} from '../../api/garden';
+import { verticesToGeoJson } from './geoUtils';
 import type {
   CropGroup,
   GardenPhotoItem,
   GardenRecord,
-  GardenStatus,
   LatLngPoint,
 } from './types';
-
-const STORAGE_KEY = 'agridrone.gardens.v1';
-const isServerRender = Platform.OS === 'web' && typeof window === 'undefined';
 
 export interface UpsertGardenInput {
   id?: string;
@@ -38,48 +38,43 @@ export interface UpsertGardenInput {
 interface GardenState {
   gardens: GardenRecord[];
   hydrated: boolean;
+  loading: boolean;
   /** Bộ đệm đỉnh đa giác vừa vẽ trực tiếp trên Tab Ruộng để truyền sang màn hình Khai báo ruộng */
   pendingDraftVertices: LatLngPoint[];
   editingBoundaryGardenId: string | null;
-  hydrate: () => Promise<void>;
+  hydrate: (force?: boolean) => Promise<void>;
   setPendingDraftVertices: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
   clearPendingDraftVertices: () => void;
   upsertGarden: (input: UpsertGardenInput) => Promise<GardenRecord>;
   deleteGarden: (id: string) => Promise<void>;
 }
 
-async function persistGardens(items: GardenRecord[]): Promise<void> {
-  if (isServerRender) return;
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    // ignore storage write failures
-  }
-}
-
 export const useGardenStore = create<GardenState>((set, get) => ({
   gardens: [],
   hydrated: false,
+  loading: false,
   pendingDraftVertices: [],
   editingBoundaryGardenId: null,
 
-  hydrate: async () => {
-    if (get().hydrated || isServerRender) {
-      return;
-    }
+  hydrate: async (force = false) => {
+    if (get().loading) return;
+    if (get().hydrated && !force) return;
+    set({ loading: true });
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as GardenRecord[];
-        if (Array.isArray(parsed)) {
-          set({ gardens: parsed, hydrated: true });
-          return;
+      const prevMap = new Map<string, string>();
+      for (const g of get().gardens) {
+        for (const p of g.photos) {
+          if (p.storageKey && p.uri) {
+            prevMap.set(p.storageKey, p.uri);
+          }
         }
       }
+      const list = await fetchMyGardens();
+      const records = list.map((dto) => mapGardenApiToRecord(dto, prevMap));
+      set({ gardens: records, hydrated: true, loading: false });
     } catch {
-      // ignore corrupted local cache
+      set({ hydrated: true, loading: false });
     }
-    set({ hydrated: true });
   },
 
   setPendingDraftVertices: (vertices, editingGardenId = null) => {
@@ -97,49 +92,63 @@ export const useGardenStore = create<GardenState>((set, get) => ({
   },
 
   upsertGarden: async (input) => {
-    const now = new Date().toISOString();
-    const existingList = get().gardens;
-    const prev = input.id ? existingList.find((g) => g.id === input.id) : undefined;
-
-    const measuredAreaHa = calculatePolygonAreaHa(input.vertices);
-    const perimeterM = calculatePolygonPerimeterM(input.vertices);
-    const centroid = calculateCentroid(input.vertices);
     const polygonGeoJson = verticesToGeoJson(input.vertices);
-    const mismatch = evaluateAreaMismatch(input.declaredAreaHa, measuredAreaHa);
-
-    // Quy tắc E4 Luồng 2: Nếu khách sửa ranh của vườn đã APPROVED -> quay về PENDING_REVIEW khi gửi, hoặc DRAFT khi lưu nháp
-    let nextStatus: GardenStatus = input.submitForReview ? 'PENDING_REVIEW' : 'DRAFT';
-    if (!input.submitForReview && prev?.status === 'APPROVED') {
-      const boundaryChanged = prev.polygonGeoJson !== polygonGeoJson;
-      nextStatus = boundaryChanged ? 'PENDING_REVIEW' : 'APPROVED';
-    }
-
-    const record: GardenRecord = {
-      id: prev?.id ?? `garden-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    const payload: SaveGardenPayload = {
       name: input.name.trim(),
       cropGroup: input.cropGroup,
       cropType: input.cropType.trim(),
       declaredAreaHa: Number(input.declaredAreaHa.toFixed(4)),
-      measuredAreaHa,
-      perimeterM,
-      areaMismatchRatio: mismatch.ratio,
-      areaMismatchFlagged: mismatch.flagged,
       difficultTerrain: input.difficultTerrain,
-      province: input.province.trim(),
+      province: input.province.trim() || null,
       addressText: input.addressText.trim(),
-      note: input.note.trim(),
+      note: input.note.trim() || null,
       polygonGeoJson,
-      vertices: input.vertices,
-      centroidLat: centroid.lat,
-      centroidLng: centroid.lng,
-      photos: input.photos,
-      status: nextStatus,
-      rejectionReason: nextStatus === 'PENDING_REVIEW' ? null : (prev?.rejectionReason ?? null),
-      createdAt: prev?.createdAt ?? now,
-      updatedAt: now,
     };
 
-    const nextList = prev
+    const existingRecord = input.id
+      ? get().gardens.find((g) => g.id === input.id)
+      : undefined;
+
+    let savedDto = existingRecord
+      ? await updateGardenApi(existingRecord.id, payload)
+      : await createGardenDraftApi(payload);
+
+    // Xóa các ảnh cũ người dùng đã gỡ bỏ trên giao diện
+    if (existingRecord) {
+      const keptIds = new Set(input.photos.filter((p) => p.persisted).map((p) => p.id));
+      for (const oldPhoto of existingRecord.photos) {
+        if (oldPhoto.persisted && !keptIds.has(oldPhoto.id)) {
+          await deleteGardenPhotoApi(savedDto.id, oldPhoto.id);
+        }
+      }
+    }
+
+    // Gắn các ảnh thực địa mới chụp (đã upload lên private bucket /uploads/kyc) vào vườn
+    const localUriByKey = new Map<string, string>();
+    for (const photo of input.photos) {
+      if (photo.storageKey && photo.uri) {
+        localUriByKey.set(photo.storageKey, photo.uri);
+      }
+      if (!photo.persisted && photo.storageKey) {
+        await addGardenPhotoApi(savedDto.id, {
+          storageKey: photo.storageKey,
+          lat: photo.lat,
+          lng: photo.lng,
+          takenAt: photo.takenAt,
+        });
+      }
+    }
+
+    // Nếu người dùng bấm "Gửi duyệt online" -> gọi endpoint /submit để BE kiểm tra NoFlyZone & >= 2 ảnh trong ranh
+    if (input.submitForReview) {
+      savedDto = await submitGardenForReviewApi(savedDto.id);
+    } else {
+      savedDto = await fetchMyGarden(savedDto.id);
+    }
+
+    const record = mapGardenApiToRecord(savedDto, localUriByKey);
+    const existingList = get().gardens;
+    const nextList = existingRecord
       ? existingList.map((g) => (g.id === record.id ? record : g))
       : [record, ...existingList];
 
@@ -148,13 +157,11 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       pendingDraftVertices: [],
       editingBoundaryGardenId: null,
     });
-    await persistGardens(nextList);
     return record;
   },
 
   deleteGarden: async (id) => {
-    const nextList = get().gardens.filter((g) => g.id !== id);
-    set({ gardens: nextList });
-    await persistGardens(nextList);
+    await deleteGardenApi(id);
+    set({ gardens: get().gardens.filter((g) => g.id !== id) });
   },
 }));

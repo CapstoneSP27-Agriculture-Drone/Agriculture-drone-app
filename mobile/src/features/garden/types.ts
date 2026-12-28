@@ -14,11 +14,13 @@ export interface LatLngPoint {
 
 export interface GardenPhotoItem {
   id: string;
+  storageKey?: string;
   uri: string;
   lat: number | null;
   lng: number | null;
   takenAt: string;
   insidePolygon: boolean;
+  persisted?: boolean;
 }
 
 export interface GardenRecord {

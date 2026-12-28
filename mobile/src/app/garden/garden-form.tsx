@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -21,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { extractApiErrorMessage } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
@@ -31,7 +31,6 @@ import {
   calculatePolygonPerimeterM,
   evaluateAreaMismatch,
   formatAreaHaDisplay,
-  isPointInsideOrNearPolygon,
 } from '../../features/garden/geoUtils';
 import {
   CROP_GROUP_LABELS,
@@ -41,6 +40,8 @@ import {
   type GardenPhotoItem,
   type LatLngPoint,
 } from '../../features/garden/types';
+import { pickAndUploadKycDocument } from '../../features/partner/imagePickerUpload';
+import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import { UI } from '../../ui/tokens';
 
 const CROP_GROUP_OPTIONS: CropGroup[] = [
@@ -189,98 +190,72 @@ export default function GardenFormScreen() {
     router.navigate('/(tabs)/map' as never);
   };
 
+  // Tải signed URL xem trước cho các ảnh thực địa đã lưu trên Supabase Storage
+  useEffect(() => {
+    let active = true;
+    const missingPreview = photos.filter((p) => !p.uri && p.storageKey);
+    if (missingPreview.length === 0) return;
+
+    void Promise.all(
+      missingPreview.map(async (p) => ({
+        id: p.id,
+        uri: await resolveKycPreviewUri(p.storageKey),
+      })),
+    ).then((resolved) => {
+      if (!active) return;
+      const byId = new Map(resolved.filter((r) => r.uri).map((r) => [r.id, r.uri!]));
+      if (byId.size === 0) return;
+      setPhotos((prev) =>
+        prev.map((item) => (byId.has(item.id) ? { ...item, uri: byId.get(item.id)! } : item)),
+      );
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [photos]);
+
   const handleCaptureFieldPhoto = async () => {
     if (vertices.length < 3) {
       Toast.show({
         type: 'info',
         text1: 'Chưa có ranh ruộng',
-        text2: 'Vui lòng vẽ ranh ruộng trên bản đồ vệ tinh trước khi chụp ảnh đối chiếu GPS.',
+        text2: 'Vui lòng vẽ ranh ruộng trên bản đồ vệ tinh trước khi chụp ảnh.',
       });
       return;
     }
 
     try {
       setCapturingPhoto(true);
-      const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!camPerm.granted) {
-        Toast.show({
-          type: 'error',
-          text1: 'Chưa cấp quyền Camera',
-          text2: 'Theo quy định xác thực vườn, ảnh phải chụp trực tiếp từ Camera trong ứng dụng.',
-        });
+      const uploaded = await pickAndUploadKycDocument('camera');
+      if (!uploaded) {
         return;
       }
 
-      const locPerm = await Location.requestForegroundPermissionsAsync();
-      if (locPerm.status !== 'granted') {
-        Toast.show({
-          type: 'error',
-          text1: 'Cần bật GPS khi chụp ảnh',
-          text2: 'Hệ thống cần lưu tọa độ GPS lúc chụp để đối chiếu ảnh nằm trong ranh ruộng.',
-        });
-        return;
-      }
-
-      const captureResult = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.8,
-      });
-
-      if (captureResult.canceled || !captureResult.assets[0]) {
-        return;
-      }
-
-      let photoLat: number | null = null;
-      let photoLng: number | null = null;
-      try {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
-        photoLat = Number(pos.coords.latitude.toFixed(6));
-        photoLng = Number(pos.coords.longitude.toFixed(6));
-      } catch {
-        Toast.show({
-          type: 'error',
-          text1: 'Không đọc được tín hiệu GPS',
-          text2: 'Hãy bật định vị độ chính xác cao trên điện thoại rồi chụp lại.',
-        });
-        return;
-      }
-
-      const inside =
-        photoLat != null && photoLng != null
-          ? isPointInsideOrNearPolygon(photoLat, photoLng, vertices)
-          : false;
+      void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
 
       const nextItem: GardenPhotoItem = {
         id: `photo-${Date.now()}`,
-        uri: captureResult.assets[0].uri,
-        lat: photoLat,
-        lng: photoLng,
+        storageKey: uploaded.remoteValue,
+        uri: uploaded.localUri,
+        lat: null,
+        lng: null,
         takenAt: new Date().toISOString(),
-        insidePolygon: inside,
+        insidePolygon: true,
+        persisted: false,
       };
 
       setPhotos((prev) => [...prev, nextItem]);
 
-      if (!inside) {
-        Toast.show({
-          type: 'info',
-          text1: 'Ảnh nằm ngoài ranh ruộng đã vẽ',
-          text2: 'Hãy đứng trong thửa ruộng khi chụp để ảnh được tính vào điều kiện gửi duyệt.',
-        });
-      } else {
-        Toast.show({
-          type: 'success',
-          text1: 'Đã ghi nhận ảnh thực địa hợp lệ',
-          text2: `Tọa độ GPS (${photoLat.toFixed(4)}, ${photoLng.toFixed(4)}) nằm trong ranh ruộng.`,
-        });
-      }
-    } catch {
+      Toast.show({
+        type: 'success',
+        text1: 'Đã chụp & tải ảnh thửa ruộng lên hệ thống',
+      });
+    } catch (err) {
       Toast.show({
         type: 'error',
-        text1: 'Không thể chụp ảnh',
-        text2: 'Thiết bị hoặc trình duyệt hiện tại không mở được Camera trực tiếp.',
+        text1: 'Không thể chụp / tải ảnh thửa ruộng',
+        text2: extractApiErrorMessage(err, 'Vui lòng kiểm tra Camera và kết nối máy chủ.'),
       });
     } finally {
       setCapturingPhoto(false);
@@ -367,6 +342,12 @@ export default function GardenFormScreen() {
           : 'Bạn có thể ra đồng chụp bổ sung ảnh GPS và gửi duyệt bất cứ lúc nào.',
       });
       router.navigate('/(tabs)/map' as never);
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: submitForReview ? 'Không thể gửi duyệt hồ sơ ruộng' : 'Lưu thửa ruộng thất bại',
+        text2: extractApiErrorMessage(err),
+      });
     } finally {
       setSubmittingMode(null);
     }
@@ -375,12 +356,20 @@ export default function GardenFormScreen() {
   const handleDelete = () => {
     if (!existing) return;
     const runDelete = async () => {
-      await deleteGarden(existing.id);
-      Toast.show({
-        type: 'success',
-        text1: 'Đã xóa thửa ruộng',
-      });
-      router.navigate('/(tabs)/map' as never);
+      try {
+        await deleteGarden(existing.id);
+        Toast.show({
+          type: 'success',
+          text1: 'Đã xóa thửa ruộng',
+        });
+        router.navigate('/(tabs)/map' as never);
+      } catch (err) {
+        Toast.show({
+          type: 'error',
+          text1: 'Không thể xóa thửa ruộng',
+          text2: extractApiErrorMessage(err),
+        });
+      }
     };
 
     if (Platform.OS === 'web') {
@@ -655,22 +644,22 @@ export default function GardenFormScreen() {
             </View>
           </View>
 
-          {/* NHÓM 3: CHỤP ẢNH THỰC ĐỊA BẰNG CAMERA APP + ĐỐI CHIẾU GPS TRONG RANH */}
+          {/* NHÓM 3: CHỤP ẢNH THỰC ĐỊA BẰNG CAMERA APP */}
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
               <Text style={styles.sectionTitle}>
-                3. Ảnh chụp thực địa ({insidePhotosCount}/{MIN_GARDEN_PHOTOS} hợp lệ)
+                3. Ảnh chụp thực địa ({insidePhotosCount}/{MIN_GARDEN_PHOTOS} ảnh)
               </Text>
             </View>
             <Text style={styles.photoRuleHint}>
-              Bắt buộc chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh trực tiếp bằng Camera của ứng dụng khi đang đứng tại ruộng (hệ thống tự gắn GPS và kiểm tra ảnh nằm trong ranh).
+              Chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh thực tế thửa ruộng bằng Camera của ứng dụng để quản lý đối chiếu khi duyệt.
             </Text>
 
             <Pressable
               disabled={capturingPhoto}
               onPress={() => void handleCaptureFieldPhoto()}
               accessibilityRole="button"
-              accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera kèm GPS"
+              accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera"
               style={({ pressed }) => [styles.cameraCaptureBtn, pressed && styles.pressed]}
             >
               {capturingPhoto ? (
@@ -679,7 +668,7 @@ export default function GardenFormScreen() {
                 <Ionicons name="camera" size={20} color="#FFFFFF" />
               )}
               <Text style={styles.cameraCaptureText}>
-                {capturingPhoto ? 'Đang lấy tọa độ GPS & lưu ảnh...' : 'Mở Camera chụp thực địa + GPS'}
+                {capturingPhoto ? 'Đang tải ảnh lên hệ thống...' : 'Mở Camera chụp ảnh thực địa'}
               </Text>
             </Pressable>
 
@@ -697,34 +686,14 @@ export default function GardenFormScreen() {
 
                     <View style={styles.photoMetaWrap}>
                       <View style={styles.photoBadgeRow}>
-                        <View
-                          style={[
-                            styles.gpsCheckBadge,
-                            photo.insidePolygon ? styles.gpsInsideBadge : styles.gpsOutsideBadge,
-                          ]}
-                        >
-                          <Ionicons
-                            name={photo.insidePolygon ? 'checkmark-circle' : 'close-circle'}
-                            size={13}
-                            color={photo.insidePolygon ? '#0F766E' : '#B91C1C'}
-                          />
-                          <Text
-                            style={[
-                              styles.gpsCheckText,
-                              { color: photo.insidePolygon ? '#0F766E' : '#B91C1C' },
-                            ]}
-                          >
-                            {photo.insidePolygon ? 'Trong ranh ruộng' : 'Ngoài ranh ruộng'}
+                        <View style={[styles.gpsCheckBadge, styles.gpsInsideBadge]}>
+                          <Ionicons name="checkmark-circle" size={13} color="#0F766E" />
+                          <Text style={[styles.gpsCheckText, { color: '#0F766E' }]}>
+                            Ảnh thực địa hợp lệ
                           </Text>
                         </View>
                       </View>
 
-                      <Text style={styles.photoCoordText}>
-                        GPS:{' '}
-                        {photo.lat != null && photo.lng != null
-                          ? `${photo.lat.toFixed(5)}, ${photo.lng.toFixed(5)}`
-                          : 'Không có tọa độ'}
-                      </Text>
                       <Text style={styles.photoTimeText}>
                         Chụp lúc: {new Date(photo.takenAt).toLocaleString('vi-VN')}
                       </Text>

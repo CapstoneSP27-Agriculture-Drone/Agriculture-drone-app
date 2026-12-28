@@ -12,6 +12,8 @@ import com.droneapp.module.iam.repository.NotificationRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.JwtUserProvisioningService;
 import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.kyc.dto.KycAiDtos;
+import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.partner.enums.ReviewDecision;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
 import com.droneapp.shared.config.BootstrapAdminProperties;
@@ -210,6 +212,36 @@ class UserProvisioningAndKycTest {
                 "Lê Nguyễn", "   ", "   ", null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("CONTACT_REQUIRED");
+    }
+
+    @Test
+    void kycSubmissionAutoApprovesWhenGeminiFaceMatchReaches85Percent() {
+        GeminiKycService mockGemini = mock(GeminiKycService.class);
+        when(mockGemini.isConfigured()).thenReturn(true);
+        UserService aiUserService = new UserService(
+                users, partners, storage, Clock.fixed(NOW, ZoneOffset.UTC), mockGemini, auditLogs);
+
+        UUID userId = UUID.randomUUID();
+        User user = new User(userId, Role.FARMER, "Nguyễn Văn A", "+84901234567", "a@test.vn", NOW);
+        userStore.put(userId, user);
+        String front = putKyc(userId);
+        String back = putKyc(userId);
+        String selfie = putKyc(userId);
+
+        // Trường hợp 1: Khớp 80% (< 85%) -> giữ PENDING chờ Admin duyệt
+        when(mockGemini.compareFacesFromStorage(any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 80.0, false, "Hơi tối"));
+        var pendingRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn A", "092098001111", front, back, selfie));
+        assertThat(pendingRes.kycStatus()).isEqualTo(KycStatus.PENDING);
+
+        // Trường hợp 2: Khớp 91.5% (>= 85%) và không gian lận -> tự động APPROVED + ghi AuditLog
+        when(mockGemini.compareFacesFromStorage(any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 91.5, false, "Khuôn mặt trùng khớp rõ nét"));
+        var approvedRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn A", "092098001111", front, back, selfie));
+        assertThat(approvedRes.kycStatus()).isEqualTo(KycStatus.APPROVED);
+        assertThat(recordedAudits).anyMatch(a -> a.getAction().equals("KYC_AI_AUTO_APPROVED"));
     }
 
     private String putKyc(UUID ownerId) {
