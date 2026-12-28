@@ -58,14 +58,14 @@ public class GardenService {
     private final Clock clock;
 
     public GardenService(UserRepository users,
-                         FarmRepository farms,
-                         FieldRepository fields,
-                         GardenPhotoRepository photos,
-                         NoFlyZoneRepository noFlyZones,
-                         AuditLogRepository auditLogs,
-                         ObjectStorage storage,
-                         ObjectMapper json,
-                         Clock clock) {
+            FarmRepository farms,
+            FieldRepository fields,
+            GardenPhotoRepository photos,
+            NoFlyZoneRepository noFlyZones,
+            AuditLogRepository auditLogs,
+            ObjectStorage storage,
+            ObjectMapper json,
+            Clock clock) {
         this.users = users;
         this.farms = farms;
         this.fields = fields;
@@ -118,8 +118,7 @@ public class GardenService {
                         trimToNull(request.province()),
                         trimToNull(request.addressText()),
                         "Nông trại mặc định của khách hàng",
-                        now
-                )));
+                        now)));
 
         String code = generateFieldCode();
         Field field = new Field(farm, code, request.name().strip(), metrics.normalizedGeoJson(), now);
@@ -139,8 +138,7 @@ public class GardenService {
                 metrics.normalizedGeoJson(),
                 metrics.centroidLat(),
                 metrics.centroidLng(),
-                now
-        );
+                now);
         fields.save(field);
         return toGardenResponse(field);
     }
@@ -177,8 +175,7 @@ public class GardenService {
                 metrics.normalizedGeoJson(),
                 metrics.centroidLat(),
                 metrics.centroidLng(),
-                now
-        );
+                now);
 
         // Nếu ranh giới đổi -> tính lại inside_polygon cho tất cả ảnh hiện có của vườn
         if (boundaryChanged) {
@@ -190,7 +187,8 @@ public class GardenService {
             photos.saveAll(Objects.requireNonNull(existingPhotos));
         }
 
-        // Quy tắc E4 Luồng 2: Khách sửa ranh hoặc vị trí của vườn đã APPROVED -> quay về PENDING_REVIEW
+        // Quy tắc E4 Luồng 2: Khách sửa ranh hoặc vị trí của vườn đã APPROVED -> quay
+        // về PENDING_REVIEW
         if (oldStatus == GardenReviewStatus.APPROVED && boundaryChanged) {
             ensureNotIntersectingNoFlyZone(metrics.vertices(), LocalDate.ofInstant(now, VN_ZONE));
             field.markPendingReview(now);
@@ -205,7 +203,7 @@ public class GardenService {
 
     @Transactional
     public GardenDtos.GardenPhotoResponse addGardenPhoto(Actor actor, UUID gardenId,
-                                                         GardenDtos.AddGardenPhotoRequest request) {
+            GardenDtos.AddGardenPhotoRequest request) {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.findById(userId).orElseThrow(UserService::notFound);
         ensureActiveCustomer(user);
@@ -216,16 +214,22 @@ public class GardenService {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "INVALID_GARDEN_PHOTO",
-                    "Ảnh chụp thực địa không hợp lệ hoặc chưa được tải lên kho bảo mật của tài khoản."
-            );
+                    "Ảnh chụp thực địa không hợp lệ hoặc chưa được tải lên kho bảo mật của tài khoản.");
         }
 
         List<GeoPolygonMath.Point> vertices = GeoPolygonMath.parsePolygonVertices(json, field.getBoundaryGeojson());
-        boolean inside = GeoPolygonMath.isPointInsideOrNearPolygon(request.lat(), request.lng(), vertices);
+        boolean hasGps = request.lat() != null && request.lng() != null;
+        double resolvedLat = hasGps
+                ? request.lat()
+                : (field.getCentroidLat() != null ? field.getCentroidLat() : vertices.get(0).lat());
+        double resolvedLng = hasGps
+                ? request.lng()
+                : (field.getCentroidLng() != null ? field.getCentroidLng() : vertices.get(0).lng());
+        boolean inside = !hasGps || GeoPolygonMath.isPointInsideOrNearPolygon(resolvedLat, resolvedLng, vertices);
         Instant now = clock.instant();
         Instant takenAt = request.takenAt() != null ? request.takenAt() : now;
 
-        GardenPhoto photo = new GardenPhoto(field, user, key, request.lat(), request.lng(), takenAt, inside, now);
+        GardenPhoto photo = new GardenPhoto(field, user, key, resolvedLat, resolvedLng, takenAt, inside, now);
         photos.save(photo);
         return toPhotoResponse(photo);
     }
@@ -235,7 +239,8 @@ public class GardenService {
         UUID userId = Objects.requireNonNull(actor.userId());
         Field field = requireOwnedFieldLocked(userId, Objects.requireNonNull(gardenId));
         GardenPhoto photo = photos.findByIdAndFieldIdAndDeletedAtIsNull(Objects.requireNonNull(photoId), field.getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "GARDEN_PHOTO_NOT_FOUND", "Không tìm thấy ảnh vườn."));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "GARDEN_PHOTO_NOT_FOUND",
+                        "Không tìm thấy ảnh vườn."));
         photo.softDelete(clock.instant());
         photos.save(photo);
     }
@@ -250,8 +255,7 @@ public class GardenService {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
                     "KYC_REQUIRED",
-                    "Bạn cần hoàn tất và được duyệt xác thực danh tính (KYC) trước khi gửi duyệt vườn."
-            );
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính (KYC) trước khi gửi duyệt vườn.");
         }
 
         Field field = requireOwnedFieldLocked(userId, Objects.requireNonNull(gardenId));
@@ -273,9 +277,9 @@ public class GardenService {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "INSUFFICIENT_GARDEN_PHOTOS",
-                    "Cần tối thiểu " + MIN_GARDEN_PHOTOS + " ảnh chụp trực tiếp tại vườn có tọa độ GPS nằm trong ranh giới (hiện có "
-                            + validInsidePhotos + "/" + MIN_GARDEN_PHOTOS + " ảnh hợp lệ)."
-            );
+                    "Cần tối thiểu " + MIN_GARDEN_PHOTOS
+                            + " ảnh chụp trực tiếp tại vườn có tọa độ GPS nằm trong ranh giới (hiện có "
+                            + validInsidePhotos + "/" + MIN_GARDEN_PHOTOS + " ảnh hợp lệ).");
         }
 
         String oldStatus = field.getReviewStatus().name();
@@ -297,8 +301,7 @@ public class GardenService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "CANNOT_DELETE_APPROVED_GARDEN",
-                    "Không thể xóa vườn đã được duyệt online."
-            );
+                    "Không thể xóa vườn đã được duyệt online.");
         }
         field.softDelete(clock.instant());
         fields.save(field);
@@ -310,14 +313,14 @@ public class GardenService {
             if (!zone.isEffectiveOn(date)) {
                 continue;
             }
-            List<GeoPolygonMath.Point> zoneVertices = GeoPolygonMath.parsePolygonVertices(json, zone.getGeometryGeojson());
+            List<GeoPolygonMath.Point> zoneVertices = GeoPolygonMath.parsePolygonVertices(json,
+                    zone.getGeometryGeojson());
             if (GeoPolygonMath.polygonsIntersect(gardenVertices, zoneVertices)) {
                 throw new ApiException(
                         HttpStatus.UNPROCESSABLE_ENTITY,
                         "NO_FLY_ZONE_VIOLATION",
                         "Ranh giới vườn giao cắt với vùng cấm bay đang hiệu lực: " + zone.getName()
-                                + ". Vui lòng vẽ lại ranh hoặc chọn thửa ruộng khác."
-                );
+                                + ". Vui lòng vẽ lại ranh hoặc chọn thửa ruộng khác.");
             }
         }
     }
@@ -357,8 +360,7 @@ public class GardenService {
                 validCount,
                 photoDtos,
                 field.getCreatedAt(),
-                field.getUpdatedAt()
-        );
+                field.getUpdatedAt());
     }
 
     public static GardenDtos.GardenPhotoResponse toPhotoResponse(GardenPhoto photo) {
@@ -369,8 +371,7 @@ public class GardenService {
                 photo.getLng(),
                 photo.getTakenAt(),
                 photo.isInsidePolygon(),
-                photo.getCreatedAt()
-        );
+                photo.getCreatedAt());
     }
 
     public static GardenDtos.NoFlyZoneResponse toNoFlyZoneResponse(NoFlyZone zone) {
@@ -383,8 +384,7 @@ public class GardenService {
                 zone.getValidTo(),
                 zone.isActive(),
                 zone.getCreatedAt(),
-                zone.getUpdatedAt()
-        );
+                zone.getUpdatedAt());
     }
 
     private Field requireOwnedField(UUID userId, UUID gardenId) {
@@ -406,7 +406,7 @@ public class GardenService {
     }
 
     private void recordUserAudit(User actorUser, String action, UUID entityId,
-                                 String oldStatus, String newStatus, String reason, Instant now) {
+            String oldStatus, String newStatus, String reason, Instant now) {
         ActorType actorType = actorUser.getRole() == Role.PARTNER ? ActorType.PARTNER : ActorType.FARMER;
         auditLogs.save(new AuditLog(
                 actorUser,
@@ -418,8 +418,7 @@ public class GardenService {
                 toJson(Map.of("reviewStatus", newStatus)),
                 reason,
                 null,
-                now
-        ));
+                now));
     }
 
     private String toJson(Object value) {
@@ -430,7 +429,8 @@ public class GardenService {
         }
     }
 
-    private record MismatchResult(BigDecimal ratio, boolean flagged) { }
+    private record MismatchResult(BigDecimal ratio, boolean flagged) {
+    }
 
     private static MismatchResult evaluateAreaMismatch(BigDecimal declaredAreaHa, BigDecimal measuredAreaHa) {
         if (declaredAreaHa == null || declaredAreaHa.doubleValue() <= 0
@@ -448,7 +448,8 @@ public class GardenService {
             throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản của bạn đã bị khóa.");
         }
         if (user.getRole() == Role.ADMIN) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "ADMIN_USE_WEB_ONLY", "Tài khoản quản lý không tạo vườn trên ứng dụng khách hàng.");
+            throw new ApiException(HttpStatus.FORBIDDEN, "ADMIN_USE_WEB_ONLY",
+                    "Tài khoản quản lý không tạo vườn trên ứng dụng khách hàng.");
         }
     }
 
@@ -462,16 +463,20 @@ public class GardenService {
     }
 
     private static String trimToNull(String raw) {
-        if (raw == null) return null;
+        if (raw == null)
+            return null;
         String trimmed = raw.strip();
         return trimmed.isEmpty() ? null : trimmed;
     }
 
     public static ApiException gardenNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, "GARDEN_NOT_FOUND", "Không tìm thấy thông tin thửa ruộng / mảnh vườn.");
+        return new ApiException(HttpStatus.NOT_FOUND, "GARDEN_NOT_FOUND",
+                "Không tìm thấy thông tin thửa ruộng / mảnh vườn.");
     }
 
     public static ApiException forbiddenGardenAccess() {
-        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_GARDEN_ACCESS", "Bạn không có quyền truy cập hoặc chỉnh sửa vườn của người dùng khác.");
+        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_GARDEN_ACCESS",
+                "Bạn không có quyền truy cập hoặc chỉnh sửa vườn của người dùng khác.");
     }
+
 }

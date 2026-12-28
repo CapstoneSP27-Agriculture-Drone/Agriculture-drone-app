@@ -129,7 +129,7 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       if (photo.storageKey && photo.uri) {
         localUriByKey.set(photo.storageKey, photo.uri);
       }
-      if (!photo.persisted && photo.storageKey && photo.lat != null && photo.lng != null) {
+      if (!photo.persisted && photo.storageKey) {
         await addGardenPhotoApi(savedDto.id, {
           storageKey: photo.storageKey,
           lat: photo.lat,

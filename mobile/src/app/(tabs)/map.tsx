@@ -29,6 +29,11 @@ import {
   formatAreaHaDisplay,
 } from '../../features/garden/geoUtils';
 import {
+  getBestCurrentLocation,
+  searchVietnamPlaces,
+  type PlaceSuggestion,
+} from '../../features/garden/locationHelper';
+import {
   CROP_GROUP_LABELS,
   GARDEN_STATUS_META,
   MIN_GARDEN_PHOTOS,
@@ -67,6 +72,8 @@ export default function FieldManagementMapTab() {
   const [statusFilter, setStatusFilter] = useState<FilterTabKey>('ALL');
   const [selectedGardenId, setSelectedGardenId] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
+  const [searchingPlace, setSearchingPlace] = useState(false);
+  const [placeResults, setPlaceResults] = useState<PlaceSuggestion[]>([]);
 
   const [isDrawing, setIsDrawing] = useState(false);
   const [draftVertices, setDraftVertices] = useState<LatLngPoint[]>([]);
@@ -107,13 +114,12 @@ export default function FieldManagementMapTab() {
       try {
         const perm = await Location.getForegroundPermissionsAsync();
         if (perm.status === 'granted') {
-          const pos = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
+          const fix = await getBestCurrentLocation(3000);
           mapRef.current?.setUserLocationMarker(
-            pos.coords.latitude,
-            pos.coords.longitude,
+            fix.lat,
+            fix.lng,
             true,
+            fix.accuracyMeters,
           );
         }
       } catch {
@@ -168,23 +174,68 @@ export default function FieldManagementMapTab() {
         });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
+      const fix = await getBestCurrentLocation(4500);
       mapRef.current?.setUserLocationMarker(
-        pos.coords.latitude,
-        pos.coords.longitude,
+        fix.lat,
+        fix.lng,
         true,
+        fix.accuracyMeters,
       );
+      if (fix.accuracyMeters != null && fix.accuracyMeters > 40) {
+        Toast.show({
+          type: 'info',
+          text1: `Tín hiệu GPS yếu (±${fix.accuracyMeters} m)`,
+          text2: 'Ngồi trong nhà dễ bị lệch sóng. Bạn có thể gõ tên xã/huyện ở ô tìm kiếm để bay tới ruộng.',
+        });
+      } else if (fix.accuracyMeters != null) {
+        Toast.show({
+          type: 'success',
+          text1: `Đã khóa GPS chuẩn (±${fix.accuracyMeters} m)`,
+        });
+      }
     } catch {
       Toast.show({
         type: 'error',
         text1: 'Không lấy được tọa độ GPS',
-        text2: 'Hãy kiểm tra dịch vụ định vị hoặc kéo bản đồ tới vị trí ruộng.',
+        text2: 'Hãy kiểm tra dịch vụ định vị hoặc tìm tên xã/huyện trên thanh tìm kiếm.',
       });
     } finally {
       setLocatingGps(false);
     }
+  };
+
+  const handleSearchPlaceOnMap = async () => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setPlaceResults([]);
+      return;
+    }
+    try {
+      setSearchingPlace(true);
+      const found = await searchVietnamPlaces(q);
+      setPlaceResults(found);
+      if (found.length === 0) {
+        Toast.show({
+          type: 'info',
+          text1: 'Không tìm thấy địa danh phù hợp',
+          text2: 'Thử nhập rõ hơn tên xã, huyện, tỉnh (ví dụ: Thới Lai Cần Thơ).',
+        });
+      }
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Không tra cứu được địa danh',
+        text2: 'Kiểm tra kết nối mạng rồi thử lại.',
+      });
+    } finally {
+      setSearchingPlace(false);
+    }
+  };
+
+  const handleSelectPlace = (place: PlaceSuggestion) => {
+    setPlaceResults([]);
+    setDrawerExpanded(false);
+    mapRef.current?.flyTo(place.lat, place.lng, 16);
   };
 
   const handleStartNewDrawing = () => {
@@ -329,27 +380,71 @@ export default function FieldManagementMapTab() {
             <Ionicons name="search-outline" size={18} color={UI.color.textMuted} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Tìm tên ruộng, cây trồng, địa chỉ..."
+              placeholder="Tìm tên ruộng hoặc xã, huyện, tỉnh..."
               placeholderTextColor="#6B7280"
+              returnKeyType="search"
               value={searchQuery}
+              onSubmitEditing={() => void handleSearchPlaceOnMap()}
               onChangeText={(txt) => {
                 setSearchQuery(txt);
-                if (txt.trim().length > 0 && !drawerExpanded) {
-                  setDrawerExpanded(true);
+                if (!txt.trim()) {
+                  setPlaceResults([]);
                 }
               }}
             />
             {searchQuery.length > 0 ? (
-              <Pressable
-                onPress={() => setSearchQuery('')}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Xóa từ khóa tìm kiếm"
-              >
-                <Ionicons name="close-circle" size={18} color="#6B7280" />
-              </Pressable>
+              <>
+                <Pressable
+                  disabled={searchingPlace}
+                  onPress={() => void handleSearchPlaceOnMap()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tìm địa điểm trên bản đồ"
+                  style={styles.mapSearchActionBtn}
+                >
+                  {searchingPlace ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.mapSearchActionText}>Tìm bản đồ</Text>
+                  )}
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setSearchQuery('');
+                    setPlaceResults([]);
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Xóa từ khóa tìm kiếm"
+                >
+                  <Ionicons name="close-circle" size={18} color="#6B7280" />
+                </Pressable>
+              </>
             ) : null}
           </View>
+
+          {placeResults.length > 0 ? (
+            <View style={styles.placeDropdown}>
+              {placeResults.map((place) => (
+                <Pressable
+                  key={place.id}
+                  onPress={() => handleSelectPlace(place)}
+                  style={({ pressed }) => [styles.placeItem, pressed && styles.pressed]}
+                >
+                  <Ionicons name="location" size={16} color={AgriColors.primary} />
+                  <View style={styles.placeItemTextWrap}>
+                    <Text style={styles.placeItemTitle} numberOfLines={1}>
+                      {place.title}
+                    </Text>
+                    {place.subtitle ? (
+                      <Text style={styles.placeItemSub} numberOfLines={1}>
+                        {place.subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
 
           <View style={styles.summaryStripRow}>
             <View style={styles.summaryPill}>
@@ -767,6 +862,51 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#0F172A',
     paddingVertical: 8,
+  },
+  mapSearchActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: AgriColors.primary,
+  },
+  mapSearchActionText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  placeDropdown: {
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  placeItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  placeItemTextWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  placeItemTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  placeItemSub: {
+    fontSize: 11,
+    color: '#64748B',
   },
   summaryStripRow: {
     flexDirection: 'row',

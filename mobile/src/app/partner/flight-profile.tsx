@@ -32,6 +32,7 @@ import { fetchMyUser } from '../../api/user';
 import { DatePickerField } from '../../components/DatePickerField';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
+import { getBestCurrentLocation } from '../../features/garden/locationHelper';
 import {
   buildCirclePolygonGeoJson,
   isGeneratedCircleGeoJson,
@@ -348,16 +349,17 @@ export default function FlightProfileScreen() {
         });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setValue('baseLat', pos.coords.latitude.toFixed(6), { shouldValidate: true });
-      setValue('baseLng', pos.coords.longitude.toFixed(6), { shouldValidate: true });
-      void reverseFillLocationText(pos.coords.latitude, pos.coords.longitude, true);
+      const fix = await getBestCurrentLocation(4500);
+      setValue('baseLat', fix.lat.toFixed(6), { shouldValidate: true });
+      setValue('baseLng', fix.lng.toFixed(6), { shouldValidate: true });
+      void reverseFillLocationText(fix.lat, fix.lng, true);
       Toast.show({
         type: 'success',
-        text1: 'Đã lấy tọa độ GPS',
-        text2: `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
+        text1:
+          fix.accuracyMeters != null
+            ? `Đã lấy tọa độ GPS (±${fix.accuracyMeters} m)`
+            : 'Đã lấy tọa độ GPS',
+        text2: `${fix.lat.toFixed(4)}, ${fix.lng.toFixed(4)}`,
       });
     } catch {
       Toast.show({

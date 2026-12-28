@@ -21,8 +21,8 @@ export interface SaveGardenPayload {
 
 export interface AddGardenPhotoPayload {
   storageKey: string;
-  lat: number;
-  lng: number;
+  lat?: number | null;
+  lng?: number | null;
   takenAt?: string;
 }
 

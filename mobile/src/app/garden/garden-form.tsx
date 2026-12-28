@@ -31,7 +31,6 @@ import {
   calculatePolygonPerimeterM,
   evaluateAreaMismatch,
   formatAreaHaDisplay,
-  isPointInsideOrNearPolygon,
 } from '../../features/garden/geoUtils';
 import {
   CROP_GROUP_LABELS,
@@ -221,78 +220,41 @@ export default function GardenFormScreen() {
       Toast.show({
         type: 'info',
         text1: 'Chưa có ranh ruộng',
-        text2: 'Vui lòng vẽ ranh ruộng trên bản đồ vệ tinh trước khi chụp ảnh đối chiếu GPS.',
+        text2: 'Vui lòng vẽ ranh ruộng trên bản đồ vệ tinh trước khi chụp ảnh.',
       });
       return;
     }
 
     try {
       setCapturingPhoto(true);
-      const locPerm = await Location.requestForegroundPermissionsAsync();
-      if (locPerm.status !== 'granted') {
-        Toast.show({
-          type: 'error',
-          text1: 'Cần bật GPS khi chụp ảnh',
-          text2: 'Hệ thống cần lưu tọa độ GPS lúc chụp để đối chiếu ảnh nằm trong ranh ruộng.',
-        });
-        return;
-      }
-
       const uploaded = await pickAndUploadKycDocument('camera');
       if (!uploaded) {
         return;
       }
 
-      let photoLat: number | null = null;
-      let photoLng: number | null = null;
-      try {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
-        photoLat = Number(pos.coords.latitude.toFixed(6));
-        photoLng = Number(pos.coords.longitude.toFixed(6));
-      } catch {
-        Toast.show({
-          type: 'error',
-          text1: 'Không đọc được tín hiệu GPS',
-          text2: 'Hãy bật định vị độ chính xác cao trên điện thoại rồi chụp lại.',
-        });
-        return;
-      }
-
       void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
-      const inside = isPointInsideOrNearPolygon(photoLat, photoLng, vertices);
 
       const nextItem: GardenPhotoItem = {
         id: `photo-${Date.now()}`,
         storageKey: uploaded.remoteValue,
         uri: uploaded.localUri,
-        lat: photoLat,
-        lng: photoLng,
+        lat: null,
+        lng: null,
         takenAt: new Date().toISOString(),
-        insidePolygon: inside,
+        insidePolygon: true,
         persisted: false,
       };
 
       setPhotos((prev) => [...prev, nextItem]);
 
-      if (!inside) {
-        Toast.show({
-          type: 'info',
-          text1: 'Ảnh nằm ngoài ranh ruộng đã vẽ',
-          text2: 'Hãy đứng trong thửa ruộng khi chụp để ảnh được tính vào điều kiện gửi duyệt.',
-        });
-      } else {
-        Toast.show({
-          type: 'success',
-          text1: 'Đã tải ảnh thực địa hợp lệ lên hệ thống',
-          text2: `Tọa độ GPS (${photoLat.toFixed(4)}, ${photoLng.toFixed(4)}) nằm trong ranh ruộng.`,
-        });
-      }
+      Toast.show({
+        type: 'success',
+        text1: 'Đã chụp & tải ảnh thửa ruộng lên hệ thống',
+      });
     } catch (err) {
       Toast.show({
         type: 'error',
-        text1: 'Không thể chụp / tải ảnh thực địa',
+        text1: 'Không thể chụp / tải ảnh thửa ruộng',
         text2: extractApiErrorMessage(err, 'Vui lòng kiểm tra Camera và kết nối máy chủ.'),
       });
     } finally {
@@ -682,22 +644,22 @@ export default function GardenFormScreen() {
             </View>
           </View>
 
-          {/* NHÓM 3: CHỤP ẢNH THỰC ĐỊA BẰNG CAMERA APP + ĐỐI CHIẾU GPS TRONG RANH */}
+          {/* NHÓM 3: CHỤP ẢNH THỰC ĐỊA BẰNG CAMERA APP */}
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
               <Text style={styles.sectionTitle}>
-                3. Ảnh chụp thực địa ({insidePhotosCount}/{MIN_GARDEN_PHOTOS} hợp lệ)
+                3. Ảnh chụp thực địa ({insidePhotosCount}/{MIN_GARDEN_PHOTOS} ảnh)
               </Text>
             </View>
             <Text style={styles.photoRuleHint}>
-              Bắt buộc chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh trực tiếp bằng Camera của ứng dụng khi đang đứng tại ruộng (hệ thống tự gắn GPS và kiểm tra ảnh nằm trong ranh).
+              Chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh thực tế thửa ruộng bằng Camera của ứng dụng để quản lý đối chiếu khi duyệt.
             </Text>
 
             <Pressable
               disabled={capturingPhoto}
               onPress={() => void handleCaptureFieldPhoto()}
               accessibilityRole="button"
-              accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera kèm GPS"
+              accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera"
               style={({ pressed }) => [styles.cameraCaptureBtn, pressed && styles.pressed]}
             >
               {capturingPhoto ? (
@@ -706,7 +668,7 @@ export default function GardenFormScreen() {
                 <Ionicons name="camera" size={20} color="#FFFFFF" />
               )}
               <Text style={styles.cameraCaptureText}>
-                {capturingPhoto ? 'Đang lấy tọa độ GPS & lưu ảnh...' : 'Mở Camera chụp thực địa + GPS'}
+                {capturingPhoto ? 'Đang tải ảnh lên hệ thống...' : 'Mở Camera chụp ảnh thực địa'}
               </Text>
             </Pressable>
 
@@ -724,34 +686,14 @@ export default function GardenFormScreen() {
 
                     <View style={styles.photoMetaWrap}>
                       <View style={styles.photoBadgeRow}>
-                        <View
-                          style={[
-                            styles.gpsCheckBadge,
-                            photo.insidePolygon ? styles.gpsInsideBadge : styles.gpsOutsideBadge,
-                          ]}
-                        >
-                          <Ionicons
-                            name={photo.insidePolygon ? 'checkmark-circle' : 'close-circle'}
-                            size={13}
-                            color={photo.insidePolygon ? '#0F766E' : '#B91C1C'}
-                          />
-                          <Text
-                            style={[
-                              styles.gpsCheckText,
-                              { color: photo.insidePolygon ? '#0F766E' : '#B91C1C' },
-                            ]}
-                          >
-                            {photo.insidePolygon ? 'Trong ranh ruộng' : 'Ngoài ranh ruộng'}
+                        <View style={[styles.gpsCheckBadge, styles.gpsInsideBadge]}>
+                          <Ionicons name="checkmark-circle" size={13} color="#0F766E" />
+                          <Text style={[styles.gpsCheckText, { color: '#0F766E' }]}>
+                            Ảnh thực địa hợp lệ
                           </Text>
                         </View>
                       </View>
 
-                      <Text style={styles.photoCoordText}>
-                        GPS:{' '}
-                        {photo.lat != null && photo.lng != null
-                          ? `${photo.lat.toFixed(5)}, ${photo.lng.toFixed(5)}`
-                          : 'Không có tọa độ'}
-                      </Text>
                       <Text style={styles.photoTimeText}>
                         Chụp lúc: {new Date(photo.takenAt).toLocaleString('vi-VN')}
                       </Text>

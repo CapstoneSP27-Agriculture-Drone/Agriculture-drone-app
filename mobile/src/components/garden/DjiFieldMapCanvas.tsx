@@ -24,7 +24,12 @@ export interface DjiFieldMapCanvasHandle {
   fitAllGardens: () => void;
   fitVertices: (vertices: LatLngPoint[]) => void;
   dropVertexAtCrosshair: () => void;
-  setUserLocationMarker: (lat: number, lng: number, fly?: boolean) => void;
+  setUserLocationMarker: (
+    lat: number,
+    lng: number,
+    fly?: boolean,
+    accuracyMeters?: number | null,
+  ) => void;
 }
 
 export interface DjiFieldMapCanvasProps {
@@ -142,6 +147,7 @@ function buildStaticCanvasHtml(): string {
   var gardensLayerGroup = L.layerGroup().addTo(map);
   var draftLayerGroup = L.layerGroup().addTo(map);
   var userGpsMarker = null;
+  var userGpsAccuracyCircle = null;
 
   function postOut(payload) {
     var raw = JSON.stringify(payload);
@@ -283,8 +289,30 @@ function buildStaticCanvasHtml(): string {
         } else {
           userGpsMarker.setLatLng([cmdObj.lat, cmdObj.lng]);
         }
+        var acc = typeof cmdObj.accuracyMeters === 'number' && cmdObj.accuracyMeters > 0
+          ? cmdObj.accuracyMeters
+          : 0;
+        if (acc > 0) {
+          if (!userGpsAccuracyCircle) {
+            userGpsAccuracyCircle = L.circle([cmdObj.lat, cmdObj.lng], {
+              radius: acc,
+              color: '#38BDF8',
+              weight: 1.5,
+              fillColor: '#38BDF8',
+              fillOpacity: 0.14,
+              interactive: false
+            }).addTo(map);
+          } else {
+            userGpsAccuracyCircle.setLatLng([cmdObj.lat, cmdObj.lng]);
+            userGpsAccuracyCircle.setRadius(acc);
+          }
+        } else if (userGpsAccuracyCircle) {
+          map.removeLayer(userGpsAccuracyCircle);
+          userGpsAccuracyCircle = null;
+        }
         if (cmdObj.fly) {
-          map.flyTo([cmdObj.lat, cmdObj.lng], 17, { duration: 0.8 });
+          var targetZoom = acc > 0 && acc <= 20 ? 18 : (acc > 100 ? 15 : 17);
+          map.flyTo([cmdObj.lat, cmdObj.lng], targetZoom, { duration: 0.8 });
         }
       }
     }
@@ -387,8 +415,8 @@ export const DjiFieldMapCanvas = forwardRef<
       dropVertexAtCrosshair: () => {
         sendCmd({ cmd: 'dropCrosshairVertex' });
       },
-      setUserLocationMarker: (lat, lng, fly = true) => {
-        sendCmd({ cmd: 'setUserGps', lat, lng, fly });
+      setUserLocationMarker: (lat, lng, fly = true, accuracyMeters = null) => {
+        sendCmd({ cmd: 'setUserGps', lat, lng, fly, accuracyMeters });
       },
     }),
     [gardens, sendCmd],
