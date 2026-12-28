@@ -5,15 +5,17 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import {
   DjiFieldMapCanvas,
@@ -41,6 +43,7 @@ import {
   type GardenStatus,
   type LatLngPoint,
 } from '../../features/garden/types';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 type FilterTabKey = 'ALL' | GardenStatus;
@@ -53,21 +56,111 @@ const FILTER_TABS: { key: FilterTabKey; label: string }[] = [
   { key: 'REJECTED', label: 'Từ chối' },
 ];
 
+function areVerticesEqual(a: LatLngPoint[], b: LatLngPoint[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].lat.toFixed(6) !== b[i].lat.toFixed(6) || a[i].lng.toFixed(6) !== b[i].lng.toFixed(6)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default function FieldManagementMapTab() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const mapRef = useRef<DjiFieldMapCanvasHandle | null>(null);
+
+  const compactDrawerHeight = Math.round(
+    Math.min(340, Math.max(230, windowHeight * 0.34)),
+  );
+  const expandedDrawerHeight = Math.round(
+    Math.min(windowHeight * 0.78, Math.max(compactDrawerHeight + 180, windowHeight - insets.top - 120)),
+  );
 
   const gardens = useGardenStore((s) => s.gardens);
   const hydrated = useGardenStore((s) => s.hydrated);
   const hydrate = useGardenStore((s) => s.hydrate);
   const pendingDraftVertices = useGardenStore((s) => s.pendingDraftVertices);
   const editingBoundaryGardenId = useGardenStore((s) => s.editingBoundaryGardenId);
-  const setPendingDraftVertices = useGardenStore((s) => s.setPendingDraftVertices);
+  const redrawRequestToken = useGardenStore((s) => s.redrawRequestToken);
+  const redrawCameFromForm = useGardenStore((s) => s.redrawCameFromForm);
+  const applyBoundaryDraft = useGardenStore((s) => s.applyBoundaryDraft);
+  const cancelBoundaryRedraw = useGardenStore((s) => s.cancelBoundaryRedraw);
   const clearPendingDraftVertices = useGardenStore((s) => s.clearPendingDraftVertices);
 
   const [layerMode, setLayerMode] = useState<MapLayerMode>('satellite');
   const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const drawerExpandedRef = useRef(false);
+  const drawerHeightAnim = useRef(new Animated.Value(compactDrawerHeight)).current;
+  const drawerHeightRef = useRef(compactDrawerHeight);
+  const dragStartHeightRef = useRef(compactDrawerHeight);
+
+  const snapDrawer = useCallback(
+    (expand: boolean) => {
+      const target = expand ? expandedDrawerHeight : compactDrawerHeight;
+      drawerExpandedRef.current = expand;
+      drawerHeightRef.current = target;
+      setDrawerExpanded(expand);
+      Animated.spring(drawerHeightAnim, {
+        toValue: target,
+        useNativeDriver: false,
+        tension: 65,
+        friction: 11,
+      }).start();
+    },
+    [compactDrawerHeight, expandedDrawerHeight, drawerHeightAnim],
+  );
+
+  useEffect(() => {
+    const target = drawerExpandedRef.current ? expandedDrawerHeight : compactDrawerHeight;
+    drawerHeightRef.current = target;
+    drawerHeightAnim.setValue(target);
+  }, [compactDrawerHeight, expandedDrawerHeight, drawerHeightAnim]);
+
+  const drawerPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_evt, gesture) =>
+          Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderGrant: () => {
+          drawerHeightAnim.stopAnimation((val) => {
+            drawerHeightRef.current = val;
+            dragStartHeightRef.current = val;
+          });
+        },
+        onPanResponderMove: (_evt, gesture) => {
+          const minH = compactDrawerHeight - 24;
+          const maxH = expandedDrawerHeight + 24;
+          const next = Math.max(minH, Math.min(maxH, dragStartHeightRef.current - gesture.dy));
+          drawerHeightRef.current = next;
+          drawerHeightAnim.setValue(next);
+        },
+        onPanResponderRelease: (_evt, gesture) => {
+          if (Math.abs(gesture.dy) < 6 && Math.abs(gesture.dx) < 6) {
+            snapDrawer(!drawerExpandedRef.current);
+            return;
+          }
+          if (gesture.vy < -0.35) {
+            snapDrawer(true);
+            return;
+          }
+          if (gesture.vy > 0.35) {
+            snapDrawer(false);
+            return;
+          }
+          const midpoint = (compactDrawerHeight + expandedDrawerHeight) / 2;
+          snapDrawer(drawerHeightRef.current >= midpoint);
+        },
+        onPanResponderTerminate: () => {
+          const midpoint = (compactDrawerHeight + expandedDrawerHeight) / 2;
+          snapDrawer(drawerHeightRef.current >= midpoint);
+        },
+      }),
+    [compactDrawerHeight, expandedDrawerHeight, drawerHeightAnim, snapDrawer],
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<FilterTabKey>('ALL');
   const [selectedGardenId, setSelectedGardenId] = useState<string | null>(null);
@@ -77,6 +170,9 @@ export default function FieldManagementMapTab() {
 
   const [isDrawing, setIsDrawing] = useState(false);
   const [draftVertices, setDraftVertices] = useState<LatLngPoint[]>([]);
+  const initialDrawVerticesRef = useRef<LatLngPoint[]>([]);
+  const cameFromFormRef = useRef(false);
+  const lastConsumedRedrawTokenRef = useRef(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -84,17 +180,27 @@ export default function FieldManagementMapTab() {
     }, [hydrate]),
   );
 
-  // Nếu từ màn hình form bấm "Vẽ lại ranh trên bản đồ" quay về tab Ruộng -> tự bật chế độ vẽ với các đỉnh hiện tại
+  // Khi người dùng bấm "Vẽ lại ranh" từ màn Form (cả tạo mới lẫn sửa ruộng đã duyệt):
+  // Tự động nạp sẵn bản sao lưu tạm của đa giác cũ lên bản đồ và căn khung hình đúng thửa ruộng đó
   useEffect(() => {
-    if (editingBoundaryGardenId && pendingDraftVertices.length > 0) {
-      setDraftVertices(pendingDraftVertices);
-      setIsDrawing(true);
-      setDrawerExpanded(false);
-      setTimeout(() => {
-        mapRef.current?.fitVertices(pendingDraftVertices);
-      }, 220);
+    if (redrawRequestToken === 0 || redrawRequestToken === lastConsumedRedrawTokenRef.current) {
+      return;
     }
-  }, [editingBoundaryGardenId, pendingDraftVertices]);
+    lastConsumedRedrawTokenRef.current = redrawRequestToken;
+
+    const workingCopy = pendingDraftVertices.map((v) => ({ lat: v.lat, lng: v.lng }));
+    initialDrawVerticesRef.current = workingCopy.map((v) => ({ lat: v.lat, lng: v.lng }));
+    cameFromFormRef.current = redrawCameFromForm;
+    setDraftVertices(workingCopy);
+    setIsDrawing(true);
+    snapDrawer(false);
+
+    if (workingCopy.length > 0) {
+      setTimeout(() => {
+        mapRef.current?.fitVertices(workingCopy);
+      }, 240);
+    }
+  }, [redrawRequestToken, redrawCameFromForm, pendingDraftVertices, snapDrawer]);
 
   // Khi mở tab lần đầu: nếu đã có ruộng thì bay tới thửa đầu tiên, nếu chưa có thì thử lấy GPS nhẹ nhàng (nếu đã cấp quyền)
   const initialPositionedRef = useRef(false);
@@ -167,11 +273,7 @@ export default function FieldManagementMapTab() {
       setLocatingGps(true);
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
-        Toast.show({
-          type: 'error',
-          text1: 'Chưa cấp quyền vị trí GPS',
-          text2: 'Vui lòng bật quyền vị trí để bay tới thửa ruộng đang đứng.',
-        });
+        toast.error('Chưa cấp quyền vị trí GPS', 'Bật quyền vị trí để bay tới thửa ruộng.');
         return;
       }
       const fix = await getBestCurrentLocation(4500);
@@ -182,23 +284,12 @@ export default function FieldManagementMapTab() {
         fix.accuracyMeters,
       );
       if (fix.accuracyMeters != null && fix.accuracyMeters > 40) {
-        Toast.show({
-          type: 'info',
-          text1: `Tín hiệu GPS yếu (±${fix.accuracyMeters} m)`,
-          text2: 'Ngồi trong nhà dễ bị lệch sóng. Bạn có thể gõ tên xã/huyện ở ô tìm kiếm để bay tới ruộng.',
-        });
+        toast.warning(`Tín hiệu GPS yếu (±${fix.accuracyMeters} m)`, 'Thử tìm tên xã/huyện trên thanh tìm kiếm.');
       } else if (fix.accuracyMeters != null) {
-        Toast.show({
-          type: 'success',
-          text1: `Đã khóa GPS chuẩn (±${fix.accuracyMeters} m)`,
-        });
+        toast.success(`Đã khóa GPS chuẩn (±${fix.accuracyMeters} m)`);
       }
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không lấy được tọa độ GPS',
-        text2: 'Hãy kiểm tra dịch vụ định vị hoặc tìm tên xã/huyện trên thanh tìm kiếm.',
-      });
+      toast.error('Không lấy được tọa độ GPS', 'Kiểm tra dịch vụ định vị trên máy.');
     } finally {
       setLocatingGps(false);
     }
@@ -215,18 +306,10 @@ export default function FieldManagementMapTab() {
       const found = await searchVietnamPlaces(q);
       setPlaceResults(found);
       if (found.length === 0) {
-        Toast.show({
-          type: 'info',
-          text1: 'Không tìm thấy địa danh phù hợp',
-          text2: 'Thử nhập rõ hơn tên xã, huyện, tỉnh (ví dụ: Thới Lai Cần Thơ).',
-        });
+        toast.info('Không tìm thấy địa danh', 'Thử nhập rõ tên xã, huyện, tỉnh.');
       }
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không tra cứu được địa danh',
-        text2: 'Kiểm tra kết nối mạng rồi thử lại.',
-      });
+      toast.error('Không tra cứu được địa danh', 'Kiểm tra kết nối mạng rồi thử lại.');
     } finally {
       setSearchingPlace(false);
     }
@@ -234,27 +317,59 @@ export default function FieldManagementMapTab() {
 
   const handleSelectPlace = (place: PlaceSuggestion) => {
     setPlaceResults([]);
-    setDrawerExpanded(false);
+    snapDrawer(false);
     mapRef.current?.flyTo(place.lat, place.lng, 16);
   };
 
   const handleStartNewDrawing = () => {
     clearPendingDraftVertices();
+    initialDrawVerticesRef.current = [];
+    cameFromFormRef.current = false;
     setDraftVertices([]);
     setIsDrawing(true);
-    setDrawerExpanded(false);
+    snapDrawer(false);
   };
 
-  const handleCancelDrawing = () => {
+  const performCancelDrawing = () => {
+    const returnToForm = cameFromFormRef.current;
     const returningToEditId = editingBoundaryGardenId;
-    clearPendingDraftVertices();
-    setDraftVertices([]);
+    cameFromFormRef.current = false;
     setIsDrawing(false);
-    if (returningToEditId) {
-      router.push({
-        pathname: '/garden/garden-form',
-        params: { id: returningToEditId },
-      } as never);
+
+    if (returnToForm) {
+      // Giữ nguyên pendingDraftVertices (ranh gốc trước khi bấm Vẽ lại), không xóa mất bản gốc
+      cancelBoundaryRedraw();
+      setDraftVertices(initialDrawVerticesRef.current);
+      router.push(
+        (returningToEditId
+          ? { pathname: '/garden/garden-form', params: { id: returningToEditId } }
+          : { pathname: '/garden/garden-form' }) as never,
+      );
+    } else {
+      setDraftVertices([]);
+      initialDrawVerticesRef.current = [];
+    }
+  };
+
+  const handleCancelDrawing = async () => {
+    const hasUnsavedBoundaryEdits = !areVerticesEqual(
+      draftVertices,
+      initialDrawVerticesRef.current,
+    );
+    if (!hasUnsavedBoundaryEdits) {
+      performCancelDrawing();
+      return;
+    }
+
+    const ok = await confirm({
+      variant: 'warning',
+      title: 'Hủy thay đổi ranh?',
+      message: 'Các thay đổi ranh chưa áp dụng sẽ bị bỏ qua và giữ nguyên đa giác cũ trước đó.',
+      cancelText: 'Tiếp tục vẽ',
+      confirmText: 'Hủy thay đổi',
+    });
+    if (ok) {
+      performCancelDrawing();
     }
   };
 
@@ -262,21 +377,31 @@ export default function FieldManagementMapTab() {
     setDraftVertices((prev) => prev.slice(0, -1));
   };
 
-  const handleClearVertices = () => {
-    setDraftVertices([]);
+  const handleClearVertices = async () => {
+    if (draftVertices.length === 0) return;
+
+    const ok = await confirm({
+      variant: 'danger',
+      icon: 'trash-outline',
+      title: 'Xóa toàn bộ ranh đang vẽ?',
+      message: 'Tất cả điểm mốc trên bản đồ sẽ bị xóa sạch để bạn chấm lại đa giác mới từ đầu.',
+      cancelText: 'Giữ lại',
+      confirmText: 'Xóa hết',
+    });
+    if (ok) {
+      setDraftVertices([]);
+      toast.info('Đã xóa ranh tạm', 'Bạn có thể chấm lại các góc ruộng mới.');
+    }
   };
 
   const handleFinishDrawing = () => {
     if (draftVertices.length < 3) {
-      Toast.show({
-        type: 'info',
-        text1: 'Cần tối thiểu 3 điểm góc ruộng',
-        text2: 'Hãy chạm bản đồ hoặc bấm "Chấm tâm ngắm" đủ ít nhất 3 đỉnh để khép kín ranh ruộng.',
-      });
+      toast.warning('Cần tối thiểu 3 điểm góc ruộng', 'Chạm bản đồ hoặc bấm Chấm tâm ngắm đủ 3 đỉnh.');
       return;
     }
     const targetGardenId = editingBoundaryGardenId;
-    setPendingDraftVertices(draftVertices, targetGardenId);
+    applyBoundaryDraft(draftVertices, targetGardenId);
+    cameFromFormRef.current = false;
     setIsDrawing(false);
     router.push(
       (targetGardenId
@@ -298,7 +423,7 @@ export default function FieldManagementMapTab() {
 
   const handlePressGardenCard = (garden: GardenRecord) => {
     setSelectedGardenId(garden.id);
-    setDrawerExpanded(false);
+    snapDrawer(false);
     mapRef.current?.fitVertices(garden.vertices);
   };
 
@@ -319,6 +444,7 @@ export default function FieldManagementMapTab() {
         ref={mapRef}
         gardens={gardens}
         selectedGardenId={selectedGardenId}
+        editingGardenId={editingBoundaryGardenId}
         layerMode={layerMode}
         isDrawing={isDrawing}
         draftVertices={draftVertices}
@@ -338,7 +464,9 @@ export default function FieldManagementMapTab() {
                 </Text>
               </View>
               <Pressable
-                onPress={handleCancelDrawing}
+                onPress={() => {
+                  void handleCancelDrawing();
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Thoát chế độ vẽ ranh"
                 style={({ pressed }) => [styles.cancelDrawBtn, pressed && styles.pressed]}
@@ -524,7 +652,7 @@ export default function FieldManagementMapTab() {
       {isDrawing ? (
         <View style={styles.drawingBottomDock}>
           <Text style={styles.drawingHintText}>
-            Kéo tâm ngắm (+) vào góc bờ ruộng rồi bấm Chấm tâm ngắm, hoặc chạm trực tiếp lên bản đồ vệ tinh
+            Giữ & kéo số đỉnh để chỉnh góc, chạm bản đồ hoặc bấm Chấm tâm ngắm để thêm điểm mới
           </Text>
 
           <View style={styles.drawingActionRow}>
@@ -545,9 +673,11 @@ export default function FieldManagementMapTab() {
 
             <Pressable
               disabled={draftVertices.length === 0}
-              onPress={handleClearVertices}
+              onPress={() => {
+                void handleClearVertices();
+              }}
               accessibilityRole="button"
-              accessibilityLabel="Xóa toàn bộ đỉnh đang vẽ"
+              accessibilityLabel="Xóa hết toàn bộ đỉnh đang vẽ"
               style={({ pressed }) => [
                 styles.dockSecondaryBtn,
                 draftVertices.length === 0 && styles.dockBtnDisabled,
@@ -555,7 +685,7 @@ export default function FieldManagementMapTab() {
               ]}
             >
               <Ionicons name="trash-outline" size={18} color="#FCA5A5" />
-              <Text style={[styles.dockSecondaryText, { color: '#FCA5A5' }]}>Xóa</Text>
+              <Text style={[styles.dockSecondaryText, { color: '#FCA5A5' }]}>Xóa hết</Text>
             </Pressable>
 
             <Pressable
@@ -590,33 +720,25 @@ export default function FieldManagementMapTab() {
           </Pressable>
         </View>
       ) : (
-        <View
+        <Animated.View
           style={[
             styles.bottomDrawer,
-            drawerExpanded ? styles.bottomDrawerExpanded : styles.bottomDrawerCompact,
+            { height: drawerHeightAnim },
           ]}
         >
-          {/* Thanh nắm kéo mở rộng / thu gọn ngăn kéo */}
-          <Pressable
-            onPress={() => setDrawerExpanded((v) => !v)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              drawerExpanded ? 'Thu gọn danh sách thửa ruộng' : 'Mở rộng danh sách thửa ruộng'
-            }
+          {/* Thanh kéo (drag handle) hỗ trợ giữ & kéo lên/xuống mượt mà */}
+          <View
+            {...drawerPanResponder.panHandlers}
+            accessible
+            accessibilityRole="adjustable"
             style={styles.drawerHandleTouch}
           >
             <View style={styles.drawerHandleBar} />
             <View style={styles.drawerTitleRow}>
-              <View>
+              <View style={styles.drawerTitleTextWrap}>
                 <Text style={styles.drawerTitle}>Danh sách thửa ruộng</Text>
-                <Text style={styles.drawerSubtitle}>
-                  {filteredGardens.length} thửa hiển thị • Chạm thẻ để bay tới vị trí trên vệ tinh
-                </Text>
               </View>
               <View style={styles.expandToggleChip}>
-                <Text style={styles.expandToggleText}>
-                  {drawerExpanded ? 'Thu gọn' : 'Mở rộng'}
-                </Text>
                 <Ionicons
                   name={drawerExpanded ? 'chevron-down' : 'chevron-up'}
                   size={16}
@@ -624,7 +746,7 @@ export default function FieldManagementMapTab() {
                 />
               </View>
             </View>
-          </Pressable>
+          </View>
 
           {/* Hàng chip lọc trạng thái Luồng 2 */}
           <View style={styles.filterChipsWrap}>
@@ -822,7 +944,7 @@ export default function FieldManagementMapTab() {
               })
             )}
           </ScrollView>
-        </View>
+        </Animated.View>
       )}
     </View>
   );
@@ -1171,15 +1293,15 @@ const styles = StyleSheet.create({
     height: '74%',
   },
   drawerHandleTouch: {
-    paddingTop: 8,
-    paddingBottom: 8,
+    paddingTop: 10,
+    paddingBottom: 10,
     paddingHorizontal: 16,
   },
   drawerHandleBar: {
     alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
+    width: 44,
+    height: 5,
+    borderRadius: 3,
     backgroundColor: '#CBD5E1',
     marginBottom: 8,
   },
@@ -1188,6 +1310,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  drawerTitleTextWrap: {
+    flex: 1,
   },
   drawerTitle: {
     fontSize: 16,

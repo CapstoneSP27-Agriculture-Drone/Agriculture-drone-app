@@ -12,11 +12,11 @@ import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { agriDroneTheme } from '../constants/theme';
 import { AuthProvider } from '../features/auth/AuthProvider';
 import { WeatherLocationProvider } from '../features/weather/useWeatherLocation';
+import { ConfirmProvider, ToastProvider } from '../ui/feedback';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -55,24 +55,27 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <PaperProvider theme={agriDroneTheme}>
-            <AuthProvider>
-              <WeatherLocationProvider>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" />
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="weather" />
-                  <Stack.Screen name="profile-edit" />
-                  <Stack.Screen name="kyc" />
-                  <Stack.Screen name="partner/flight-profile" />
-                  <Stack.Screen name="partner/drone-list" />
-                  <Stack.Screen name="partner/drone-form" />
-                  <Stack.Screen name="garden/garden-form" />
-                </Stack>
-                <StatusBar style="auto" />
-                <Toast />
-              </WeatherLocationProvider>
-            </AuthProvider>
+            <ConfirmProvider>
+              <ToastProvider>
+                <AuthProvider>
+                  <WeatherLocationProvider>
+                    <Stack screenOptions={{ headerShown: false }}>
+                      <Stack.Screen name="index" />
+                      <Stack.Screen name="(auth)" />
+                      <Stack.Screen name="(tabs)" />
+                      <Stack.Screen name="weather" />
+                      <Stack.Screen name="profile-edit" />
+                      <Stack.Screen name="kyc" />
+                      <Stack.Screen name="partner/flight-profile" />
+                      <Stack.Screen name="partner/drone-list" />
+                      <Stack.Screen name="partner/drone-form" />
+                      <Stack.Screen name="garden/garden-form" />
+                    </Stack>
+                    <StatusBar style="auto" />
+                  </WeatherLocationProvider>
+                </AuthProvider>
+              </ToastProvider>
+            </ConfirmProvider>
           </PaperProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

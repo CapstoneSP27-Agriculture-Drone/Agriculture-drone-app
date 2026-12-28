@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Linking } from 'react-native';
-import Toast from 'react-native-toast-message';
+import { toast } from '../../ui/feedback';
 
 import { getCurrentLocationAddress, requestLocationPermission } from './locationService';
 import type { WeatherPermissionState, WeatherSnapshot } from './types';
@@ -84,11 +84,10 @@ export function WeatherLocationProvider({ children }: { children: ReactNode }) {
           setError(message);
 
           if (!silent) {
-            Toast.show({
-              type: 'error',
-              text1: 'Cập nhật thời tiết thất bại',
-              text2: existing ? 'Đang hiển thị dữ liệu gần nhất.' : message,
-            });
+            toast.error(
+              'Cập nhật thời tiết thất bại',
+              existing ? 'Đang hiển thị dữ liệu gần nhất.' : message,
+            );
           }
         } finally {
           setIsLoading(false);
@@ -107,11 +106,7 @@ export function WeatherLocationProvider({ children }: { children: ReactNode }) {
     try {
       await Linking.openSettings();
     } catch {
-      Toast.show({
-        type: 'info',
-        text1: 'Không thể mở Cài đặt',
-        text2: 'Vui lòng cấp quyền vị trí cho AgriDrone trong Cài đặt thiết bị.',
-      });
+      toast.info('Không thể mở Cài đặt', 'Cấp quyền vị trí cho AgriDrone trong Cài đặt.');
     }
   }, []);
 

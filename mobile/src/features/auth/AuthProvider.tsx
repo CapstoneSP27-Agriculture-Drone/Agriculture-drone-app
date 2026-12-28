@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import Toast from 'react-native-toast-message';
+import { toast } from '../../ui/feedback';
 
 import { fetchMyUser } from '../../api/user';
 import { supabase } from '../../lib/supabase';
@@ -103,11 +103,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((me) => {
         if (cancelled) return;
         if (me.role === 'ADMIN') {
-          Toast.show({
+          toast.show({
             type: 'error',
-            text1: 'Tài khoản dành cho cổng Quản trị Web',
-            text2: 'Ứng dụng di động chỉ hỗ trợ đăng nhập cho Nông dân và Đối tác bay.',
-            visibilityTime: 5000,
+            title: 'Tài khoản dành cho cổng Quản trị Web',
+            message: 'Ứng dụng di động chỉ hỗ trợ Nông dân và Đối tác bay.',
+            durationMs: 4500,
           });
           void signOut();
           return;

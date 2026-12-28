@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -20,6 +22,50 @@ import type {
   LatLngPoint,
 } from './types';
 
+const BOUNDARY_DRAFT_STORAGE_KEY = 'agridrone.garden.boundaryDraft.v1';
+const isServerRender = Platform.OS === 'web' && typeof window === 'undefined';
+
+interface PersistedBoundaryDraft {
+  vertices: LatLngPoint[];
+  editingBoundaryGardenId: string | null;
+}
+
+function cloneVertices(vertices: LatLngPoint[]): LatLngPoint[] {
+  return vertices.map((v) => ({ lat: v.lat, lng: v.lng }));
+}
+
+async function persistBoundaryDraft(draft: PersistedBoundaryDraft | null): Promise<void> {
+  if (isServerRender) return;
+  try {
+    if (!draft || draft.vertices.length === 0) {
+      await AsyncStorage.removeItem(BOUNDARY_DRAFT_STORAGE_KEY);
+    } else {
+      await AsyncStorage.setItem(BOUNDARY_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    }
+  } catch {
+    // Non-critical draft cache failure
+  }
+}
+
+async function loadPersistedBoundaryDraft(): Promise<PersistedBoundaryDraft | null> {
+  if (isServerRender) return null;
+  try {
+    const raw = await AsyncStorage.getItem(BOUNDARY_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedBoundaryDraft>;
+    if (!Array.isArray(parsed.vertices) || parsed.vertices.length === 0) return null;
+    return {
+      vertices: cloneVertices(parsed.vertices),
+      editingBoundaryGardenId:
+        typeof parsed.editingBoundaryGardenId === 'string'
+          ? parsed.editingBoundaryGardenId
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface UpsertGardenInput {
   id?: string;
   name: string;
@@ -39,11 +85,19 @@ interface GardenState {
   gardens: GardenRecord[];
   hydrated: boolean;
   loading: boolean;
-  /** Bộ đệm đỉnh đa giác vừa vẽ trực tiếp trên Tab Ruộng để truyền sang màn hình Khai báo ruộng */
+  /** Bộ đệm đỉnh đa giác lưu tạm dùng chung giữa màn hình Form và Bản đồ */
   pendingDraftVertices: LatLngPoint[];
   editingBoundaryGardenId: string | null;
+  /** Tăng mỗi khi người dùng bấm "Vẽ lại ranh" từ màn Form để kích hoạt chế độ sửa trên Map */
+  redrawRequestToken: number;
+  redrawCameFromForm: boolean;
+  /** Tăng mỗi khi người dùng bấm "Áp dụng / Tiếp tục" trên Map để Form đồng bộ ranh mới */
+  boundaryDraftRevision: number;
   hydrate: (force?: boolean) => Promise<void>;
   setPendingDraftVertices: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
+  requestBoundaryRedraw: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
+  applyBoundaryDraft: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
+  cancelBoundaryRedraw: () => void;
   clearPendingDraftVertices: () => void;
   upsertGarden: (input: UpsertGardenInput) => Promise<GardenRecord>;
   deleteGarden: (id: string) => Promise<void>;
@@ -55,6 +109,9 @@ export const useGardenStore = create<GardenState>((set, get) => ({
   loading: false,
   pendingDraftVertices: [],
   editingBoundaryGardenId: null,
+  redrawRequestToken: 0,
+  redrawCameFromForm: false,
+  boundaryDraftRevision: 0,
 
   hydrate: async (force = false) => {
     if (get().loading) return;
@@ -69,26 +126,79 @@ export const useGardenStore = create<GardenState>((set, get) => ({
           }
         }
       }
-      const list = await fetchMyGardens();
+      const [list, savedDraft] = await Promise.all([
+        fetchMyGardens(),
+        get().pendingDraftVertices.length === 0
+          ? loadPersistedBoundaryDraft()
+          : Promise.resolve(null),
+      ]);
       const records = list.map((dto) => mapGardenApiToRecord(dto, prevMap));
-      set({ gardens: records, hydrated: true, loading: false });
+      set((state) => ({
+        gardens: records,
+        hydrated: true,
+        loading: false,
+        pendingDraftVertices:
+          state.pendingDraftVertices.length > 0
+            ? state.pendingDraftVertices
+            : (savedDraft?.vertices ?? []),
+        editingBoundaryGardenId:
+          state.pendingDraftVertices.length > 0
+            ? state.editingBoundaryGardenId
+            : (savedDraft?.editingBoundaryGardenId ?? null),
+      }));
     } catch {
       set({ hydrated: true, loading: false });
     }
   },
 
   setPendingDraftVertices: (vertices, editingGardenId = null) => {
+    const cloned = cloneVertices(vertices);
     set({
-      pendingDraftVertices: vertices,
+      pendingDraftVertices: cloned,
       editingBoundaryGardenId: editingGardenId,
     });
+    void persistBoundaryDraft(
+      cloned.length > 0 ? { vertices: cloned, editingBoundaryGardenId: editingGardenId } : null,
+    );
+  },
+
+  requestBoundaryRedraw: (vertices, editingGardenId = null) => {
+    const cloned = cloneVertices(vertices);
+    set((state) => ({
+      pendingDraftVertices: cloned,
+      editingBoundaryGardenId: editingGardenId,
+      redrawRequestToken: state.redrawRequestToken + 1,
+      redrawCameFromForm: true,
+    }));
+    void persistBoundaryDraft(
+      cloned.length > 0 ? { vertices: cloned, editingBoundaryGardenId: editingGardenId } : null,
+    );
+  },
+
+  applyBoundaryDraft: (vertices, editingGardenId = null) => {
+    const cloned = cloneVertices(vertices);
+    set((state) => ({
+      pendingDraftVertices: cloned,
+      editingBoundaryGardenId: editingGardenId,
+      redrawCameFromForm: false,
+      boundaryDraftRevision: state.boundaryDraftRevision + 1,
+    }));
+    void persistBoundaryDraft(
+      cloned.length > 0 ? { vertices: cloned, editingBoundaryGardenId: editingGardenId } : null,
+    );
+  },
+
+  cancelBoundaryRedraw: () => {
+    set({ redrawCameFromForm: false });
   },
 
   clearPendingDraftVertices: () => {
     set({
       pendingDraftVertices: [],
       editingBoundaryGardenId: null,
+      redrawCameFromForm: false,
     });
+    void persistBoundaryDraft(null);
   },
 
   upsertGarden: async (input) => {
@@ -156,12 +266,23 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       gardens: nextList,
       pendingDraftVertices: [],
       editingBoundaryGardenId: null,
+      redrawCameFromForm: false,
     });
+    void persistBoundaryDraft(null);
     return record;
   },
 
   deleteGarden: async (id) => {
     await deleteGardenApi(id);
-    set({ gardens: get().gardens.filter((g) => g.id !== id) });
+    set((state) => ({
+      gardens: state.gardens.filter((g) => g.id !== id),
+      pendingDraftVertices:
+        state.editingBoundaryGardenId === id ? [] : state.pendingDraftVertices,
+      editingBoundaryGardenId:
+        state.editingBoundaryGardenId === id ? null : state.editingBoundaryGardenId,
+    }));
+    if (get().editingBoundaryGardenId === null && get().pendingDraftVertices.length === 0) {
+      void persistBoundaryDraft(null);
+    }
   },
 }));
