@@ -156,11 +156,19 @@ export default function KycVerificationScreen() {
     onSuccess: async (updated) => {
       queryClient.setQueryData(['user-me'], updated);
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
-      Toast.show({
-        type: 'success',
-        text1: 'Đã gửi hồ sơ xác thực danh tính',
-        text2: 'Nhân viên quản lý sẽ đối chiếu và phê duyệt sớm nhất.',
-      });
+      if (updated.kycStatus === 'APPROVED') {
+        Toast.show({
+          type: 'success',
+          text1: 'Xác thực danh tính thành công!',
+          text2: 'AI xác nhận khuôn mặt khớp ≥ 85% và đã tự động duyệt hồ sơ của bạn.',
+        });
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: 'Đã gửi hồ sơ xác thực danh tính',
+          text2: 'Hồ sơ chuyển sang Quản trị viên kiểm tra và phê duyệt thủ công.',
+        });
+      }
       router.back();
     },
     onError: (err) => {

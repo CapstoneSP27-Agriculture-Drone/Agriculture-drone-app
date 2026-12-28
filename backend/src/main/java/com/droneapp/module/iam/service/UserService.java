@@ -3,39 +3,62 @@ package com.droneapp.module.iam.service;
 import com.droneapp.module.iam.dto.KycDtos;
 import com.droneapp.module.iam.dto.UserProfileDtos;
 import com.droneapp.module.iam.dto.UserResponse;
+import com.droneapp.module.iam.entity.AuditLog;
 import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.ActorType;
 import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.PartnerType;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.storage.ObjectStorage;
 import com.droneapp.shared.storage.StorageKeys;
+import com.droneapp.shared.util.Actor;
 import com.droneapp.shared.util.PhoneNumbers;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class UserService {
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+    public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 85.0;
+
     private final UserRepository users;
     private final PartnerProfileRepository partners;
     private final ObjectStorage storage;
     private final Clock clock;
+    private final GeminiKycService geminiKyc;
+    private final AuditLogRepository auditLogs;
 
     public UserService(UserRepository users, PartnerProfileRepository partners,
                        ObjectStorage storage, Clock clock) {
+        this(users, partners, storage, clock, null, null);
+    }
+
+    @Autowired
+    public UserService(UserRepository users, PartnerProfileRepository partners,
+                       ObjectStorage storage, Clock clock,
+                       GeminiKycService geminiKyc, AuditLogRepository auditLogs) {
         this.users = users;
         this.partners = partners;
         this.storage = storage;
         this.clock = clock;
+        this.geminiKyc = geminiKyc;
+        this.auditLogs = auditLogs;
     }
 
     @Transactional(readOnly = true)
@@ -138,15 +161,56 @@ public class UserService {
         validateKycKey(userId, request.idBackKey(), "Ảnh mặt sau CCCD không hợp lệ.");
         validateKycKey(userId, request.selfieKey(), "Ảnh chân dung xác thực không hợp lệ.");
 
+        Instant now = clock.instant();
         user.submitKyc(
                 request.fullName(),
                 idNo,
                 request.idFrontKey(),
                 request.idBackKey(),
                 request.selfieKey(),
-                clock.instant()
+                now
         );
+
+        tryAutoApproveWithGeminiAi(user, request.idFrontKey(), request.selfieKey(), now);
         return toResponse(user);
+    }
+
+    private void tryAutoApproveWithGeminiAi(User user, String idFrontKey, String selfieKey, Instant now) {
+        if (geminiKyc == null || !geminiKyc.isConfigured()) {
+            return;
+        }
+        try {
+            var actor = new Actor(user.getId(), user.getRole());
+            var face = geminiKyc.compareFacesFromStorage(actor, idFrontKey, selfieKey);
+            if (face.isMatch()
+                    && !face.isBothImgIDCard()
+                    && face.similarity() >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
+                String note = String.format(Locale.US,
+                        "AI tự động duyệt (khớp khuôn mặt %.1f%%): %s",
+                        face.similarity(),
+                        face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
+                user.approveKyc(null, note, now);
+                if (auditLogs != null) {
+                    auditLogs.save(new AuditLog(
+                            null,
+                            ActorType.SYSTEM,
+                            "KYC_AI_AUTO_APPROVED",
+                            "USER_KYC",
+                            user.getId(),
+                            "{\"kycStatus\":\"PENDING\"}",
+                            String.format(Locale.US,
+                                    "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}",
+                                    face.similarity()),
+                            note,
+                            null,
+                            now
+                    ));
+                }
+            }
+        } catch (RuntimeException ex) {
+            log.warn("kyc.ai auto-approve fallback to manual review userId={} reason={}",
+                    user.getId(), ex.getMessage());
+        }
     }
 
     private void validateKycKey(UUID ownerId, String rawKey, String errorMessage) {

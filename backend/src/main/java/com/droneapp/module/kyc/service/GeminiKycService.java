@@ -81,6 +81,10 @@ public class GeminiKycService {
         this.http = http;
     }
 
+    public boolean isConfigured() {
+        return properties.isConfigured();
+    }
+
     public KycAiDtos.OcrDocumentResult extractDocumentFromStorage(Actor actor, String rawStorageKey,
                                                                   KycDocType expectedDocType) {
         String key = validateStorageAccess(actor, rawStorageKey);
