@@ -296,14 +296,7 @@ public class GeminiKycService {
     }
 
     private String resolveGenerateContentEndpoint() {
-        String base = properties.baseUrl();
-        // Vertex AI Express Mode keys bắt đầu bằng "AQ." dùng global endpoint aiplatform.googleapis.com
-        if (properties.apiKey().startsWith("AQ.")
-                && "https://generativelanguage.googleapis.com/v1beta".equals(base)) {
-            return "https://aiplatform.googleapis.com/v1/publishers/google/models/"
-                    + properties.model() + ":generateContent";
-        }
-        return base + "/models/" + properties.model() + ":generateContent";
+        return properties.baseUrl() + "/models/" + properties.model() + ":generateContent";
     }
 
     private String extractCandidateJsonText(String responseBody) {
@@ -446,7 +439,8 @@ public class GeminiKycService {
 
     private static double clampScore(double val) {
         if (!Double.isFinite(val)) return 0.0;
-        return Math.max(0.0, Math.min(100.0, Math.round(val * 10.0) / 10.0));
+        double normalized = (val > 0.0 && val <= 1.0) ? (val * 100.0) : val;
+        return Math.max(0.0, Math.min(100.0, Math.round(normalized * 10.0) / 10.0));
     }
 
     private static String trimToNull(String raw) {

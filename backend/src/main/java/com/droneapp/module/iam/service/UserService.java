@@ -182,6 +182,9 @@ public class UserService {
         try {
             var actor = new Actor(user.getId(), user.getRole());
             var face = geminiKyc.compareFacesFromStorage(actor, idFrontKey, selfieKey);
+            log.info("kyc.ai submit-check userId={} isMatch={} similarity={} bothIdCard={}",
+                    user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard());
+
             if (face.isMatch()
                     && !face.isBothImgIDCard()
                     && face.similarity() >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
@@ -206,6 +209,9 @@ public class UserService {
                             now
                     ));
                 }
+            } else {
+                log.info("kyc.ai manual-review-needed userId={} isMatch={} similarity={} bothIdCard={} reason={}",
+                        user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard(), face.reason());
             }
         } catch (RuntimeException ex) {
             log.warn("kyc.ai auto-approve fallback to manual review userId={} reason={}",

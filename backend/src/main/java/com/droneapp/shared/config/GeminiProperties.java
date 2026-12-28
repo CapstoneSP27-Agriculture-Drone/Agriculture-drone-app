@@ -13,7 +13,7 @@ public record GeminiProperties(
 ) {
     public GeminiProperties {
         apiKey = apiKey == null ? "" : apiKey.strip();
-        model = (model == null || model.isBlank()) ? "gemini-2.5-flash" : model.strip();
+        model = (model == null || model.isBlank()) ? "gemini-3.5-flash-lite" : model.strip();
         baseUrl = (baseUrl == null || baseUrl.isBlank())
                 ? "https://generativelanguage.googleapis.com/v1beta"
                 : baseUrl.strip().replaceAll("/+$", "");

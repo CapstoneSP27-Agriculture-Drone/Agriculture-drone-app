@@ -20,9 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import {
-  compareKycFacesAi,
   extractKycDocumentAi,
-  type FaceCompareResult,
   type OcrDocumentResult,
 } from '../api/kycAi';
 import { extractApiErrorMessage } from '../api/partner';
@@ -78,7 +76,6 @@ export default function KycVerificationScreen() {
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
   const [frontOcrResult, setFrontOcrResult] = useState<OcrDocumentResult | null>(null);
-  const [faceResult, setFaceResult] = useState<FaceCompareResult | null>(null);
   const [previewUris, setPreviewUris] = useState<{
     front: string | null;
     back: string | null;
@@ -180,41 +177,6 @@ export default function KycVerificationScreen() {
     },
   });
 
-  const runFaceComparison = async (cccdKey: string, selfieStorageKey: string) => {
-    try {
-      setAiBusyLabel('Đang đối chiếu khuôn mặt bằng Gemini AI...');
-      const res = await compareKycFacesAi(cccdKey, selfieStorageKey);
-      setFaceResult(res);
-      if (res.isBothImgIDCard) {
-        Toast.show({
-          type: 'error',
-          text1: 'Cảnh báo gian lận ảnh xác thực',
-          text2: res.reason || 'Vui lòng chụp ảnh chân dung người thật thay vì ảnh CCCD.',
-        });
-      } else if (res.isMatch) {
-        Toast.show({
-          type: 'success',
-          text1: `Khuôn mặt khớp ${Math.round(res.similarity)}%`,
-          text2: res.reason,
-        });
-      } else {
-        Toast.show({
-          type: 'info',
-          text1: `Độ khớp khuôn mặt thấp (${Math.round(res.similarity)}%)`,
-          text2: res.reason,
-        });
-      }
-    } catch (err) {
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa thể đối chiếu khuôn mặt tự động',
-        text2: extractApiErrorMessage(err, 'Hồ sơ vẫn có thể gửi để Quản trị viên duyệt thủ công.'),
-      });
-    } finally {
-      setAiBusyLabel(null);
-    }
-  };
-
   const handleUploadSlot = async (
     slot: 'front' | 'back' | 'selfie',
     fieldName: 'idFrontKey' | 'idBackKey' | 'selfieKey',
@@ -231,7 +193,7 @@ export default function KycVerificationScreen() {
       void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
       Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
 
-      // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau
+      // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau để điền sẵn Họ tên & Số CCCD
       if (slot === 'front' || slot === 'back') {
         try {
           setAiBusyLabel(
@@ -265,7 +227,7 @@ export default function KycVerificationScreen() {
             Toast.show({
               type: 'success',
               text1: `AI đã tự điền CCCD (tin cậy ${Math.round(ocr.ocr_confidence)}%)`,
-              text2: 'Vui lòng kiểm tra lại họ tên và số CCCD trước khi gửi.',
+              text2: 'Kiểm tra lại thông tin và bấm Gửi xác thực danh tính để AI tự duyệt.',
             });
           }
         } catch {
@@ -273,13 +235,6 @@ export default function KycVerificationScreen() {
         } finally {
           setAiBusyLabel(null);
         }
-      }
-
-      // Khi đã có đủ CCCD mặt trước và ảnh Selfie -> tự động đối chiếu khuôn mặt
-      const nextFrontKey = slot === 'front' ? uploaded.remoteValue : watch('idFrontKey');
-      const nextSelfieKey = slot === 'selfie' ? uploaded.remoteValue : watch('selfieKey');
-      if ((slot === 'front' || slot === 'selfie') && nextFrontKey && nextSelfieKey) {
-        await runFaceComparison(nextFrontKey, nextSelfieKey);
       }
     } catch (err) {
       Toast.show({
@@ -443,61 +398,6 @@ export default function KycVerificationScreen() {
                   </Text>
                 </View>
               ) : null}
-
-              {faceResult ? (
-                <View
-                  style={[
-                    styles.aiResultCard,
-                    faceResult.isMatch && !faceResult.isBothImgIDCard
-                      ? styles.aiResultPass
-                      : styles.aiResultFail,
-                  ]}
-                >
-                  <View style={styles.aiResultHeader}>
-                    <Ionicons
-                      name={
-                        faceResult.isMatch && !faceResult.isBothImgIDCard
-                          ? 'shield-checkmark'
-                          : 'warning'
-                      }
-                      size={18}
-                      color={
-                        faceResult.isMatch && !faceResult.isBothImgIDCard
-                          ? '#0F766E'
-                          : '#B91C1C'
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.aiResultTitle,
-                        {
-                          color:
-                            faceResult.isMatch && !faceResult.isBothImgIDCard
-                              ? '#0F766E'
-                              : '#B91C1C',
-                        },
-                      ]}
-                    >
-                      {faceResult.isBothImgIDCard
-                        ? 'Phát hiện 2 ảnh đều là CCCD'
-                        : faceResult.isMatch
-                          ? `Đối chiếu khuôn mặt khớp (${Math.round(faceResult.similarity)}%)`
-                          : `Khuôn mặt chưa khớp (${Math.round(faceResult.similarity)}%)`}
-                    </Text>
-                  </View>
-                  <Text style={styles.aiResultReason}>{faceResult.reason}</Text>
-                </View>
-              ) : null}
-
-              {frontKey && selfieKey && !aiBusyLabel ? (
-                <Pressable
-                  onPress={() => void runFaceComparison(frontKey, selfieKey)}
-                  style={styles.aiRecheckBtn}
-                >
-                  <Ionicons name="sparkles-outline" size={16} color={AgriColors.primary} />
-                  <Text style={styles.aiRecheckText}>Chạy lại đối chiếu khuôn mặt AI</Text>
-                </Pressable>
-              ) : null}
             </View>
 
             <Pressable
@@ -509,10 +409,13 @@ export default function KycVerificationScreen() {
               ]}
             >
               {submitMutation.isPending ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <View style={styles.submitLoadingRow}>
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <Text style={styles.submitBtnText}>AI đang đối chiếu & xác thực...</Text>
+                </View>
               ) : (
                 <Text style={styles.submitBtnText}>
-                  {hasExistingKyc ? 'Cập nhật' : 'Gửi xác thực danh tính'}
+                  {hasExistingKyc ? 'Cập nhật & Xác thực AI' : 'Gửi xác thực danh tính'}
                 </Text>
               )}
             </Pressable>
@@ -790,6 +693,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  submitLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   aiLoadingRow: {
     flexDirection: 'row',
