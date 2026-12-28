@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { Button, HelperText, Text, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { AuthBackgroundVideo } from '../../features/auth/components/AuthBackgroundVideo';
 import {
@@ -28,6 +27,7 @@ import {
     type LoginEmailFormValues,
 } from '../../features/auth/schema';
 import { supabase, supabaseConfigured } from '../../lib/supabase';
+import { toast } from '../../ui/feedback';
 
 const SHOW_APPLE_ON_ANDROID = true;
 const ACCENT_COLOR = '#0F766E';
@@ -76,11 +76,7 @@ export default function LoginScreen() {
 
     const onSubmit = async (values: LoginEmailFormValues) => {
         if (!supabaseConfigured) {
-            Toast.show({
-                type: 'error',
-                text1: 'Chưa cấu hình Supabase',
-                text2: 'Kiểm tra EXPO_PUBLIC_SUPABASE_URL và EXPO_PUBLIC_SUPABASE_ANON_KEY trong mobile/.env.',
-            });
+            toast.error('Chưa cấu hình Supabase', 'Kiểm tra biến môi trường trong mobile/.env.');
             return;
         }
 
@@ -92,55 +88,31 @@ export default function LoginScreen() {
             });
 
             if (error) {
-                Toast.show({
-                    type: 'error',
-                    text1: 'Không thể gửi mã xác nhận',
-                    text2: mapSupabaseAuthError(error),
-                });
+                toast.error('Không thể gửi mã xác nhận', mapSupabaseAuthError(error));
                 return;
             }
 
-            Toast.show({
-                type: 'success',
-                text1: 'Đã gửi mã xác nhận',
-                text2: `Vui lòng kiểm tra mã OTP 6 chữ số trong hộp thư ${normalizedEmail}.`,
-            });
+            toast.success('Đã gửi mã xác nhận', `Kiểm tra mã OTP 6 số tại ${normalizedEmail}.`);
 
             router.push({
                 pathname: '/(auth)/verify-otp' as never,
                 params: { email: normalizedEmail },
             } as never);
         } catch {
-            Toast.show({
-                type: 'error',
-                text1: 'Lỗi kết nối',
-                text2: 'Không thể kết nối tới máy chủ xác thực. Vui lòng thử lại.',
-            });
+            toast.error('Lỗi kết nối', 'Không thể kết nối máy chủ. Thử lại sau.');
         }
     };
 
     const handleForgotPassword = () => {
-        Toast.show({
-            type: 'info',
-            text1: 'Quên mật khẩu',
-            text2: 'Tính năng đặt lại mật khẩu qua Supabase Auth đang được kết nối.',
-        });
+        toast.info('Quên mật khẩu', 'Tính năng đặt lại mật khẩu đang được kết nối.');
     };
 
     const handleOAuthPlaceholder = (provider: 'Google' | 'Apple') => {
-        Toast.show({
-            type: 'info',
-            text1: `Đăng nhập bằng ${provider}`,
-            text2: 'Đang chờ nối Supabase OAuth.',
-        });
+        toast.info(`Đăng nhập bằng ${provider}`, 'Tính năng sẽ sớm ra mắt.');
     };
 
     const handleOpenLegal = (title: string) => {
-        Toast.show({
-            type: 'info',
-            text1: title,
-            text2: 'Nội dung pháp lý của AgriDrone sẽ mở tại đây.',
-        });
+        toast.info(title, 'Nội dung pháp lý sẽ sớm được cập nhật.');
     };
 
     return (

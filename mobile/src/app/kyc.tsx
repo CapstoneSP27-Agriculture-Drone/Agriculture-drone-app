@@ -17,7 +17,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import {
   extractKycDocumentAi,
@@ -30,6 +29,7 @@ import { AgriColors } from '../constants/theme';
 import { kycFormSchema, type KycFormValues } from '../features/auth/schema';
 import { pickAndUploadKycDocument, type PickSource } from '../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../features/partner/kycPreviewCache';
+import { toast } from '../ui/feedback';
 import { UI } from '../ui/tokens';
 
 function kycStatusBannerMeta(status?: KycStatus) {
@@ -154,26 +154,14 @@ export default function KycVerificationScreen() {
       queryClient.setQueryData(['user-me'], updated);
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (updated.kycStatus === 'APPROVED') {
-        Toast.show({
-          type: 'success',
-          text1: 'Xác thực danh tính thành công!',
-          text2: 'AI xác nhận khuôn mặt khớp ≥ 85% và đã tự động duyệt hồ sơ của bạn.',
-        });
+        toast.success('Xác thực danh tính thành công', 'Hồ sơ của bạn đã được tự động duyệt.');
       } else {
-        Toast.show({
-          type: 'success',
-          text1: 'Đã gửi hồ sơ xác thực danh tính',
-          text2: 'Hồ sơ chuyển sang Quản trị viên kiểm tra và phê duyệt thủ công.',
-        });
+        toast.success('Đã gửi hồ sơ xác thực', 'Quản trị viên sẽ kiểm tra và duyệt sớm.');
       }
       router.back();
     },
     onError: (err) => {
-      Toast.show({
-        type: 'error',
-        text1: 'Gửi hồ sơ xác thực thất bại',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Gửi hồ sơ xác thực thất bại', extractApiErrorMessage(err));
     },
   });
 
@@ -191,7 +179,7 @@ export default function KycVerificationScreen() {
       setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
       setPreviewUris((prev) => ({ ...prev, [slot]: uploaded.localUri }));
       void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
-      Toast.show({ type: 'success', text1: 'Tải ảnh thành công' });
+      toast.success('Tải ảnh thành công');
 
       // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau để điền sẵn Họ tên & Số CCCD
       if (slot === 'front' || slot === 'back') {
@@ -209,11 +197,10 @@ export default function KycVerificationScreen() {
             setFrontOcrResult(ocr);
           }
           if (!ocr.is_valid_format) {
-            Toast.show({
-              type: 'error',
-              text1: 'Ảnh CCCD chưa đạt chuẩn',
-              text2: ocr.validation_error || 'Ảnh bị mờ, lóa hoặc sai loại giấy tờ. Vui lòng chụp lại.',
-            });
+            toast.error(
+              'Ảnh CCCD chưa đạt chuẩn',
+              ocr.validation_error || 'Ảnh mờ, lóa hoặc sai loại giấy tờ.',
+            );
           } else if (slot === 'front') {
             if (ocr.full_name) {
               setValue('fullName', ocr.full_name, { shouldValidate: true });
@@ -224,11 +211,10 @@ export default function KycVerificationScreen() {
                 setValue('idNumber', digitsOnly, { shouldValidate: true });
               }
             }
-            Toast.show({
-              type: 'success',
-              text1: `AI đã tự điền CCCD (tin cậy ${Math.round(ocr.ocr_confidence)}%)`,
-              text2: 'Kiểm tra lại thông tin và bấm Gửi xác thực danh tính để AI tự duyệt.',
-            });
+            toast.success(
+              `AI đã tự điền CCCD (${Math.round(ocr.ocr_confidence)}%)`,
+              'Kiểm tra lại thông tin trước khi gửi.',
+            );
           }
         } catch {
           // Cho phép người dùng nhập tay nếu AI đang bận
@@ -237,11 +223,7 @@ export default function KycVerificationScreen() {
         }
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể tải ảnh',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Không thể tải ảnh', extractApiErrorMessage(err));
     } finally {
       setUploadingSlot(null);
     }

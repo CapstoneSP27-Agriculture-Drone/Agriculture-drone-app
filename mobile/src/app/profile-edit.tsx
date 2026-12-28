@@ -17,7 +17,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { extractApiErrorMessage } from '../api/partner';
 import { fetchMyUser, updateMyProfile } from '../api/user';
@@ -29,6 +28,7 @@ import {
   updateProfileSchema,
   type UpdateProfileFormValues,
 } from '../features/profile/schema';
+import { toast } from '../ui/feedback';
 import { UI } from '../ui/tokens';
 
 const SUGGESTED_PROVINCES = [
@@ -106,19 +106,11 @@ export default function ProfileEditScreen() {
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['user-me'], updated);
-      Toast.show({
-        type: 'success',
-        text1: 'Đã lưu hồ sơ cá nhân',
-        text2: 'Thông tin họ tên và liên hệ của bạn đã được cập nhật.',
-      });
+      toast.success('Đã lưu hồ sơ cá nhân');
       router.back();
     },
     onError: (err) => {
-      Toast.show({
-        type: 'error',
-        text1: 'Cập nhật hồ sơ thất bại',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Cập nhật hồ sơ thất bại', extractApiErrorMessage(err));
     },
   });
 
@@ -128,18 +120,10 @@ export default function ProfileEditScreen() {
       const uploaded = await pickAndUploadPublicPhoto(source);
       if (uploaded) {
         setValue('avatarUrl', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({
-          type: 'success',
-          text1: 'Đã tải ảnh đại diện',
-          text2: 'Bấm "Lưu thông tin hồ sơ" để hoàn tất cập nhật.',
-        });
+        toast.success('Đã tải ảnh đại diện', 'Bấm Lưu để hoàn tất cập nhật.');
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể tải ảnh đại diện',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Không thể tải ảnh đại diện', extractApiErrorMessage(err));
     } finally {
       setUploadingAvatar(false);
     }

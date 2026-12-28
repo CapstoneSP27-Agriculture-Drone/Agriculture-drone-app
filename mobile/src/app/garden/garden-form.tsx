@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -18,7 +17,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { extractApiErrorMessage } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
@@ -43,6 +41,7 @@ import {
 } from '../../features/garden/types';
 import { pickAndUploadKycDocument } from '../../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 const CROP_GROUP_OPTIONS: CropGroup[] = [
@@ -171,11 +170,7 @@ export default function GardenFormScreen() {
 
   const handleSyncAreaFromMap = () => {
     if (measuredAreaHa <= 0) {
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa có số đo từ bản đồ',
-        text2: 'Hãy vẽ ít nhất 3 góc ranh ruộng trên bản đồ vệ tinh trước.',
-      });
+      toast.info('Chưa có số đo từ bản đồ', 'Vẽ tối thiểu 3 góc ranh ruộng trước.');
       return;
     }
     hasManualAreaEditRef.current = false;
@@ -185,11 +180,7 @@ export default function GardenFormScreen() {
       const { declaredArea: _removed, ...rest } = prev;
       return rest;
     });
-    Toast.show({
-      type: 'success',
-      text1: 'Đã đồng bộ diện tích theo bản đồ',
-      text2: `${measuredAreaHa.toFixed(3)} ha`,
-    });
+    toast.success('Đã đồng bộ diện tích từ bản đồ', `${measuredAreaHa.toFixed(3)} ha`);
   };
 
   const declaredNum = Number(declaredAreaStr.replace(',', '.'));
@@ -274,7 +265,7 @@ export default function GardenFormScreen() {
     router.navigate('/(tabs)/map' as never);
   };
 
-  const handleRedrawOnMap = () => {
+  const handleRedrawOnMap = async () => {
     const needsConfirm =
       existing?.status === 'APPROVED' || existing?.status === 'PENDING_REVIEW';
     if (!needsConfirm) {
@@ -282,18 +273,16 @@ export default function GardenFormScreen() {
       return;
     }
 
-    const message = 'Vẽ lại ranh giới ruộng sẽ chuyển bản duyệt sang trạng thái chờ duyệt';
-    if (Platform.OS === 'web') {
-      if (typeof window === 'undefined' || window.confirm(message)) {
-        openRedrawMap();
-      }
-      return;
+    const ok = await confirm({
+      variant: 'warning',
+      title: 'Vẽ lại ranh giới ruộng?',
+      message: 'Vẽ lại ranh giới ruộng sẽ chuyển bản duyệt sang trạng thái chờ duyệt.',
+      cancelText: 'Hủy',
+      confirmText: 'Đồng ý',
+    });
+    if (ok) {
+      openRedrawMap();
     }
-
-    Alert.alert('Xác nhận vẽ lại ranh', message, [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Đồng ý', onPress: openRedrawMap },
-    ]);
   };
 
   const handleCloseForm = () => {
@@ -330,11 +319,7 @@ export default function GardenFormScreen() {
 
   const handleCaptureFieldPhoto = async () => {
     if (vertices.length < 3) {
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa có ranh ruộng',
-        text2: 'Vui lòng vẽ ranh ruộng trên bản đồ vệ tinh trước khi chụp ảnh.',
-      });
+      toast.warning('Chưa có ranh ruộng', 'Vẽ ranh trên bản đồ trước khi chụp ảnh.');
       return;
     }
 
@@ -360,16 +345,12 @@ export default function GardenFormScreen() {
 
       setPhotos((prev) => [...prev, nextItem]);
 
-      Toast.show({
-        type: 'success',
-        text1: 'Đã chụp & tải ảnh thửa ruộng lên hệ thống',
-      });
+      toast.success('Đã tải ảnh thửa ruộng');
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể chụp / tải ảnh thửa ruộng',
-        text2: extractApiErrorMessage(err, 'Vui lòng kiểm tra Camera và kết nối máy chủ.'),
-      });
+      toast.error(
+        'Không thể tải ảnh thửa ruộng',
+        extractApiErrorMessage(err, 'Kiểm tra Camera và kết nối mạng.'),
+      );
     } finally {
       setCapturingPhoto(false);
     }
@@ -402,30 +383,21 @@ export default function GardenFormScreen() {
 
   const handleSave = async (submitForReview: boolean) => {
     if (!validateBasicFields()) {
-      Toast.show({
-        type: 'error',
-        text1: 'Thông tin chưa đầy đủ',
-        text2: 'Vui lòng kiểm tra các mục báo đỏ trên biểu mẫu.',
-      });
+      toast.error('Thông tin chưa đầy đủ', 'Kiểm tra các mục báo đỏ trên biểu mẫu.');
       return;
     }
 
     if (submitForReview) {
       if (meQuery.data && meQuery.data.kycStatus !== 'APPROVED') {
-        Toast.show({
-          type: 'info',
-          text1: 'Cần xác minh danh tính (KYC) trước khi gửi duyệt',
-          text2: 'Bạn có thể Lưu bản nháp ngay bây giờ và hoàn tất KYC tại mục Hồ sơ.',
-        });
+        toast.warning('Cần duyệt KYC trước khi gửi', 'Bạn có thể Lưu nháp và xác thực tại Hồ sơ.');
         return;
       }
 
       if (insidePhotosCount < MIN_GARDEN_PHOTOS) {
-        Toast.show({
-          type: 'error',
-          text1: `Chưa đủ ${MIN_GARDEN_PHOTOS} ảnh thực địa trong ranh`,
-          text2: `Hiện có ${insidePhotosCount}/${MIN_GARDEN_PHOTOS} ảnh chụp bằng Camera có GPS nằm trong ranh ruộng.`,
-        });
+        toast.error(
+          `Chưa đủ ${MIN_GARDEN_PHOTOS} ảnh thực địa`,
+          `Hiện có ${insidePhotosCount}/${MIN_GARDEN_PHOTOS} ảnh hợp lệ.`,
+        );
         return;
       }
     }
@@ -447,57 +419,42 @@ export default function GardenFormScreen() {
         submitForReview,
       });
 
-      Toast.show({
-        type: 'success',
-        text1: submitForReview ? 'Đã gửi hồ sơ ruộng chờ duyệt' : 'Đã lưu bản nháp thửa ruộng',
-        text2: submitForReview
-          ? 'Quản lý sẽ đối chiếu ảnh vệ tinh với ảnh chụp thực địa để duyệt online.'
-          : 'Bạn có thể ra đồng chụp bổ sung ảnh GPS và gửi duyệt bất cứ lúc nào.',
-      });
+      toast.success(
+        submitForReview ? 'Đã gửi duyệt thửa ruộng' : 'Đã lưu bản nháp thửa ruộng',
+        submitForReview
+          ? 'Quản lý sẽ kiểm tra và duyệt sớm nhất.'
+          : 'Bạn có thể bổ sung ảnh và gửi duyệt sau.',
+      );
       router.navigate('/(tabs)/map' as never);
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: submitForReview ? 'Không thể gửi duyệt hồ sơ ruộng' : 'Lưu thửa ruộng thất bại',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error(
+        submitForReview ? 'Gửi duyệt thất bại' : 'Lưu bản nháp thất bại',
+        extractApiErrorMessage(err),
+      );
     } finally {
       setSubmittingMode(null);
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!existing) return;
-    const runDelete = async () => {
-      try {
-        await deleteGarden(existing.id);
-        Toast.show({
-          type: 'success',
-          text1: 'Đã xóa thửa ruộng',
-        });
-        router.navigate('/(tabs)/map' as never);
-      } catch (err) {
-        Toast.show({
-          type: 'error',
-          text1: 'Không thể xóa thửa ruộng',
-          text2: extractApiErrorMessage(err),
-        });
-      }
-    };
+    const ok = await confirm({
+      variant: 'danger',
+      icon: 'trash-outline',
+      title: 'Xóa thửa ruộng?',
+      message: `Bạn có chắc muốn xóa "${existing.name}" khỏi danh sách ruộng không?`,
+      cancelText: 'Hủy',
+      confirmText: 'Xóa',
+    });
+    if (!ok) return;
 
-    if (Platform.OS === 'web') {
-      void runDelete();
-      return;
+    try {
+      await deleteGarden(existing.id);
+      toast.success('Đã xóa thửa ruộng');
+      router.navigate('/(tabs)/map' as never);
+    } catch (err) {
+      toast.error('Không thể xóa thửa ruộng', extractApiErrorMessage(err));
     }
-
-    Alert.alert(
-      'Xóa thửa ruộng?',
-      `Bạn có chắc muốn xóa "${existing.name}" khỏi danh sách ruộng của mình không?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Xóa', style: 'destructive', onPress: () => void runDelete() },
-      ],
-    );
   };
 
   const statusMeta = existing ? GARDEN_STATUS_META[existing.status] : null;
@@ -524,7 +481,9 @@ export default function GardenFormScreen() {
 
           {existing ? (
             <Pressable
-              onPress={handleDelete}
+              onPress={() => {
+                void handleDelete();
+              }}
               accessibilityRole="button"
               accessibilityLabel="Xóa thửa ruộng"
               style={styles.iconBtn}
@@ -562,7 +521,9 @@ export default function GardenFormScreen() {
             <View style={styles.cardHeaderRow}>
               <Text style={styles.sectionTitle}>1. Ranh giới đo trên bản đồ vệ tinh</Text>
               <Pressable
-                onPress={handleRedrawOnMap}
+                onPress={() => {
+                  void handleRedrawOnMap();
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Chỉnh sửa ranh ruộng trên bản đồ vệ tinh"
                 style={({ pressed }) => [styles.redrawBtn, pressed && styles.pressed]}

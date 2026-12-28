@@ -5,10 +5,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   PanResponder,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,7 +16,6 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import {
   DjiFieldMapCanvas,
@@ -46,6 +43,7 @@ import {
   type GardenStatus,
   type LatLngPoint,
 } from '../../features/garden/types';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 type FilterTabKey = 'ALL' | GardenStatus;
@@ -275,11 +273,7 @@ export default function FieldManagementMapTab() {
       setLocatingGps(true);
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
-        Toast.show({
-          type: 'error',
-          text1: 'Chưa cấp quyền vị trí GPS',
-          text2: 'Vui lòng bật quyền vị trí để bay tới thửa ruộng đang đứng.',
-        });
+        toast.error('Chưa cấp quyền vị trí GPS', 'Bật quyền vị trí để bay tới thửa ruộng.');
         return;
       }
       const fix = await getBestCurrentLocation(4500);
@@ -290,23 +284,12 @@ export default function FieldManagementMapTab() {
         fix.accuracyMeters,
       );
       if (fix.accuracyMeters != null && fix.accuracyMeters > 40) {
-        Toast.show({
-          type: 'info',
-          text1: `Tín hiệu GPS yếu (±${fix.accuracyMeters} m)`,
-          text2: 'Ngồi trong nhà dễ bị lệch sóng. Bạn có thể gõ tên xã/huyện ở ô tìm kiếm để bay tới ruộng.',
-        });
+        toast.warning(`Tín hiệu GPS yếu (±${fix.accuracyMeters} m)`, 'Thử tìm tên xã/huyện trên thanh tìm kiếm.');
       } else if (fix.accuracyMeters != null) {
-        Toast.show({
-          type: 'success',
-          text1: `Đã khóa GPS chuẩn (±${fix.accuracyMeters} m)`,
-        });
+        toast.success(`Đã khóa GPS chuẩn (±${fix.accuracyMeters} m)`);
       }
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không lấy được tọa độ GPS',
-        text2: 'Hãy kiểm tra dịch vụ định vị hoặc tìm tên xã/huyện trên thanh tìm kiếm.',
-      });
+      toast.error('Không lấy được tọa độ GPS', 'Kiểm tra dịch vụ định vị trên máy.');
     } finally {
       setLocatingGps(false);
     }
@@ -323,18 +306,10 @@ export default function FieldManagementMapTab() {
       const found = await searchVietnamPlaces(q);
       setPlaceResults(found);
       if (found.length === 0) {
-        Toast.show({
-          type: 'info',
-          text1: 'Không tìm thấy địa danh phù hợp',
-          text2: 'Thử nhập rõ hơn tên xã, huyện, tỉnh (ví dụ: Thới Lai Cần Thơ).',
-        });
+        toast.info('Không tìm thấy địa danh', 'Thử nhập rõ tên xã, huyện, tỉnh.');
       }
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không tra cứu được địa danh',
-        text2: 'Kiểm tra kết nối mạng rồi thử lại.',
-      });
+      toast.error('Không tra cứu được địa danh', 'Kiểm tra kết nối mạng rồi thử lại.');
     } finally {
       setSearchingPlace(false);
     }
@@ -376,58 +351,52 @@ export default function FieldManagementMapTab() {
     }
   };
 
-  const handleCancelDrawing = () => {
+  const handleCancelDrawing = async () => {
     const hasUnsavedBoundaryEdits = !areVerticesEqual(
       draftVertices,
       initialDrawVerticesRef.current,
     );
-    if (!hasUnsavedBoundaryEdits || Platform.OS === 'web') {
+    if (!hasUnsavedBoundaryEdits) {
       performCancelDrawing();
       return;
     }
 
-    Alert.alert(
-      'Hủy thay đổi ranh?',
-      'Các thay đổi ranh chưa áp dụng sẽ bị bỏ qua và giữ nguyên đa giác cũ trước đó.',
-      [
-        { text: 'Tiếp tục vẽ', style: 'cancel' },
-        { text: 'Hủy thay đổi', style: 'destructive', onPress: performCancelDrawing },
-      ],
-    );
+    const ok = await confirm({
+      variant: 'warning',
+      title: 'Hủy thay đổi ranh?',
+      message: 'Các thay đổi ranh chưa áp dụng sẽ bị bỏ qua và giữ nguyên đa giác cũ trước đó.',
+      cancelText: 'Tiếp tục vẽ',
+      confirmText: 'Hủy thay đổi',
+    });
+    if (ok) {
+      performCancelDrawing();
+    }
   };
 
   const handleUndoVertex = () => {
     setDraftVertices((prev) => prev.slice(0, -1));
   };
 
-  const handleClearVertices = () => {
+  const handleClearVertices = async () => {
     if (draftVertices.length === 0) return;
-    if (Platform.OS === 'web') {
-      setDraftVertices([]);
-      return;
-    }
 
-    Alert.alert(
-      'Xóa toàn bộ ranh đang vẽ?',
-      'Tất cả các điểm mốc hiện tại sẽ bị xóa sạch để bạn chấm lại đa giác mới từ đầu.',
-      [
-        { text: 'Giữ lại', style: 'cancel' },
-        {
-          text: 'Xóa hết',
-          style: 'destructive',
-          onPress: () => setDraftVertices([]),
-        },
-      ],
-    );
+    const ok = await confirm({
+      variant: 'danger',
+      icon: 'trash-outline',
+      title: 'Xóa toàn bộ ranh đang vẽ?',
+      message: 'Tất cả điểm mốc trên bản đồ sẽ bị xóa sạch để bạn chấm lại đa giác mới từ đầu.',
+      cancelText: 'Giữ lại',
+      confirmText: 'Xóa hết',
+    });
+    if (ok) {
+      setDraftVertices([]);
+      toast.info('Đã xóa ranh tạm', 'Bạn có thể chấm lại các góc ruộng mới.');
+    }
   };
 
   const handleFinishDrawing = () => {
     if (draftVertices.length < 3) {
-      Toast.show({
-        type: 'info',
-        text1: 'Cần tối thiểu 3 điểm góc ruộng',
-        text2: 'Hãy chạm bản đồ hoặc bấm "Chấm tâm ngắm" đủ ít nhất 3 đỉnh để khép kín ranh ruộng.',
-      });
+      toast.warning('Cần tối thiểu 3 điểm góc ruộng', 'Chạm bản đồ hoặc bấm Chấm tâm ngắm đủ 3 đỉnh.');
       return;
     }
     const targetGardenId = editingBoundaryGardenId;
@@ -495,7 +464,9 @@ export default function FieldManagementMapTab() {
                 </Text>
               </View>
               <Pressable
-                onPress={handleCancelDrawing}
+                onPress={() => {
+                  void handleCancelDrawing();
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Thoát chế độ vẽ ranh"
                 style={({ pressed }) => [styles.cancelDrawBtn, pressed && styles.pressed]}
@@ -702,7 +673,9 @@ export default function FieldManagementMapTab() {
 
             <Pressable
               disabled={draftVertices.length === 0}
-              onPress={handleClearVertices}
+              onPress={() => {
+                void handleClearVertices();
+              }}
               accessibilityRole="button"
               accessibilityLabel="Xóa hết toàn bộ đỉnh đang vẽ"
               style={({ pressed }) => [

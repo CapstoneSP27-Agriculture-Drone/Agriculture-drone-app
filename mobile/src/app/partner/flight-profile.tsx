@@ -18,7 +18,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { extractKycDocumentAi } from '../../api/kycAi';
 import {
@@ -44,6 +43,7 @@ import {
   flightProfileSchema,
   type FlightProfileFormValues,
 } from '../../features/partner/schemas';
+import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 export default function FlightProfileScreen() {
@@ -69,11 +69,10 @@ export default function FlightProfileScreen() {
     if (meQuery.isLoading || !meQuery.isFetched) return;
     if (!isKycApproved && !kycBlockedRef.current) {
       kycBlockedRef.current = true;
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa thể đăng ký đối tác bay',
-        text2: 'Hãy vui lòng xác minh danh tính trước khi trở thành đối tác nhé!',
-      });
+      toast.warning(
+        'Chưa thể đăng ký đối tác bay',
+        'Hãy vui lòng xác minh danh tính trước khi trở thành đối tác nhé!',
+      );
       router.back();
     }
   }, [meQuery.isLoading, meQuery.isFetched, isKycApproved, router]);
@@ -276,19 +275,11 @@ export default function FlightProfileScreen() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
-      Toast.show({
-        type: 'success',
-        text1: 'Đã gửi hồ sơ bay',
-        text2: 'Hồ sơ của bạn đang ở trạng thái chờ phê duyệt.',
-      });
+      toast.success('Đã gửi hồ sơ bay', 'Hồ sơ đang chờ quản trị viên phê duyệt.');
       router.back();
     },
     onError: (err) => {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể gửi hồ sơ bay',
-        text2: extractApiErrorMessage(err),
-      });
+      toast.error('Không thể gửi hồ sơ bay', extractApiErrorMessage(err));
     },
   });
 
@@ -300,38 +291,32 @@ export default function FlightProfileScreen() {
         setValue('licenseStorageKey', uploaded.remoteValue, { shouldValidate: true });
         setLicensePreviewUri(uploaded.localUri);
         void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
-        Toast.show({
-          type: 'success',
-          text1: 'Đã tải ảnh giấy phép — Gemini AI đang quét OCR...',
-        });
+        toast.info('Đã tải ảnh giấy phép', 'AI đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'PILOT_LICENSE_B');
           if (!ocr.is_valid_format) {
-            Toast.show({
-              type: 'error',
-              text1: 'Ảnh giấy phép điều khiển chưa đạt',
-              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép.',
-            });
+            toast.error(
+              'Ảnh giấy phép chưa đạt',
+              ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép.',
+            );
           } else {
             if (ocr.document_number) setValue('licenseNo', ocr.document_number, { shouldValidate: true });
             if (ocr.issue_date) setValue('licenseIssuedDate', ocr.issue_date, { shouldValidate: true });
             if (ocr.expiry_date) setValue('licenseExpiryDate', ocr.expiry_date, { shouldValidate: true });
-            Toast.show({
-              type: 'success',
-              text1: `AI đã trích xuất giấy phép (${Math.round(ocr.ocr_confidence)}%)`,
-              text2: 'Kiểm tra lại số giấy phép và ngày hết hạn đã tự điền.',
-            });
+            toast.success(
+              `AI đã đọc giấy phép (${Math.round(ocr.ocr_confidence)}%)`,
+              'Kiểm tra lại số giấy phép và ngày hết hạn.',
+            );
           }
         } catch {
           // Không chặn người dùng nhập tay nếu AI lỗi
         }
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Tải ảnh thất bại',
-        text2: extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép lên máy chủ.'),
-      });
+      toast.error(
+        'Tải ảnh thất bại',
+        extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép.'),
+      );
     } finally {
       setUploadingLicense(false);
     }
@@ -342,31 +327,21 @@ export default function FlightProfileScreen() {
       setLocatingGps(true);
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
-        Toast.show({
-          type: 'error',
-          text1: 'Chưa cấp quyền vị trí',
-          text2: 'Vui lòng cấp quyền GPS hoặc nhập tọa độ thủ công.',
-        });
+        toast.error('Chưa cấp quyền vị trí', 'Bật GPS hoặc nhập tọa độ thủ công.');
         return;
       }
       const fix = await getBestCurrentLocation(4500);
       setValue('baseLat', fix.lat.toFixed(6), { shouldValidate: true });
       setValue('baseLng', fix.lng.toFixed(6), { shouldValidate: true });
       void reverseFillLocationText(fix.lat, fix.lng, true);
-      Toast.show({
-        type: 'success',
-        text1:
-          fix.accuracyMeters != null
-            ? `Đã lấy tọa độ GPS (±${fix.accuracyMeters} m)`
-            : 'Đã lấy tọa độ GPS',
-        text2: `${fix.lat.toFixed(4)}, ${fix.lng.toFixed(4)}`,
-      });
+      toast.success(
+        fix.accuracyMeters != null
+          ? `Đã lấy tọa độ GPS (±${fix.accuracyMeters} m)`
+          : 'Đã lấy tọa độ GPS',
+        `${fix.lat.toFixed(4)}, ${fix.lng.toFixed(4)}`,
+      );
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không lấy được vị trí GPS',
-        text2: 'Vui lòng kiểm tra dịch vụ định vị trên thiết bị.',
-      });
+      toast.error('Không lấy được vị trí GPS', 'Kiểm tra dịch vụ định vị trên máy.');
     } finally {
       setLocatingGps(false);
     }
@@ -378,37 +353,31 @@ export default function FlightProfileScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('flightPermitStorageKey', uploaded.remoteValue, { shouldValidate: true });
-        Toast.show({
-          type: 'success',
-          text1: 'Đã tải ảnh giấy phép bay — Gemini AI đang quét OCR...',
-        });
+        toast.info('Đã tải ảnh giấy phép bay', 'AI đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'FLIGHT_PERMIT');
           if (!ocr.is_valid_format) {
-            Toast.show({
-              type: 'error',
-              text1: 'Ảnh giấy phép bay chưa đạt',
-              text2: ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép bay.',
-            });
+            toast.error(
+              'Ảnh giấy phép bay chưa đạt',
+              ocr.validation_error || 'Ảnh mờ hoặc sai loại giấy phép bay.',
+            );
           } else {
             if (ocr.document_number) setValue('flightPermitNo', ocr.document_number, { shouldValidate: true });
             if (ocr.expiry_date) setValue('flightPermitExpiryDate', ocr.expiry_date, { shouldValidate: true });
-            Toast.show({
-              type: 'success',
-              text1: `AI đã đọc giấy phép bay (${Math.round(ocr.ocr_confidence)}%)`,
-              text2: ocr.permit_area_description || 'Đã tự điền số giấy phép bay và ngày hết hạn.',
-            });
+            toast.success(
+              `AI đã đọc giấy phép bay (${Math.round(ocr.ocr_confidence)}%)`,
+              ocr.permit_area_description || 'Đã điền số phép và ngày hết hạn.',
+            );
           }
         } catch {
           // Không chặn người dùng nhập tay nếu AI lỗi
         }
       }
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Tải ảnh thất bại',
-        text2: extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép bay lên máy chủ.'),
-      });
+      toast.error(
+        'Tải ảnh thất bại',
+        extractApiErrorMessage(err, 'Không thể tải ảnh giấy phép bay.'),
+      );
     } finally {
       setUploadingPermit(false);
     }

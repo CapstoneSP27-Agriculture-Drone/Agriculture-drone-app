@@ -16,7 +16,6 @@ import {
 } from 'react-native';
 import { Menu, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { fetchMyPartnerProfile } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
@@ -32,6 +31,7 @@ import {
   type StatusBadgeStyle,
 } from '../../features/profile/profileHelpers';
 import { formatPhoneForDisplay } from '../../features/profile/schema';
+import { confirm, toast } from '../../ui/feedback';
 
 const SUPPORT_EMAIL = 'support@agridrone.vn';
 const SCREEN_BG = '#F6F7F9';
@@ -91,11 +91,10 @@ export default function ProfileTab() {
   const contactSummary = [displayPhone, displayEmail, me?.province].filter(Boolean).join(' • ');
 
   const showComingSoon = useCallback((featureName?: string) => {
-    Toast.show({
-      type: 'info',
-      text1: 'Tính năng đang phát triển',
-      text2: featureName ? `${featureName} sẽ sớm ra mắt.` : 'Sẽ sớm ra mắt trong phiên bản tới.',
-    });
+    toast.info(
+      'Tính năng đang phát triển',
+      featureName ? `${featureName} sẽ sớm ra mắt.` : 'Sẽ sớm ra mắt trong phiên bản tới.',
+    );
   }, []);
 
   const handleRefresh = useCallback(async () => {
@@ -110,14 +109,20 @@ export default function ProfileTab() {
 
   const handleSignOut = useCallback(async () => {
     setSettingsMenuVisible(false);
+    const ok = await confirm({
+      variant: 'danger',
+      icon: 'log-out-outline',
+      title: 'Đăng xuất tài khoản?',
+      message: 'Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng ứng dụng.',
+      cancelText: 'Hủy',
+      confirmText: 'Đăng xuất',
+    });
+    if (!ok) return;
+
     setSigningOut(true);
     try {
       await signOut();
-      Toast.show({
-        type: 'info',
-        text1: 'Đã đăng xuất',
-        text2: 'Hẹn gặp lại bạn trên ứng dụng.',
-      });
+      toast.info('Đã đăng xuất', 'Hẹn gặp lại bạn trên AgriDrone.');
     } finally {
       setSigningOut(false);
     }
@@ -130,18 +135,10 @@ export default function ProfileTab() {
       if (canOpen) {
         await Linking.openURL(mailUrl);
       } else {
-        Toast.show({
-          type: 'info',
-          text1: 'Email hỗ trợ',
-          text2: `Vui lòng gửi email tới ${SUPPORT_EMAIL}`,
-        });
+        toast.info('Email hỗ trợ', `Gửi email tới ${SUPPORT_EMAIL}`);
       }
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể mở ứng dụng Email',
-        text2: `Liên hệ hỗ trợ qua ${SUPPORT_EMAIL}`,
-      });
+      toast.error('Không thể mở ứng dụng Email', `Liên hệ ${SUPPORT_EMAIL}`);
     }
   }, []);
 
@@ -155,11 +152,10 @@ export default function ProfileTab() {
 
   const handlePressPartnerEntry = useCallback(() => {
     if (me?.kycStatus !== 'APPROVED') {
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa thể đăng ký đối tác bay',
-        text2: 'Vui lòng xác thực căn cước công dân trước khi trở thành đối tác bay.',
-      });
+      toast.warning(
+        'Chưa thể đăng ký đối tác bay',
+        'Hãy vui lòng xác minh danh tính trước khi trở thành đối tác nhé!',
+      );
       return;
     }
     router.push('/partner/flight-profile' as never);

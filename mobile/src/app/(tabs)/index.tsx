@@ -13,11 +13,11 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { Typography } from '../../constants/typography';
 import { WeatherSummaryHeader } from '../../features/weather/components/WeatherSummaryHeader';
 import { useWeatherLocation } from '../../features/weather/useWeatherLocation';
+import { toast } from '../../ui/feedback';
 
 function formatSlashDate(date: Date): string {
     const y = date.getFullYear();
@@ -51,11 +51,7 @@ export default function DataTabScreen() {
     };
 
     const showPlaceholderToast = (title: string, subtitle: string) => {
-        Toast.show({
-            type: 'info',
-            text1: title,
-            text2: subtitle,
-        });
+        toast.info(title, subtitle);
     };
 
     return (

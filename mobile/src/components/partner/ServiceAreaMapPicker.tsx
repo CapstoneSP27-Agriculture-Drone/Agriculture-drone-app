@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
+import { toast } from '../../ui/feedback';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { AgriColors } from '../../constants/theme';
@@ -505,11 +505,7 @@ export function ServiceAreaMapPicker({
 
   const handleConfirm = () => {
     if (draftLat == null || draftLng == null || !Number.isFinite(draftLat) || !Number.isFinite(draftLng)) {
-      Toast.show({
-        type: 'info',
-        text1: 'Chưa chọn vị trí trên bản đồ',
-        text2: 'Hãy chạm chọn điểm tâm hoặc vẽ ít nhất 3 điểm đa giác trước khi bấm Xong.',
-      });
+      toast.warning('Chưa chọn vị trí bản đồ', 'Chạm chọn tâm hoặc vẽ ít nhất 3 điểm.');
       return;
     }
     onChangeArea({

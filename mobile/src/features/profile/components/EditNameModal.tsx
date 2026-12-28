@@ -10,12 +10,12 @@ import {
   View,
 } from 'react-native';
 import { Button, HelperText, Text } from 'react-native-paper';
-import Toast from 'react-native-toast-message';
 
 import { extractApiErrorMessage } from '../../../api/partner';
 import { updateMyProfile, type UserResponse } from '../../../api/user';
 import { AgriColors } from '../../../constants/theme';
 import { FontFamilies } from '../../../constants/typography';
+import { toast } from '../../../ui/feedback';
 
 interface EditNameModalProps {
   visible: boolean;
@@ -53,19 +53,11 @@ export function EditNameModal({
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['user-me'], updated);
-      Toast.show({
-        type: 'success',
-        text1: 'Đã cập nhật hồ sơ',
-        text2: `Tên hiển thị: ${updated.fullName ?? fullName.trim()}`,
-      });
+      toast.success('Đã cập nhật hồ sơ', `Tên hiển thị: ${updated.fullName ?? fullName.trim()}`);
       onDismiss();
     },
     onError: (error) => {
-      Toast.show({
-        type: 'error',
-        text1: 'Không thể cập nhật tên',
-        text2: extractApiErrorMessage(error, 'Vui lòng thử lại sau.'),
-      });
+      toast.error('Không thể cập nhật tên', extractApiErrorMessage(error, 'Thử lại sau.'));
     },
   });
 
