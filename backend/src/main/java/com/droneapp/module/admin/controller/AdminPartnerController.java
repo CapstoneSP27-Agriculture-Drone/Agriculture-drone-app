@@ -3,6 +3,7 @@ package com.droneapp.module.admin.controller;
 import com.droneapp.module.admin.dto.AdminPartnerDtos;
 import com.droneapp.module.admin.service.AdminPartnerService;
 import com.droneapp.module.partner.dto.PartnerDtos;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.shared.config.AuthProperties;
 import com.droneapp.shared.util.Actor;
@@ -84,6 +85,17 @@ public class AdminPartnerController {
             HttpServletRequest http) {
         String ip = ClientIp.resolve(http, authProperties.trustedProxyHops());
         return adminPartners.reviewDrone(Actor.of(auth), droneId, request, ip);
+    }
+
+    @PostMapping("/drones/{droneId}/crops/{cropType}/review")
+    public PartnerDtos.DroneResponse reviewDroneCrop(
+            Authentication auth,
+            @PathVariable UUID droneId,
+            @PathVariable DroneCropType cropType,
+            @Valid @RequestBody AdminPartnerDtos.ReviewRequest request,
+            HttpServletRequest http) {
+        String ip = ClientIp.resolve(http, authProperties.trustedProxyHops());
+        return adminPartners.reviewDroneCrop(Actor.of(auth), droneId, cropType, request, ip);
     }
 
     @GetMapping("/documents/view")

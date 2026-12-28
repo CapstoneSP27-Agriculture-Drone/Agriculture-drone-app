@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   fetchMyPartnerProfile,
+  type DroneCropType,
   type DroneResponse,
   type DroneStateLabel,
 } from '../../api/partner';
@@ -31,6 +32,12 @@ const FILTER_TABS: ReadonlyArray<{ key: FilterTab; label: string }> = [
   { key: 'DOC_REJECTED', label: 'Từ chối' },
   { key: 'INACTIVE', label: 'Ngừng hoạt động' },
 ];
+
+const CROP_LABEL: Record<DroneCropType, string> = {
+  RICE: 'Lúa',
+  DURIAN: 'Sầu riêng',
+  MANGO: 'Xoài',
+};
 
 function droneStatusBadgeMeta(state: DroneStateLabel) {
   switch (state) {
@@ -84,10 +91,6 @@ export default function PartnerDroneListScreen() {
   }, [allDrones, filter]);
 
   const handleAddDrone = () => {
-    if (partner && !partner.registered) {
-      router.push('/partner/flight-profile' as never);
-      return;
-    }
     router.push('/partner/drone-form' as never);
   };
 
@@ -107,14 +110,18 @@ export default function PartnerDroneListScreen() {
           Danh sách máy bay ({allDrones.length})
         </Text>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Thêm máy bay mới"
-          onPress={handleAddDrone}
-          style={styles.addHeaderBtn}
-        >
-          <Ionicons name="add" size={20} color="#FFFFFF" />
-        </Pressable>
+        {allDrones.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Thêm máy bay mới"
+            onPress={handleAddDrone}
+            style={styles.addHeaderBtn}
+          >
+            <Ionicons name="add" size={20} color="#FFFFFF" />
+          </Pressable>
+        ) : (
+          <View style={styles.backBtn} />
+        )}
       </View>
 
       {/* Thanh lọc theo trạng thái duyệt */}
@@ -268,6 +275,28 @@ function DroneCardItem({
           <Text style={styles.specLabel}>Năng suất</Text>
         </View>
       </View>
+
+      {/* Cây trồng phun được */}
+      {drone.crops && drone.crops.length > 0 ? (
+        <View style={styles.cropChipsWrap}>
+          {drone.crops.map((c) => {
+            const cBadge = droneStatusBadgeMeta(c.state);
+            return (
+              <View
+                key={c.cropType}
+                style={[
+                  styles.cropChip,
+                  { backgroundColor: cBadge.bg, borderColor: cBadge.border },
+                ]}
+              >
+                <Text style={[styles.cropChipText, { color: cBadge.text }]}>
+                  {CROP_LABEL[c.cropType] ?? c.cropType}: {c.swathWidthM}m · {c.productivityHaPerHour} ha/h
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
 
       {/* Lý do bị từ chối (Story #14) */}
       {isRejected ? (
@@ -541,6 +570,21 @@ const styles = StyleSheet.create({
   specLabel: {
     fontSize: 11,
     color: UI.color.textSubtle,
+  },
+  cropChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  cropChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  cropChipText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   rejectBox: {
     flexDirection: 'row',
