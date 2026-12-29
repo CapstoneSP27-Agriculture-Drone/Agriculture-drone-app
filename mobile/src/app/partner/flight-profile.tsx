@@ -274,7 +274,10 @@ export default function FlightProfileScreen() {
       return isRegistered ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['partner-me'] }),
+        queryClient.invalidateQueries({ queryKey: ['user-me'] }),
+      ]);
       toast.success('Đã gửi hồ sơ bay', 'Hồ sơ đang chờ quản trị viên phê duyệt.');
       router.back();
     },
@@ -291,7 +294,7 @@ export default function FlightProfileScreen() {
         setValue('licenseStorageKey', uploaded.remoteValue, { shouldValidate: true });
         setLicensePreviewUri(uploaded.localUri);
         void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
-        toast.info('Đã tải ảnh giấy phép', 'AI đang tự động đọc thông tin...');
+        toast.info('Đã tải ảnh giấy phép', 'Hệ thống đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'PILOT_LICENSE_B');
           if (!ocr.is_valid_format) {
@@ -304,7 +307,7 @@ export default function FlightProfileScreen() {
             if (ocr.issue_date) setValue('licenseIssuedDate', ocr.issue_date, { shouldValidate: true });
             if (ocr.expiry_date) setValue('licenseExpiryDate', ocr.expiry_date, { shouldValidate: true });
             toast.success(
-              `AI đã đọc giấy phép (${Math.round(ocr.ocr_confidence)}%)`,
+              `Hệ thống đã đọc giấy phép (${Math.round(ocr.ocr_confidence)}%)`,
               'Kiểm tra lại số giấy phép và ngày hết hạn.',
             );
           }
@@ -353,7 +356,7 @@ export default function FlightProfileScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('flightPermitStorageKey', uploaded.remoteValue, { shouldValidate: true });
-        toast.info('Đã tải ảnh giấy phép bay', 'AI đang tự động đọc thông tin...');
+        toast.info('Đã tải ảnh giấy phép bay', 'Hệ thống đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'FLIGHT_PERMIT');
           if (!ocr.is_valid_format) {
@@ -365,7 +368,7 @@ export default function FlightProfileScreen() {
             if (ocr.document_number) setValue('flightPermitNo', ocr.document_number, { shouldValidate: true });
             if (ocr.expiry_date) setValue('flightPermitExpiryDate', ocr.expiry_date, { shouldValidate: true });
             toast.success(
-              `AI đã đọc giấy phép bay (${Math.round(ocr.ocr_confidence)}%)`,
+              `Hệ thống đã đọc giấy phép bay (${Math.round(ocr.ocr_confidence)}%)`,
               ocr.permit_area_description || 'Đã điền số phép và ngày hết hạn.',
             );
           }
@@ -458,6 +461,17 @@ export default function FlightProfileScreen() {
             {/* Nhóm 1: Thông tin cá nhân / đội bay */}
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>1. Thông tin chủ máy bay</Text>
+
+              {meQuery.data?.kycIdNumber ? (
+                <FormField label="Số CCCD / CMND đã xác thực">
+                  <TextInput
+                    style={[styles.input, { backgroundColor: '#F3F4F6', color: '#4B5563' }]}
+                    value={meQuery.data.kycIdNumber}
+                    editable={false}
+                    selectTextOnFocus={false}
+                  />
+                </FormField>
+              ) : null}
 
               <FormField label="Tên đối tác / Đội bay *" error={errors.displayName?.message}>
                 <Controller

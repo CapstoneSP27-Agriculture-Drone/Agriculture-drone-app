@@ -149,7 +149,7 @@ export default function DroneFormScreen() {
       const uploaded = await pickAndUploadKycDocument(source);
       if (uploaded) {
         setValue('registrationDocKey', uploaded.remoteValue, { shouldValidate: true });
-        toast.info('Đã tải giấy đăng ký', 'AI đang tự động đọc thông tin...');
+        toast.info('Đã tải giấy đăng ký', 'Hệ thống đang tự động đọc thông tin...');
         try {
           const ocr = await extractKycDocumentAi(uploaded.remoteValue, 'DRONE_REG');
           if (!ocr.is_valid_format) {
@@ -162,7 +162,7 @@ export default function DroneFormScreen() {
             if (ocr.expiry_date) setValue('registrationExpiryDate', ocr.expiry_date, { shouldValidate: true });
             if (ocr.drone_model) setValue('modelName', ocr.drone_model, { shouldValidate: true });
             toast.success(
-              `AI đã đọc giấy đăng ký (${Math.round(ocr.ocr_confidence)}%)`,
+              `Hệ thống đã đọc giấy đăng ký (${Math.round(ocr.ocr_confidence)}%)`,
               'Kiểm tra số đăng ký và dòng máy bay.',
             );
           }

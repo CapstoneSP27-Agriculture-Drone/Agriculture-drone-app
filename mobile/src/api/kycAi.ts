@@ -13,6 +13,7 @@ export interface OcrDocumentResult {
   ocr_confidence: number;
   document_number: string | null;
   full_name: string | null;
+  date_of_birth: string | null;
   issue_date: string | null;
   expiry_date: string | null;
   drone_model: string | null;

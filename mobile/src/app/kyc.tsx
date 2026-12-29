@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,20 +33,30 @@ import { resolveKycPreviewUri, saveKycPreviewUri } from '../features/partner/kyc
 import { toast } from '../ui/feedback';
 import { UI } from '../ui/tokens';
 
-function kycStatusBannerMeta(status?: KycStatus) {
+function kycStatusBannerMeta(status?: KycStatus, remainingAttempts?: number, maxAttempts = 3) {
   switch (status) {
     case 'APPROVED':
       return {
         title: 'Đã xác thực danh tính',
-        sub: 'Tài khoản của bạn đã đủ điều kiện pháp lý cơ bản cho cả 4 luồng dịch vụ.',
+        sub: 'Tài khoản của bạn đã đủ điều kiện pháp lý.',
         bg: '#F0FDFA',
         border: '#2DD4BF',
         color: '#0F766E',
       };
+    case 'RETRY_REQUIRED': {
+      const rem = remainingAttempts ?? 1;
+      return {
+        title: `Xác thực khuôn mặt chưa khớp (Còn ${rem}/${maxAttempts} lần thử)`,
+        sub: 'Vui lòng chụp lại ảnh chân dung đủ sáng, nhìn thẳng, không đeo kính hoặc khẩu trang. Sau 3 lần không khớp, hồ sơ sẽ tự động chuyển Quản trị viên duyệt thủ công.',
+        bg: '#FFFBEB',
+        border: '#FCD34D',
+        color: '#B45309',
+      };
+    }
     case 'PENDING':
       return {
-        title: 'Đang chờ quản trị viên phê duyệt',
-        sub: 'Hồ sơ căn cước & ảnh chân dung đã được gửi. Bạn có thể cập nhật lại nếu cần.',
+        title: 'Đang chờ quản trị viên duyệt thủ công',
+        sub: 'Hồ sơ căn cước & ảnh chân dung của bạn đang được quản trị viên kiểm tra và phê duyệt.',
         bg: '#FEF3C7',
         border: '#FDE68A',
         color: '#B45309',
@@ -53,7 +64,7 @@ function kycStatusBannerMeta(status?: KycStatus) {
     case 'REJECTED':
       return {
         title: 'Hồ sơ xác thực bị từ chối',
-        sub: 'Vui lòng xem lý do bên dưới, chụp lại ảnh rõ nét và gửi lại.',
+        sub: 'Vui lòng xem lý do bên dưới, chụp lại ảnh rõ nét và gửi lại (bạn có 3 lần xác thực tự động mới).',
         bg: '#FEE2E2',
         border: '#FCA5A5',
         color: '#B91C1C',
@@ -99,6 +110,7 @@ export default function KycVerificationScreen() {
     control,
     handleSubmit,
     reset,
+    setError,
     setValue,
     watch,
     formState: { errors },
@@ -115,25 +127,26 @@ export default function KycVerificationScreen() {
 
   useEffect(() => {
     if (!me) return;
+    const mustRetakeSelfie = me.kycStatus === 'RETRY_REQUIRED';
     reset({
       fullName: me.fullName ?? '',
       idNumber: me.kycIdNumber ?? '',
       idFrontKey: me.kycFrontKey ?? '',
       idBackKey: me.kycBackKey ?? '',
-      selfieKey: me.kycSelfieKey ?? '',
+      selfieKey: mustRetakeSelfie ? '' : (me.kycSelfieKey ?? ''),
     });
 
     let active = true;
     void Promise.all([
       resolveKycPreviewUri(me.kycFrontKey),
       resolveKycPreviewUri(me.kycBackKey),
-      resolveKycPreviewUri(me.kycSelfieKey),
+      mustRetakeSelfie ? Promise.resolve(null) : resolveKycPreviewUri(me.kycSelfieKey),
     ]).then(([front, back, selfie]) => {
       if (!active) return;
       setPreviewUris((prev) => ({
         front: front ?? prev.front,
         back: back ?? prev.back,
-        selfie: selfie ?? prev.selfie,
+        selfie: mustRetakeSelfie ? null : (selfie ?? prev.selfie),
       }));
     });
     return () => {
@@ -155,12 +168,64 @@ export default function KycVerificationScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (updated.kycStatus === 'APPROVED') {
         toast.success('Xác thực danh tính thành công', 'Hồ sơ của bạn đã được tự động duyệt.');
-      } else {
-        toast.success('Đã gửi hồ sơ xác thực', 'Quản trị viên sẽ kiểm tra và duyệt sớm.');
+        router.back();
+        return;
       }
+      if (updated.kycStatus === 'RETRY_REQUIRED') {
+        const remaining = updated.kycRemainingFaceAttempts ?? 1;
+        setValue('selfieKey', '', { shouldValidate: false });
+        setPreviewUris((prev) => ({ ...prev, selfie: null }));
+        toast.warning(
+          `Khuôn mặt chưa khớp — còn ${remaining} lần thử`,
+          'Vui lòng chụp lại ảnh chân dung mới rõ mặt để thử lại.',
+        );
+        return;
+      }
+      toast.info(
+        'Đã chuyển duyệt thủ công',
+        updated.kycFaceAttempts && updated.kycFaceAttempts >= (updated.kycMaxFaceAttempts ?? 3)
+          ? 'Bạn đã hết 3 lần xác thực tự động. Hồ sơ đã được gửi Quản trị viên kiểm tra.'
+          : 'Hồ sơ đã được gửi lên Quản trị viên kiểm tra và duyệt sớm.',
+      );
       router.back();
     },
     onError: (err) => {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as {
+          code?: string;
+          message?: string;
+          fieldErrors?: Record<string, string>;
+        } | undefined;
+        if (data?.fieldErrors && !Array.isArray(data.fieldErrors)) {
+          const validFields: Array<keyof KycFormValues> = [
+            'fullName',
+            'idNumber',
+            'idFrontKey',
+            'idBackKey',
+            'selfieKey',
+          ];
+          for (const key of validFields) {
+            const msg = data.fieldErrors[key];
+            if (msg) {
+              setError(key, { type: 'server', message: msg });
+            }
+          }
+        }
+        if (data?.code === 'KYC_FIELD_MISMATCH') {
+          toast.error('Thông tin chưa khớp CCCD', data.message || 'Vui lòng kiểm tra lại Họ tên và Số CCCD.');
+          return;
+        }
+        if (data?.code === 'KYC_DOCUMENT_UNREADABLE') {
+          toast.error('Ảnh CCCD chưa rõ nét', data.message || 'Vui lòng chụp lại ảnh CCCD mặt trước rõ hơn.');
+          return;
+        }
+        if (data?.code === 'NEW_SELFIE_REQUIRED') {
+          setValue('selfieKey', '', { shouldValidate: false });
+          setPreviewUris((prev) => ({ ...prev, selfie: null }));
+          toast.warning('Cần ảnh chân dung mới', data.message || 'Vui lòng chụp lại ảnh chân dung mới.');
+          return;
+        }
+      }
       toast.error('Gửi hồ sơ xác thực thất bại', extractApiErrorMessage(err));
     },
   });
@@ -186,8 +251,8 @@ export default function KycVerificationScreen() {
         try {
           setAiBusyLabel(
             slot === 'front'
-              ? 'Gemini AI đang đọc thông tin CCCD mặt trước...'
-              : 'Gemini AI đang kiểm tra CCCD mặt sau...',
+              ? 'Hệ thống đang đọc thông tin CCCD mặt trước...'
+              : 'Hệ thống đang kiểm tra CCCD mặt sau...',
           );
           const ocr = await extractKycDocumentAi(
             uploaded.remoteValue,
@@ -212,7 +277,7 @@ export default function KycVerificationScreen() {
               }
             }
             toast.success(
-              `AI đã tự điền CCCD (${Math.round(ocr.ocr_confidence)}%)`,
+              `Hệ thống đã tự điền CCCD (${Math.round(ocr.ocr_confidence)}%)`,
               'Kiểm tra lại thông tin trước khi gửi.',
             );
           }
@@ -229,8 +294,15 @@ export default function KycVerificationScreen() {
     }
   };
 
-  const banner = kycStatusBannerMeta(me?.kycStatus);
-  const hasExistingKyc = Boolean(me?.kycStatus && me.kycStatus !== 'UNSUBMITTED');
+  const banner = kycStatusBannerMeta(
+    me?.kycStatus,
+    me?.kycRemainingFaceAttempts,
+    me?.kycMaxFaceAttempts ?? 3,
+  );
+  const isPendingManualReview = me?.kycStatus === 'PENDING';
+  const hasExistingKyc = Boolean(
+    me?.kycStatus && me.kycStatus !== 'UNSUBMITTED' && me.kycStatus !== 'RETRY_REQUIRED',
+  );
   const frontKey = watch('idFrontKey');
   const backKey = watch('idBackKey');
   const selfieKey = watch('selfieKey');
@@ -267,6 +339,9 @@ export default function KycVerificationScreen() {
               {me?.kycStatus === 'REJECTED' && me.kycNote ? (
                 <Text style={styles.rejectReason}>Lý do từ chối: {me.kycNote}</Text>
               ) : null}
+              {me?.kycStatus === 'RETRY_REQUIRED' && me.kycNote ? (
+                <Text style={styles.rejectReason}>{me.kycNote}</Text>
+              ) : null}
             </View>
 
             <View style={styles.card}>
@@ -294,17 +369,25 @@ export default function KycVerificationScreen() {
               </View>
 
               <View style={styles.fieldWrap}>
-                <Text style={styles.fieldLabel}>Số CCCD / CMND (9–12 số) *</Text>
+                <Text style={styles.fieldLabel}>
+                  Số CCCD / CMND (9–12 số) *{me?.kycStatus === 'APPROVED' ? ' (đã xác thực)' : ''}
+                </Text>
                 <Controller
                   control={control}
                   name="idNumber"
                   render={({ field: { onChange, onBlur, value } }) => (
                     <TextInput
-                      style={styles.input}
+                      style={[
+                        styles.input,
+                        me?.kycStatus === 'APPROVED'
+                          ? { backgroundColor: '#F3F4F6', color: '#4B5563' }
+                          : null,
+                      ]}
                       placeholder="092098001234"
                       placeholderTextColor="#9CA3AF"
                       keyboardType="number-pad"
                       maxLength={12}
+                      editable={me?.kycStatus !== 'APPROVED'}
                       value={value}
                       onBlur={onBlur}
                       onChangeText={onChange}
@@ -376,28 +459,35 @@ export default function KycVerificationScreen() {
                 <View style={styles.aiWarnBox}>
                   <Ionicons name="alert-circle" size={18} color="#B91C1C" />
                   <Text style={styles.aiWarnText}>
-                    AI kiểm tra CCCD: {frontOcrResult.validation_error || 'Ảnh chưa rõ nét hoặc sai giấy tờ.'}
+                    Hệ thống kiểm tra CCCD: {frontOcrResult.validation_error || 'Ảnh chưa rõ nét hoặc sai giấy tờ.'}
                   </Text>
                 </View>
               ) : null}
             </View>
 
             <Pressable
-              disabled={submitMutation.isPending || uploadingSlot !== null}
+              disabled={isPendingManualReview || submitMutation.isPending || uploadingSlot !== null}
               onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
               style={[
                 styles.submitBtn,
-                (submitMutation.isPending || uploadingSlot !== null) && styles.submitBtnDisabled,
+                (isPendingManualReview || submitMutation.isPending || uploadingSlot !== null) &&
+                  styles.submitBtnDisabled,
               ]}
             >
               {submitMutation.isPending ? (
                 <View style={styles.submitLoadingRow}>
                   <ActivityIndicator color="#FFFFFF" size="small" />
-                  <Text style={styles.submitBtnText}>AI đang đối chiếu & xác thực...</Text>
+                  <Text style={styles.submitBtnText}>Hệ thống đang đối chiếu & xác thực...</Text>
                 </View>
+              ) : isPendingManualReview ? (
+                <Text style={styles.submitBtnText}>Đang chờ quản trị viên duyệt</Text>
+              ) : me?.kycStatus === 'RETRY_REQUIRED' ? (
+                <Text style={styles.submitBtnText}>
+                  Thử xác thực lại (Còn {me.kycRemainingFaceAttempts ?? 1} lần)
+                </Text>
               ) : (
                 <Text style={styles.submitBtnText}>
-                  {hasExistingKyc ? 'Cập nhật & Xác thực AI' : 'Gửi xác thực danh tính'}
+                  {hasExistingKyc ? 'Cập nhật & Xác thực hệ thống' : 'Gửi xác thực danh tính'}
                 </Text>
               )}
             </Pressable>

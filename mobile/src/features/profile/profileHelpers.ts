@@ -75,6 +75,13 @@ export function resolveKycBadge(status?: KycStatus): StatusBadgeStyle {
         text: '#0F766E',
         dotColor: '#2DD4BF',
       };
+    case 'RETRY_REQUIRED':
+      return {
+        label: 'Cần chụp lại',
+        bg: '#FEF3C7',
+        text: '#B45309',
+        dotColor: '#D97706',
+      };
     case 'PENDING':
       return {
         label: 'Chờ duyệt',
