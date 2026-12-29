@@ -7,6 +7,32 @@ const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8080/api/v1
 export const apiConfigured = Boolean(process.env.EXPO_PUBLIC_API_URL);
 export const apiBaseUrl = API_URL;
 
+let serverClockOffsetMs = 0;
+
+export function syncServerClockFromDateHeader(dateHeader?: string | null): void {
+  if (!dateHeader || typeof dateHeader !== 'string') return;
+  const serverMs = Date.parse(dateHeader);
+  if (!Number.isNaN(serverMs)) {
+    serverClockOffsetMs = serverMs - Date.now();
+  }
+}
+
+export function getEstimatedServerNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+function readDateHeader(headers: unknown): string | null {
+  if (!headers || typeof headers !== 'object') return null;
+  const record = headers as { get?: (name: string) => unknown; date?: unknown; Date?: unknown };
+  if (typeof record.get === 'function') {
+    const val = record.get('date');
+    if (typeof val === 'string') return val;
+  }
+  if (typeof record.date === 'string') return record.date;
+  if (typeof record.Date === 'string') return record.Date;
+  return null;
+}
+
 export const apiClient = axios.create({
   baseURL: API_URL,
   timeout: 20_000,
@@ -50,8 +76,14 @@ apiClient.interceptors.request.use(async (config) => {
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    syncServerClockFromDateHeader(readDateHeader(response.headers));
+    return response;
+  },
   async (error: unknown) => {
+    if (axios.isAxiosError(error)) {
+      syncServerClockFromDateHeader(readDateHeader(error.response?.headers));
+    }
     if (axios.isAxiosError(error) && error.response?.status === 401 && error.config) {
       const cfg = error.config as InternalAxiosRequestConfig & { _retried?: boolean };
       if (!cfg._retried) {

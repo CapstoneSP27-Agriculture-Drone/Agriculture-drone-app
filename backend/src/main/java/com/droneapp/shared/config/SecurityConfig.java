@@ -110,6 +110,7 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/payments/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/pricing", "/api/v1/ping").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/ping").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/uploads/kyc/signed-url").authenticated()
@@ -120,7 +121,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/pilot/**").hasRole("PILOT")
                         .requestMatchers("/api/v1/farms/**", "/api/v1/gardens", "/api/v1/gardens/**", "/api/v1/no-fly-zones",
                                 "/api/v1/kyc/ai/**",
-                                "/api/v1/orders/**", "/api/v1/users/me", "/api/v1/users/me/**",
+                                "/api/v1/orders", "/api/v1/orders/**", "/api/v1/payments/**",
+                                "/api/v1/users/me", "/api/v1/users/me/**", "/api/v1/notifications/**",
                                 "/api/v1/partner-registration", "/api/v1/partner-registration/**", "/api/v1/invitations/**")
                         .authenticated()
                         .anyRequest().denyAll())

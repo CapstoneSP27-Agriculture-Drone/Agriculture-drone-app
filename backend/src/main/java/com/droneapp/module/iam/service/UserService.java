@@ -139,6 +139,16 @@ public class UserService {
     }
 
     @Transactional
+    public void updatePushToken(UUID id, String expoPushToken) {
+        UUID userId = Objects.requireNonNull(id);
+        var user = users.lockById(userId).orElseThrow(UserService::notFound);
+        if (!user.isActive()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản đã bị khóa.");
+        }
+        user.updateExpoPushToken(expoPushToken, clock.instant());
+    }
+
+    @Transactional
     public UserResponse submitKyc(UUID id, KycDtos.SubmitKycRequest request) {
         UUID userId = Objects.requireNonNull(id);
         var user = users.lockById(userId).orElseThrow(UserService::notFound);

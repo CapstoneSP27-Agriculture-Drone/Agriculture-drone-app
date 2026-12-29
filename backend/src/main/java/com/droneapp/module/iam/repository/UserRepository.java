@@ -8,8 +8,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,4 +33,44 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Page<User> findAllByOrderByCreatedAtDescIdAsc(Pageable pageable);
 
     Page<User> findByKycStatusAndDeletedAtIsNullOrderByUpdatedAtDesc(KycStatus kycStatus, Pageable pageable);
+
+    /**
+     * Idempotent first-login provisioning using PostgreSQL ON CONFLICT DO NOTHING.
+     * Avoids throwing DataIntegrityViolationException inside an active transaction when
+     * concurrent requests arrive for the same new Supabase user.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            INSERT INTO app_users (
+                id, full_name, phone, email, role, status,
+                kyc_status, kyc_note, kyc_reviewed_by, kyc_reviewed_at,
+                last_login_at, created_at, updated_at, version
+            ) VALUES (
+                :id,
+                CAST(:fullName AS VARCHAR(100)),
+                CAST(:phone AS VARCHAR(20)),
+                CAST(:email AS VARCHAR(254)),
+                :role,
+                'ACTIVE',
+                :kycStatus,
+                CAST(:kycNote AS TEXT),
+                CAST(:kycReviewedBy AS UUID),
+                CAST(:kycReviewedAt AS TIMESTAMPTZ),
+                CAST(:now AS TIMESTAMPTZ),
+                CAST(:now AS TIMESTAMPTZ),
+                CAST(:now AS TIMESTAMPTZ),
+                0
+            )
+            ON CONFLICT DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("id") UUID id,
+                       @Param("fullName") String fullName,
+                       @Param("phone") String phone,
+                       @Param("email") String email,
+                       @Param("role") String role,
+                       @Param("kycStatus") String kycStatus,
+                       @Param("kycNote") String kycNote,
+                       @Param("kycReviewedBy") UUID kycReviewedBy,
+                       @Param("kycReviewedAt") Instant kycReviewedAt,
+                       @Param("now") Instant now);
 }

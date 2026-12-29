@@ -33,11 +33,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SuppressWarnings("null")
@@ -66,24 +73,69 @@ class UserProvisioningAndKycTest {
         notifications = mock(NotificationRepository.class);
         storage = new InMemoryStorage();
 
-        when(users.findById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
-        when(users.lockById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+        when(users.findById(any())).thenAnswer(inv -> {
+            synchronized (userStore) {
+                return Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0)));
+            }
+        });
+        when(users.lockById(any())).thenAnswer(inv -> {
+            synchronized (userStore) {
+                return Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0)));
+            }
+        });
         when(users.saveAndFlush(any())).thenAnswer(inv -> {
             User u = inv.getArgument(0);
-            userStore.put(u.getId(), u);
+            synchronized (userStore) {
+                userStore.put(u.getId(), u);
+            }
             return u;
         });
+        when(users.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    UUID id = inv.getArgument(0);
+                    String fullName = inv.getArgument(1);
+                    String phone = inv.getArgument(2);
+                    String email = inv.getArgument(3);
+                    Role role = Role.valueOf(inv.getArgument(4));
+                    KycStatus kycStatus = KycStatus.valueOf(inv.getArgument(5));
+                    String kycNote = inv.getArgument(6);
+                    Instant kycReviewedAt = inv.getArgument(8);
+                    Instant now = inv.getArgument(9);
+                    synchronized (userStore) {
+                        if (userStore.containsKey(id)) {
+                            return 0;
+                        }
+                        boolean duplicateEmail = email != null && userStore.values().stream()
+                                .anyMatch(u -> email.equalsIgnoreCase(u.getEmail()));
+                        boolean duplicatePhone = phone != null && userStore.values().stream()
+                                .anyMatch(u -> phone.equals(u.getPhone()));
+                        if (duplicateEmail || duplicatePhone) {
+                            return 0;
+                        }
+                        User created = new User(id, role, fullName, phone, email, now);
+                        created.recordLogin(now);
+                        if (kycStatus == KycStatus.APPROVED) {
+                            created.approveKyc(created, kycNote, kycReviewedAt != null ? kycReviewedAt : now);
+                        }
+                        userStore.put(id, created);
+                        return 1;
+                    }
+                });
         when(users.findByPhoneAndDeletedAtIsNull(any())).thenAnswer(inv -> {
             String phone = inv.getArgument(0);
-            return userStore.values().stream()
-                    .filter(u -> phone != null && phone.equals(u.getPhone()))
-                    .findFirst();
+            synchronized (userStore) {
+                return userStore.values().stream()
+                        .filter(u -> phone != null && phone.equals(u.getPhone()))
+                        .findFirst();
+            }
         });
         when(users.findByEmailIgnoreCaseAndDeletedAtIsNull(any())).thenAnswer(inv -> {
             String email = inv.getArgument(0);
-            return userStore.values().stream()
-                    .filter(u -> email != null && email.equalsIgnoreCase(u.getEmail()))
-                    .findFirst();
+            synchronized (userStore) {
+                return userStore.values().stream()
+                        .filter(u -> email != null && email.equalsIgnoreCase(u.getEmail()))
+                        .findFirst();
+            }
         });
         when(users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(any(), any(), any()))
                 .thenAnswer(inv -> {
@@ -134,6 +186,48 @@ class UserProvisioningAndKycTest {
         User admin = provisioning.resolveOrProvision(adminId, adminJwt);
         assertThat(admin.getRole()).isEqualTo(Role.ADMIN);
         assertThat(admin.isKycApproved()).isTrue();
+    }
+
+    @Test
+    void concurrentFirstLoginProvisionsOnceWithoutErrors() throws Exception {
+        UUID sharedUserId = UUID.randomUUID();
+        Jwt jwt = Jwt.withTokenValue("tok-concurrent")
+                .header("alg", "ES256")
+                .subject(sharedUserId.toString())
+                .claim("email", "race@agridrone.vn")
+                .claim("user_metadata", Map.of("full_name", "Nông Dân Mới"))
+                .build();
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            Future<User> f1 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return provisioning.resolveOrProvision(sharedUserId, jwt);
+            });
+            Future<User> f2 = pool.submit(() -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return provisioning.resolveOrProvision(sharedUserId, jwt);
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+
+            User u1 = f1.get(5, TimeUnit.SECONDS);
+            User u2 = f2.get(5, TimeUnit.SECONDS);
+
+            assertThat(u1.getId()).isEqualTo(sharedUserId);
+            assertThat(u2.getId()).isEqualTo(sharedUserId);
+            assertThat(u1.getEmail()).isEqualTo("race@agridrone.vn");
+            assertThat(u2.getEmail()).isEqualTo("race@agridrone.vn");
+            assertThat(userStore).containsOnlyKeys(sharedUserId);
+            verify(users, never()).saveAndFlush(any());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

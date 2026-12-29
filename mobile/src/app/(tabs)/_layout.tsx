@@ -60,10 +60,11 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="bookings"
         options={{
-          title: 'Thiết bị',
+          title: 'Hợp đồng',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons
-              name="hardware-chip-outline"
+              name="document-text-outline"
               size={size}
               color={typeof color === 'string' ? color : AgriColors.textSecondary}
             />

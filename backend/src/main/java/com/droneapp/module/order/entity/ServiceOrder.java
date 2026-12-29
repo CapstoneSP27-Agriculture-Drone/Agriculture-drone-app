@@ -1,12 +1,15 @@
 package com.droneapp.module.order.entity;
 
 import com.droneapp.module.farm.entity.Farm;
+import com.droneapp.module.farm.entity.Field;
 import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.order.enums.CancelReason;
 import com.droneapp.module.order.enums.CancellationSource;
 import com.droneapp.module.order.enums.NoPartnerReason;
 import com.droneapp.module.order.enums.OrderStatus;
 import com.droneapp.module.order.enums.OrderType;
 import com.droneapp.module.order.enums.PreferredTimeSlot;
+import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -44,8 +47,16 @@ public class ServiceOrder {
     private Farm farm;
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "field_id")
+    private Field field;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id")
     private PartnerProfile partner;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "drone_id")
+    private Drone drone;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "order_type", nullable = false, length = 15)
@@ -54,6 +65,12 @@ public class ServiceOrder {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 25)
     private OrderStatus status = OrderStatus.DRAFT;
+
+    @Column(name = "flight_date")
+    private LocalDate flightDate;
+
+    @Column(name = "pesticide_note", columnDefinition = "TEXT")
+    private String pesticideNote;
 
     @Column(name = "preferred_start_date", nullable = false)
     private LocalDate preferredStartDate;
@@ -76,6 +93,27 @@ public class ServiceOrder {
 
     @Column(name = "total_area_ha", nullable = false, precision = 10, scale = 4)
     private BigDecimal totalAreaHa;
+
+    @Column(name = "distance_km", precision = 8, scale = 2)
+    private BigDecimal distanceKm;
+
+    @Column(name = "fly_fee", precision = 14, scale = 0)
+    private BigDecimal flyFee;
+
+    @Column(name = "travel_fee", precision = 14, scale = 0)
+    private BigDecimal travelFee;
+
+    @Column(name = "surcharge", precision = 14, scale = 0)
+    private BigDecimal surcharge;
+
+    @Column(name = "quoted_total", precision = 14, scale = 0)
+    private BigDecimal quotedTotal;
+
+    @Column(name = "deposit_amount", precision = 14, scale = 0)
+    private BigDecimal depositAmount;
+
+    @Column(name = "estimated_flight_km", precision = 8, scale = 2)
+    private BigDecimal estimatedFlightKm;
 
     @Column(name = "contact_name", length = 100)
     private String contactName;
@@ -104,6 +142,18 @@ public class ServiceOrder {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_quote_id")
     private Quote approvedQuote;
+
+    @Column(name = "offer_expires_at")
+    private Instant offerExpiresAt;
+
+    @Column(name = "hold_expires_at")
+    private Instant holdExpiresAt;
+
+    @Column(name = "deposit_paid_at")
+    private Instant depositPaidAt;
+
+    @Column(name = "contract_confirmed_at")
+    private Instant contractConfirmedAt;
 
     @Column(name = "scheduled_start_at")
     private Instant scheduledStartAt;
@@ -147,6 +197,10 @@ public class ServiceOrder {
     @Column(name = "cancellation_source", length = 10)
     private CancellationSource cancellationSource;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", length = 30)
+    private CancelReason cancelReason;
+
     @Column(name = "cancellation_reason", columnDefinition = "TEXT")
     private String cancellationReason;
 
@@ -181,13 +235,119 @@ public class ServiceOrder {
         this.updatedAt = now;
     }
 
+    /** Factory for Flow 3 single-flight contracts (1 contract = 1 flight on 1 approved field). */
+    public static ServiceOrder createFlow3Contract(String orderCode, User farmer, Field field,
+                                                   LocalDate flightDate, String pesticideNote,
+                                                   Instant offerExpiresAt, Instant now) {
+        double lat = field.getCentroidLat() != null ? field.getCentroidLat() : 0.0;
+        double lng = field.getCentroidLng() != null ? field.getCentroidLng() : 0.0;
+        BigDecimal areaHa = field.getMeasuredAreaHa() != null ? field.getMeasuredAreaHa() : BigDecimal.ZERO;
+        String phone = farmer.getPhone() != null && !farmer.getPhone().isBlank() ? farmer.getPhone() : "N/A";
+
+        ServiceOrder order = new ServiceOrder(
+                orderCode,
+                farmer,
+                field.getFarm(),
+                OrderType.SINGLE_TASK,
+                flightDate,
+                flightDate,
+                lat,
+                lng,
+                areaHa,
+                phone,
+                now
+        );
+        order.field = field;
+        order.flightDate = flightDate;
+        order.pesticideNote = pesticideNote == null || pesticideNote.isBlank() ? null : pesticideNote.strip();
+        order.serviceProvince = field.getProvince();
+        order.contactName = farmer.getFullName();
+        order.status = OrderStatus.PENDING_PARTNER;
+        order.matchingRoundNo = 1;
+        order.submittedAt = now;
+        order.offerExpiresAt = offerExpiresAt;
+        return order;
+    }
+
+    public void assignAcceptedPartner(PartnerProfile partner, Drone drone,
+                                      BigDecimal distanceKm, BigDecimal flyFee,
+                                      BigDecimal travelFee, BigDecimal surcharge,
+                                      BigDecimal quotedTotal, BigDecimal depositAmount,
+                                      BigDecimal estimatedFlightKm,
+                                      Instant matchedAt, Instant holdExpiresAt, Instant now) {
+        this.partner = partner;
+        this.drone = drone;
+        this.distanceKm = distanceKm;
+        this.flyFee = flyFee;
+        this.travelFee = travelFee;
+        this.surcharge = surcharge;
+        this.quotedTotal = quotedTotal;
+        this.depositAmount = depositAmount;
+        this.estimatedFlightKm = estimatedFlightKm;
+        this.status = OrderStatus.AWAITING_DEPOSIT;
+        this.matchedAt = matchedAt;
+        this.holdExpiresAt = holdExpiresAt;
+        this.updatedAt = now;
+    }
+
+    public void confirmContract(Instant now) {
+        this.contractConfirmedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markScheduled(Instant depositPaidAt, Instant now) {
+        this.status = OrderStatus.SCHEDULED;
+        this.depositPaidAt = depositPaidAt;
+        this.updatedAt = now;
+    }
+
+    public void cancel(CancellationSource source, User cancelledBy, CancelReason cancelReason,
+                       String reasonNote, Instant now) {
+        this.status = OrderStatus.CANCELLED;
+        this.cancellationSource = source;
+        this.cancelledBy = cancelledBy;
+        this.cancelReason = cancelReason;
+        this.cancellationReason = reasonNote;
+        this.cancelledAt = now;
+        this.updatedAt = now;
+    }
+
+    public void reopenForRebroadcast(Instant newOfferExpiresAt, Instant now) {
+        this.partner = null;
+        this.drone = null;
+        this.distanceKm = null;
+        this.flyFee = null;
+        this.travelFee = null;
+        this.surcharge = null;
+        this.quotedTotal = null;
+        this.depositAmount = null;
+        this.estimatedFlightKm = null;
+        this.matchedAt = null;
+        this.holdExpiresAt = null;
+        this.depositPaidAt = null;
+        this.contractConfirmedAt = null;
+        this.cancelledAt = null;
+        this.cancelledBy = null;
+        this.cancellationSource = null;
+        this.cancelReason = null;
+        this.cancellationReason = null;
+        this.status = OrderStatus.PENDING_PARTNER;
+        this.matchingRoundNo = (short) (this.matchingRoundNo + 1);
+        this.offerExpiresAt = newOfferExpiresAt;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public String getOrderCode() { return orderCode; }
     public User getFarmer() { return farmer; }
     public Farm getFarm() { return farm; }
+    public Field getField() { return field; }
     public PartnerProfile getPartner() { return partner; }
+    public Drone getDrone() { return drone; }
     public OrderType getOrderType() { return orderType; }
     public OrderStatus getStatus() { return status; }
+    public LocalDate getFlightDate() { return flightDate; }
+    public String getPesticideNote() { return pesticideNote; }
     public LocalDate getPreferredStartDate() { return preferredStartDate; }
     public LocalDate getPreferredEndDate() { return preferredEndDate; }
     public PreferredTimeSlot getPreferredTimeSlot() { return preferredTimeSlot; }
@@ -195,6 +355,13 @@ public class ServiceOrder {
     public double getServiceLng() { return serviceLng; }
     public String getServiceProvince() { return serviceProvince; }
     public BigDecimal getTotalAreaHa() { return totalAreaHa; }
+    public BigDecimal getDistanceKm() { return distanceKm; }
+    public BigDecimal getFlyFee() { return flyFee; }
+    public BigDecimal getTravelFee() { return travelFee; }
+    public BigDecimal getSurcharge() { return surcharge; }
+    public BigDecimal getQuotedTotal() { return quotedTotal; }
+    public BigDecimal getDepositAmount() { return depositAmount; }
+    public BigDecimal getEstimatedFlightKm() { return estimatedFlightKm; }
     public String getContactName() { return contactName; }
     public String getContactPhone() { return contactPhone; }
     public String getNote() { return note; }
@@ -203,6 +370,10 @@ public class ServiceOrder {
     public short getMatchingRoundNo() { return matchingRoundNo; }
     public NoPartnerReason getNoPartnerReason() { return noPartnerReason; }
     public Quote getApprovedQuote() { return approvedQuote; }
+    public Instant getOfferExpiresAt() { return offerExpiresAt; }
+    public Instant getHoldExpiresAt() { return holdExpiresAt; }
+    public Instant getDepositPaidAt() { return depositPaidAt; }
+    public Instant getContractConfirmedAt() { return contractConfirmedAt; }
     public Instant getScheduledStartAt() { return scheduledStartAt; }
     public Instant getScheduledEndAt() { return scheduledEndAt; }
     public Instant getSubmittedAt() { return submittedAt; }
@@ -216,6 +387,7 @@ public class ServiceOrder {
     public Instant getCancelledAt() { return cancelledAt; }
     public User getCancelledBy() { return cancelledBy; }
     public CancellationSource getCancellationSource() { return cancellationSource; }
+    public CancelReason getCancelReason() { return cancelReason; }
     public String getCancellationReason() { return cancellationReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

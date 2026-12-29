@@ -135,6 +135,9 @@ public class PartnerProfile {
     @Column(name = "completed_order_count", nullable = false)
     private int completedOrderCount;
 
+    @Column(name = "violation_count", nullable = false)
+    private int violationCount;
+
     @Column(name = "commission_rate_override", precision = 5, scale = 4)
     private BigDecimal commissionRateOverride;
 
@@ -241,6 +244,11 @@ public class PartnerProfile {
         this.updatedAt = now;
     }
 
+    public void incrementViolationCount(Instant now) {
+        this.violationCount += 1;
+        this.updatedAt = now;
+    }
+
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }
@@ -277,6 +285,7 @@ public class PartnerProfile {
     public BigDecimal getRatingAvg() { return ratingAvg; }
     public int getRatingCount() { return ratingCount; }
     public int getCompletedOrderCount() { return completedOrderCount; }
+    public int getViolationCount() { return violationCount; }
     public BigDecimal getCommissionRateOverride() { return commissionRateOverride; }
     public BigDecimal getWalletBalance() { return walletBalance; }
     public WalletStatus getWalletStatus() { return walletStatus; }

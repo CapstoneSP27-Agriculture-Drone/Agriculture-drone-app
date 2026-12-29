@@ -35,8 +35,8 @@ public class Contract {
     @JoinColumn(name = "order_id", nullable = false)
     private ServiceOrder order;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "quote_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "quote_id")
     private Quote quote;
 
     @Column(name = "template_version", nullable = false, length = 20)
@@ -96,6 +96,9 @@ public class Contract {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
     @Column(name = "signed_at")
     private Instant signedAt;
 
@@ -133,6 +136,37 @@ public class Contract {
         this.updatedAt = now;
     }
 
+    /** Flow 3 constructor: partner has already accepted (partner signed), awaiting farmer confirmation + deposit. */
+    public static Contract createForAcceptedOrder(String contractNo, ServiceOrder order, User partnerUser,
+                                                  String templateVersion, String contentSnapshot, String contentHash,
+                                                  BigDecimal totalAmount, Instant expiresAt, Instant now) {
+        Contract c = new Contract(contractNo, order, null, templateVersion, order.getFarmer(),
+                order.getPartner(), contentSnapshot, contentHash, totalAmount, expiresAt, now);
+        c.status = ContractStatus.PARTIALLY_SIGNED;
+        c.partnerSignedBy = partnerUser;
+        c.partnerSignedAt = now;
+        return c;
+    }
+
+    public void confirmByFarmer(String ip, String userAgent, Instant now) {
+        this.farmerSignedAt = now;
+        this.farmerSignIp = ip;
+        this.farmerSignUserAgent = userAgent == null ? null : (userAgent.length() > 255 ? userAgent.substring(0, 255) : userAgent);
+        this.confirmedAt = now;
+        if (this.partnerSignedAt != null) {
+            this.status = ContractStatus.SIGNED;
+            this.signedAt = now;
+        }
+        this.updatedAt = now;
+    }
+
+    public void voidContract(String reason, Instant now) {
+        this.status = ContractStatus.VOIDED;
+        this.voidedAt = now;
+        this.voidReason = reason;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public String getContractNo() { return contractNo; }
     public ServiceOrder getOrder() { return order; }
@@ -154,6 +188,7 @@ public class Contract {
     public String getPartnerSignIp() { return partnerSignIp; }
     public String getPartnerSignUserAgent() { return partnerSignUserAgent; }
     public Instant getExpiresAt() { return expiresAt; }
+    public Instant getConfirmedAt() { return confirmedAt; }
     public Instant getSignedAt() { return signedAt; }
     public Instant getVoidedAt() { return voidedAt; }
     public String getVoidReason() { return voidReason; }

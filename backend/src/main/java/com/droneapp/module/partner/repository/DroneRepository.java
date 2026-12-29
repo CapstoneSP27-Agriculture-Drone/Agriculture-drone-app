@@ -34,6 +34,16 @@ public interface DroneRepository extends JpaRepository<Drone, UUID> {
             UUID partnerId, VerificationStatus reviewStatus, DroneStatus status);
 
     @Query("""
+            select d from Drone d
+            where d.partner.userId = :partnerId
+              and d.deletedAt is null
+              and d.reviewStatus = com.droneapp.module.partner.enums.VerificationStatus.APPROVED
+              and d.status = com.droneapp.module.partner.enums.DroneStatus.ACTIVE
+            order by d.productivityHaPerHour desc nulls last
+            """)
+    List<Drone> findApprovedActiveDronesByPartnerUserId(UUID partnerId);
+
+    @Query("""
             select d from Drone d join fetch d.partner p join fetch p.user
             where d.deletedAt is null
               and d.registrationExpiryDate is not null

@@ -68,6 +68,9 @@ public class MatchingOffer {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    @Column(name = "seen_at")
+    private Instant seenAt;
+
     @Column(name = "responded_at")
     private Instant respondedAt;
 
@@ -96,6 +99,27 @@ public class MatchingOffer {
         this.expiresAt = expiresAt;
     }
 
+    public static MatchingOffer broadcastOffer(ServiceOrder order, PartnerProfile partner,
+                                               short roundNo, short rankNo, BigDecimal distanceKm,
+                                               BigDecimal estimatedAmount, Instant offeredAt, Instant expiresAt) {
+        MatchingOffer offer = new MatchingOffer(
+                order, partner, MatchingOfferSource.AUTO_MATCH, distanceKm, offeredAt, expiresAt);
+        offer.roundNo = roundNo;
+        offer.rankNo = rankNo;
+        offer.searchRadiusKm = partner.getServiceRadiusKm();
+        offer.ratingSnapshot = partner.getRatingAvg();
+        offer.estimatedAmount = estimatedAmount;
+        return offer;
+    }
+
+    public void setEstimatedAmount(BigDecimal amount) { this.estimatedAmount = amount; }
+    public void markSeen(Instant now) { if (this.seenAt == null) this.seenAt = now; }
+    public void markAccepted(Instant now) { this.status = MatchingOfferStatus.ACCEPTED; this.respondedAt = now; }
+    public void markSuperseded(Instant now) { this.status = MatchingOfferStatus.SUPERSEDED; if (this.respondedAt == null) this.respondedAt = now; }
+    public void markTimeout(Instant now) { this.status = MatchingOfferStatus.TIMEOUT; }
+    public void markCancelled(Instant now) { this.status = MatchingOfferStatus.CANCELLED; if (this.respondedAt == null) this.respondedAt = now; }
+    public void markWithdrawn(Instant now) { this.status = MatchingOfferStatus.WITHDRAWN; }
+
     public UUID getId() { return id; }
     public ServiceOrder getOrder() { return order; }
     public PartnerProfile getPartner() { return partner; }
@@ -110,6 +134,7 @@ public class MatchingOffer {
     public BigDecimal getEstimatedAmount() { return estimatedAmount; }
     public Instant getOfferedAt() { return offeredAt; }
     public Instant getExpiresAt() { return expiresAt; }
+    public Instant getSeenAt() { return seenAt; }
     public Instant getRespondedAt() { return respondedAt; }
     public DeclineReasonCode getDeclineReasonCode() { return declineReasonCode; }
     public String getDeclineNote() { return declineNote; }

@@ -1,53 +1,87 @@
-# AgriDrone REST Endpoints Reference
+# AgriDrone REST API Endpoints (`/api/v1`)
 
-Base URL: `/api/v1` (all protected endpoints require `Authorization: Bearer <supabase_access_token>`).
+Single reference synchronized between `backend/` (`com.droneapp.*`) and `mobile/` (`src/api/*.ts`).
+All authenticated endpoints require `Authorization: Bearer <supabase_access_token>`.
 
-## 1. Health
+## Users & Auth (Flow 1)
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/v1/ping` | Public | Health check |
+| Method | Path | Auth | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/users/me` | Auth | — | `UserResponse` |
+| `PATCH` | `/users/me` | Auth | `UpdateProfileRequest` (`fullName`, `phone?`, `email?`, `avatarUrl?`, `province?`, `addressText?`) | `UserResponse` |
+| `PUT` | `/users/me/kyc` | Auth | `SubmitKycRequest` (`fullName`, `idNumber`, `idFrontKey`, `idBackKey`, `selfieKey`) | `UserResponse` |
+| `PUT` | `/users/me/push-token` | Auth | `{ expoPushToken: string }` (max 500) | `204 No Content` |
 
-## 2. Current User & KYC (`UserController`)
+## Uploads & Supabase Storage
 
-| Method | Path | Auth | Request / Response |
-|---|---|---|---|
-| `GET` | `/api/v1/users/me` | Authenticated | Returns `UserResponse` (`id`, `fullName`, `phone`, `email`, `avatarUrl`, `role`, `appRole`, `status`, `kycStatus`, `kycIdNumber`, `kycFrontKey`, `kycBackKey`, `kycSelfieKey`, `kycNote`, `kycReviewedAt`, `province`, `addressText`, `createdAt`) |
-| `PATCH` | `/api/v1/users/me` | Authenticated | Body: `{ fullName (required, <=100), email?, avatarUrl?, province?, addressText? }` -> `UserResponse` |
-| `PUT` | `/api/v1/users/me/kyc` | Authenticated | Body: `{ fullName, idNumber, idFrontKey, idBackKey, selfieKey }` -> `UserResponse` (`kycStatus` becomes `PENDING`) |
+| Method | Path | Auth | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/uploads` | Auth | `{ base64: string }` or multipart | `{ url: string }` |
+| `POST` | `/uploads/kyc` | Auth | `{ base64: string }` or multipart | `{ storageKey: string }` |
+| `GET` | `/uploads/kyc/signed-url` | Auth | `?key=<storageKey>` | `{ url: string }` |
 
-## 3. Partner Registration & Drones (`PartnerRegistrationController`, `PartnerController`)
+## Partner & Drone (Flow 1)
 
-| Method | Path | Auth | Request / Response |
-|---|---|---|---|
-| `POST` | `/api/v1/partner-registration` | Authenticated (KYC `APPROVED` required) | Body: `SubmitFlightProfileRequest` (dates in `YYYY-MM-DD`, `licenseStorageKey` from `/uploads/kyc`) -> `201 PartnerMeResponse` |
-| `GET` | `/api/v1/partner/me` | Authenticated | Returns `PartnerMeResponse` (`registered`, `stateLabel`, `verificationStatus`, `operationalStatus`, `license`, `drones`, `expiryWarnings`) |
-| `PUT` | `/api/v1/partner/profile` | `PARTNER` / `PILOT` | Body: `SubmitFlightProfileRequest` -> `PartnerMeResponse` |
-| `GET` | `/api/v1/partner/drones` | `PARTNER` / `PILOT` | Returns `List<DroneResponse>` |
-| `POST` | `/api/v1/partner/drones` | `PARTNER` / `PILOT` | Body: `SubmitDroneRequest` -> `201 DroneResponse` |
-| `GET` | `/api/v1/partner/drones/{droneId}` | `PARTNER` / `PILOT` | Returns `DroneResponse` |
-| `PUT` | `/api/v1/partner/drones/{droneId}` | `PARTNER` / `PILOT` | Body: `SubmitDroneRequest` -> `DroneResponse` |
+| Method | Path | Auth | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/partner/me` | Auth | — | `PartnerMeResponse` |
+| `POST` | `/partner-registration` | Auth (KYC `APPROVED`) | `SubmitFlightProfileRequest` | `PartnerMeResponse` |
+| `PUT` | `/partner/profile` | `PARTNER`/`PILOT` | `SubmitFlightProfileRequest` | `PartnerMeResponse` |
+| `GET` | `/partner/drones` | `PARTNER`/`PILOT` | — | `DroneResponse[]` |
+| `GET` | `/partner/drones/{droneId}` | `PARTNER`/`PILOT` | — | `DroneResponse` |
+| `POST` | `/partner/drones` | `PARTNER`/`PILOT` | `SubmitDroneRequest` | `DroneResponse` |
+| `PUT` | `/partner/drones/{droneId}` | `PARTNER`/`PILOT` | `SubmitDroneRequest` | `DroneResponse` |
 
-## 4. File Uploads — Supabase Storage (`UploadController`)
+## Gardens & No-Fly Zones (Flow 2)
 
-| Method | Path | Auth | Content-Type / Response |
-|---|---|---|---|
-| `POST` | `/api/v1/uploads` | Authenticated | `multipart/form-data` (`file`) or `application/json` (`{ base64 }`) -> `201 { url }` (public HTTPS URL in `agridrone-public`) |
-| `POST` | `/api/v1/uploads/kyc` | Authenticated | `multipart/form-data` (`file`) or `application/json` (`{ base64 }`) -> `201 { storageKey }` (private key `kyc/{userId}/{uuid}.{ext}` in `agridrone-kyc`) |
-| `GET` | `/api/v1/uploads/kyc/signed-url?key=...` | Owner or `ADMIN` | Returns `200 { url }` (short-lived Supabase Signed URL, TTL 3600s) |
+| Method | Path | Auth | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/gardens` | Auth | `?status=DRAFT\|PENDING_REVIEW\|APPROVED\|REJECTED` | `GardenApiResponse[]` |
+| `GET` | `/gardens/{gardenId}` | Auth | — | `GardenApiResponse` |
+| `POST` | `/gardens` | Auth | `SaveGardenPayload` | `GardenApiResponse` |
+| `PATCH` | `/gardens/{gardenId}` | Auth | `SaveGardenPayload` | `GardenApiResponse` |
+| `DELETE` | `/gardens/{gardenId}` | Auth | — | `204 No Content` |
+| `POST` | `/gardens/{gardenId}/photos` | Auth | `AddGardenPhotoPayload` | `GardenPhotoApiResponse` |
+| `DELETE` | `/gardens/{gardenId}/photos/{photoId}` | Auth | — | `204 No Content` |
+| `POST` | `/gardens/{gardenId}/submit` | Auth | — | `GardenApiResponse` |
+| `GET` | `/no-fly-zones` | Auth | — | `NoFlyZoneApiResponse[]` |
 
-## 5. Admin Moderation (`AdminUserController`, `AdminPartnerController`)
+## Orders, Matching & Deposit Payments (Flow 3)
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/v1/admin/users?page=0&size=20` | `ADMIN` | Paginated user list (`items, page, size, totalElements, totalPages`) |
-| `GET` | `/api/v1/admin/kyc?status=&page=0&size=20` | `ADMIN` | Paginated KYC queue filtered by `KycStatus` |
-| `GET` | `/api/v1/admin/users/{id}` | `ADMIN` | User detail (`UserResponse`) |
-| `PATCH` | `/api/v1/admin/users/{id}/status` | `ADMIN` | Change `AccountStatus` (`ACTIVE` / `LOCKED` / `PENDING`) |
-| `POST` | `/api/v1/admin/users/{id}/kyc-review` | `ADMIN` | Approve or reject user KYC with note |
-| `GET` | `/api/v1/admin/partners` | `ADMIN` | List partner profiles |
-| `GET` | `/api/v1/admin/partners/{partnerId}` | `ADMIN` | Partner profile detail |
-| `POST` | `/api/v1/admin/partners/{partnerId}/review` | `ADMIN` | Approve or reject partner flight profile |
-| `PATCH` | `/api/v1/admin/partners/{partnerId}/operational-status` | `ADMIN` | Update partner operational status |
-| `POST` | `/api/v1/admin/drones/{droneId}/review` | `ADMIN` | Approve or reject drone registration |
-| `GET` | `/api/v1/admin/documents/view?key=...` | `ADMIN` | Stream private KYC/license document bytes |
+| Method | Path | Auth | Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/orders` | Auth (Farmer) | `CreateOrderRequest` (`fieldId`, `flightDate` `YYYY-MM-DD`, `pesticideNote?`) | `201 Created` `OrderResponse` |
+| `GET` | `/orders` | Auth | — | `OrderResponse[]` (farmer's orders or partner's accepted orders) |
+| `GET` | `/orders/{orderId}` | Auth (Owner / Partner / Offered / `ADMIN`) | — | `OrderResponse` |
+| `POST` | `/orders/{orderId}/confirm-deposit` | Auth (Farmer owner) | — | `DepositCheckoutResponse` |
+| `POST` | `/orders/{orderId}/cancel` | Auth (Farmer owner / Assigned partner) | `CancelOrderRequest?` (`{ reason?: string }`) | `OrderResponse` |
+| `GET` | `/partner/offers` | `PARTNER`/`PILOT` | — | `PartnerOfferResponse[]` |
+| `POST` | `/partner/offers/{orderId}/accept` | `PARTNER`/`PILOT` | `AcceptOfferRequest` (`{ droneId: UUID }`) | `OrderResponse` |
+| `POST` | `/webhooks/payments/{provider}` | Public (HMAC `X-Webhook-Signature`) | Raw JSON `{ paymentId, gatewayRef, amount, status }` | `WebhookResponse` |
+| `POST` | `/payments/mock/{paymentId}/complete` | Auth (Farmer owner or `ADMIN`; only when `agridrone.payment.provider=mock`) | — | `WebhookResponse` |
+
+### Flow 3 DTO Highlights
+
+- **`OrderResponse`**: `id`, `orderCode`, `status`, `cancelReason`, `cancellationSource`, `cancellationReason`, `farmerId`, `farmerName`, `farmerPhone` (`null` until `phonesUnlocked=true`), `fieldId`, `fieldName`, `cropGroup`, `cropType`, `difficultTerrain`, `areaHa`, `serviceProvince`, `fieldAddress`, `serviceLat`, `serviceLng`, `flightDate`, `pesticideNote`, `partnerId`, `partnerDisplayName`, `partnerPhone` (`null` until `phonesUnlocked=true`), `droneId`, `droneModelName`, `droneSerialNumber`, `matchingRoundNo`, `offeredPartnerCount` (current round), `pricing` (`distanceKm`, `flyFee`, `travelFee`, `surcharge`, `quotedTotal`, `depositAmount`, `estimatedFlightKm`), `contract` (`id`, `contractNo`, `status`, `contentSnapshot`, `contentHash`, `totalAmount`, `partnerSignedAt`, `farmerSignedAt`, `confirmedAt`, `expiresAt`), `payments[]`, `phonesUnlocked`, `offerExpiresAt`, `holdExpiresAt`, `depositPaidAt`, `contractConfirmedAt`, `matchedAt`, `cancelledAt`, `createdAt`, `updatedAt`.
+- **`PartnerOfferResponse`**: `offerId`, `orderId`, `orderCode`, `offerStatus`, `fieldId`, `fieldName`, `cropGroup`, `cropType`, `difficultTerrain`, `areaHa`, `province`, `addressText`, `serviceLat`, `serviceLng`, `flightDate`, `pesticideNote`, `distanceKm`, `estimatedEarning`, `offeredAt`, `offerExpiresAt`, `eligibleDrones[]`.
+- **`DepositCheckoutResponse`**: `paymentId`, `orderId`, `orderCode`, `amount`, `provider`, `gatewayRef`, `checkoutUrl`, `holdExpiresAt`.
+- **`WebhookResponse`**: `processed`, `duplicate`, `outcome`, `orderId`, `orderStatus`.
+
+### Flow 3 Error Codes (`ApiError.code`)
+
+| HTTP | Code | Meaning |
+| :--- | :--- | :--- |
+| `400` | `LEAD_TIME_TOO_SHORT` | `flightDate` < today + 7 days |
+| `400` | `GARDEN_NOT_APPROVED` | Field `reviewStatus != APPROVED` |
+| `400` | `NO_FLY_ON_DATE` | Field intersects an active no-fly zone on `flightDate` |
+| `400` | `LICENSE_EXPIRED` | Pilot license expired before `flightDate` |
+| `400` | `AMOUNT_MISMATCH` | Webhook amount does not match deposit amount |
+| `401` | `INVALID_WEBHOOK_SIGNATURE` | Invalid HMAC-SHA256 webhook signature |
+| `403` | `PARTNER_REQUIRED` / `PARTNER_NOT_ACTIVE` | Partner not registered or not `APPROVED`/`ACTIVE` |
+| `403` | `OFFER_NOT_FOUND` | Partner was not offered this order |
+| `409` | `ORDER_TAKEN` | Another partner accepted the order first (E3) |
+| `409` | `CAPACITY_EXCEEDED` | Drone cannot cover booked area + new field area on `flightDate` |
+| `409` | `OFFER_EXPIRED` | 12-hour offer timeout elapsed |
+| `409` | `HOLD_EXPIRED` | 30-minute deposit hold elapsed |
+| `409` | `PARTNER_PREVIOUSLY_CANCELLED` | Partner previously cancelled this order (E6) |
+| `409` | `CANNOT_CANCEL` | Order status does not allow cancellation |
