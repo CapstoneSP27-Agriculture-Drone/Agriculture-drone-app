@@ -70,6 +70,8 @@ export default function RootLayout() {
                       <Stack.Screen name="partner/drone-list" />
                       <Stack.Screen name="partner/drone-form" />
                       <Stack.Screen name="garden/garden-form" />
+                      <Stack.Screen name="orders/create" />
+                      <Stack.Screen name="orders/[id]" />
                     </Stack>
                     <StatusBar style="auto" />
                   </WeatherLocationProvider>

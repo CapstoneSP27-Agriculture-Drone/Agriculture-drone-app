@@ -13,6 +13,10 @@ import {
 import { toast } from '../../ui/feedback';
 
 import { fetchMyUser } from '../../api/user';
+import {
+  registerPushTokenBestEffort,
+  resetRegisteredPushTokenCache,
+} from '../notifications/pushTokenService';
 import { supabase } from '../../lib/supabase';
 
 interface AuthContextValue {
@@ -88,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await supabase.auth.signOut();
     } finally {
+      resetRegisteredPushTokenCache();
       setSession(null);
       queryClient.clear();
       router.replace('/(auth)/login');
@@ -113,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         queryClient.setQueryData(['user-me'], me);
+        void registerPushTokenBestEffort();
       })
       .catch(() => {
         // Bỏ qua nếu máy chủ tạm thời chưa phản hồi

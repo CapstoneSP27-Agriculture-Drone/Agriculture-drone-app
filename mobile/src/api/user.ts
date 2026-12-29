@@ -56,3 +56,7 @@ export async function submitMyKyc(payload: SubmitKycRequest): Promise<UserRespon
   const { data } = await apiClient.put<UserResponse>('/users/me/kyc', payload);
   return data;
 }
+
+export async function updateMyPushToken(expoPushToken: string): Promise<void> {
+  await apiClient.put('/users/me/push-token', { expoPushToken });
+}
