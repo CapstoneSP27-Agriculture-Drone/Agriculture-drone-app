@@ -1,11 +1,11 @@
 package com.droneapp.module.iam.service;
 
 import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.shared.config.BootstrapAdminProperties;
 import com.droneapp.shared.util.PhoneNumbers;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,17 +67,46 @@ public class JwtUserProvisioningService {
             }
         }
 
-        User created = new User(id, role, fullName, normalizedPhone, email, now);
-        created.recordLogin(now);
-        if (role == Role.ADMIN) {
-            created.approveKyc(created, "Bootstrap Admin", now);
+        KycStatus kycStatus = role == Role.ADMIN ? KycStatus.APPROVED : KycStatus.UNSUBMITTED;
+        String kycNote = role == Role.ADMIN ? "Bootstrap Admin" : null;
+        UUID kycReviewedBy = role == Role.ADMIN ? id : null;
+        Instant kycReviewedAt = role == Role.ADMIN ? now : null;
+
+        users.insertIfAbsent(
+                id,
+                fullName,
+                normalizedPhone,
+                email,
+                role.name(),
+                kycStatus.name(),
+                kycNote,
+                kycReviewedBy,
+                kycReviewedAt,
+                now
+        );
+
+        var provisioned = users.findById(id);
+        if (provisioned.isPresent()) {
+            return provisioned.get();
         }
 
-        try {
-            return users.saveAndFlush(created);
-        } catch (DataIntegrityViolationException ex) {
-            return users.findById(id).orElseThrow(() -> ex);
-        }
+        // Fallback if another concurrent user claimed the same email/phone unique index between check and insert
+        String fallbackEmail = id + "@auth.agridrone.local";
+        users.insertIfAbsent(
+                id,
+                fullName,
+                null,
+                fallbackEmail,
+                role.name(),
+                kycStatus.name(),
+                kycNote,
+                kycReviewedBy,
+                kycReviewedAt,
+                now
+        );
+
+        return users.findById(id)
+                .orElseThrow(() -> new IllegalStateException("Failed to provision user " + id));
     }
 
     private boolean isBootstrapAdminPhone(String normalizedPhone) {
