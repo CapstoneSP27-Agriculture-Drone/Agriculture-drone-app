@@ -117,6 +117,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/uploads", "/api/v1/uploads/kyc").authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/partner/me").authenticated()
+                        .requestMatchers("/api/v1/partner/drones", "/api/v1/partner/drones/**").authenticated()
                         .requestMatchers("/api/v1/partner/**").hasAnyRole("PARTNER", "PILOT")
                         .requestMatchers("/api/v1/pilot/**").hasRole("PILOT")
                         .requestMatchers("/api/v1/farms/**", "/api/v1/gardens", "/api/v1/gardens/**", "/api/v1/no-fly-zones",

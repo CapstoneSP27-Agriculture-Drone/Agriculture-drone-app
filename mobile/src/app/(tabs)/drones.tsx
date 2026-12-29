@@ -16,12 +16,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   fetchMyPartnerProfile,
   type DroneResponse,
-  type PartnerStateLabel,
 } from '../../api/partner';
-import { fetchMyUser } from '../../api/user';
-import { useAuthSession } from '../../features/auth/useAuthSession';
 import {
-  DashboardHeader,
   DashboardNavigationCard,
   DEFAULT_DRONE_STATISTICS,
   DroneImageContainer,
@@ -31,27 +27,8 @@ import {
   type DroneStatisticEntry,
 } from '../../components/dashboard';
 import { AgriColors } from '../../constants/theme';
+import { useAuthSession } from '../../features/auth/useAuthSession';
 import { UI } from '../../ui/tokens';
-
-function partnerBadgeMeta(state?: PartnerStateLabel): {
-  label: string;
-  bg: string;
-  border: string;
-  text: string;
-} {
-  switch (state) {
-    case 'ACTIVE':
-      return { label: 'Đối tác: Đang hoạt động', bg: '#F0FDFA', border: '#2DD4BF', text: '#0F766E' };
-    case 'SUBMITTED':
-      return { label: 'Hồ sơ chờ duyệt', bg: '#FEF3C7', border: '#FDE68A', text: '#B45309' };
-    case 'DOC_REJECTED':
-      return { label: 'Hồ sơ bị từ chối', bg: '#FEE2E2', border: '#FCA5A5', text: '#B91C1C' };
-    case 'SUSPENDED':
-      return { label: 'Đối tác tạm khóa', bg: '#FEE2E2', border: '#FCA5A5', text: '#B91C1C' };
-    default:
-      return { label: 'Chưa đăng ký đối tác', bg: '#F0FDFA', border: '#CCFBF1', text: '#0F766E' };
-  }
-}
 
 function droneStateVietnamese(drone: DroneResponse): string {
   switch (drone.stateLabel) {
@@ -71,13 +48,6 @@ export default function DronesTab() {
   const { width } = useWindowDimensions();
   const horizontalPadding = width <= 375 ? 16 : width < 410 ? 18 : 20;
   const { isAuthenticated } = useAuthSession();
-
-  const meQuery = useQuery({
-    queryKey: ['user-me'],
-    queryFn: fetchMyUser,
-    enabled: isAuthenticated,
-    retry: false,
-  });
 
   const profileQuery = useQuery({
     queryKey: ['partner-me'],
@@ -101,7 +71,6 @@ export default function DronesTab() {
   }, [drones, selectedDroneId]);
 
   const selectedDrone = drones.find((d) => d.id === selectedDroneId) ?? null;
-  const badge = partnerBadgeMeta(partner?.stateLabel);
 
   const statistics: readonly [DroneStatisticEntry, DroneStatisticEntry, DroneStatisticEntry] =
     selectedDrone
@@ -134,14 +103,17 @@ export default function DronesTab() {
         ]
       : DEFAULT_DRONE_STATISTICS;
 
-  const openFlightProfile = () => router.push('/partner/flight-profile' as never);
+  const openDroneList = () => router.push('/partner/drone-list' as never);
+
+  // Tạm thời cho phép mở thẳng form thêm máy bay để test mà chưa cần nộp Hồ sơ bay trước
   const openAddDrone = () => {
-    if (partner && !partner.registered) {
-      openFlightProfile();
+    if (!isAuthenticated) {
+      router.push('/(auth)/login');
       return;
     }
     router.push('/partner/drone-form' as never);
   };
+
   const openEditSelectedDrone = () => {
     if (selectedDrone) {
       router.push(`/partner/drone-form?id=${selectedDrone.id}` as never);
@@ -157,30 +129,23 @@ export default function DronesTab() {
     description: string;
     onPress?: () => void;
   }> = [
-    {
-      id: 'flight-profile',
-      iconName: 'shield-checkmark-outline',
-      title: partner?.registered ? 'Hồ sơ bay & Khu vực phục vụ' : 'Trở thành đối tác bay',
-      description: partner?.registered
-        ? `${badge.label}${partner.eligibleForOrders ? ' • Đủ điều kiện nhận đơn' : ''}`
-        : 'Khai báo giấy phép điều khiển & khu vực phục vụ để nhận đơn',
-      onPress: openFlightProfile,
-    },
+    ...(selectedDrone
+      ? [
+          {
+            id: 'device-information',
+            iconName: 'hardware-chip-outline' as DashboardIconName,
+            title: 'Điều chỉnh thông số máy bay',
+            description: `${selectedDrone.brand} ${selectedDrone.modelName} • Bề rộng phun ${selectedDrone.swathWidthM ?? '--'} m, năng suất ${selectedDrone.productivityHaPerHour ?? '--'} ha/giờ`,
+            onPress: openEditSelectedDrone,
+          },
+        ]
+      : []),
     {
       id: 'partner-drone-list',
       iconName: 'list-outline',
-      title: `Danh sách máy bay (${drones.length})`,
-      description: 'Xem trạng thái phê duyệt, lý do từ chối và gửi lại hồ sơ từng máy bay',
-      onPress: () => router.push('/partner/drone-list' as never),
-    },
-    {
-      id: 'device-information',
-      iconName: 'hardware-chip-outline',
-      title: 'Thông tin thiết bị',
-      description: selectedDrone
-        ? `${selectedDrone.brand} ${selectedDrone.modelName} • Chạm để xem hoặc chỉnh sửa hồ sơ máy`
-        : 'Thông số kỹ thuật và giấy chứng nhận đăng ký máy bay',
-      onPress: openEditSelectedDrone,
+      title: `Danh sách đội máy bay (${drones.length})`,
+      description: 'Xem trạng thái duyệt, lý do từ chối và quản lý tất cả máy bay',
+      onPress: openDroneList,
     },
     {
       id: 'flight-history',
@@ -202,6 +167,12 @@ export default function DronesTab() {
     },
   ];
 
+  const selectedDroneExpiryWarning = selectedDrone?.expired
+    ? `Giấy đăng ký máy bay ${selectedDrone.modelName} đã hết hạn ngày ${selectedDrone.registrationExpiryDate}.`
+    : selectedDrone?.expiringSoon
+      ? `Giấy đăng ký máy bay ${selectedDrone.modelName} sắp hết hạn (còn ${selectedDrone.daysUntilExpiry} ngày).`
+      : null;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScrollView
@@ -217,77 +188,29 @@ export default function DronesTab() {
         }
       >
         <View style={styles.container}>
-          {/* Section A: Header */}
-          <DashboardHeader
-            hasUnreadNotifications={Boolean(partner?.expiryWarnings?.length)}
-            onMenuPress={openFlightProfile}
-          />
-
-          {/* Partner Onboarding / Status Bar (Luồng 1) */}
-          {!isAuthenticated ? (
-            <Pressable
-              onPress={() => router.push('/(auth)/login')}
-              style={styles.kycStepBanner}
-            >
-              <Ionicons name="log-in-outline" size={18} color="#0F766E" />
-              <Text style={styles.kycStepText}>
-                Đăng nhập & xác thực danh tính để bắt đầu đăng ký đối tác và máy bay
+          {/* Thanh thao tác nhanh chỉ dành cho quản lý Máy bay */}
+          <View style={styles.fleetActionBar}>
+            <View style={styles.fleetTitleWrap}>
+              <Text style={styles.fleetTitle}>Đội máy bay của tôi</Text>
+              <Text style={styles.fleetSubtitle}>
+                {drones.length > 0
+                  ? `${drones.length} thiết bị đã khai báo`
+                  : 'Chưa có máy bay nào được thêm'}
               </Text>
-              <Ionicons name="chevron-forward" size={16} color="#0F766E" />
-            </Pressable>
-          ) : meQuery.data && meQuery.data.kycStatus !== 'APPROVED' ? (
-            <Pressable
-              onPress={() => router.push('/kyc' as never)}
-              style={styles.kycStepBanner}
-            >
-              <Ionicons name="id-card-outline" size={18} color="#0F766E" />
-              <Text style={styles.kycStepText}>
-                {meQuery.data.kycStatus === 'PENDING'
-                  ? 'Hồ sơ căn cước đang chờ duyệt — hoàn tất duyệt để nộp hồ sơ đối tác'
-                  : 'Tiền điều kiện: Chạm để xác thực căn cước công dân 2 mặt & ảnh chân dung'}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color="#0F766E" />
-            </Pressable>
-          ) : null}
-
-          <View style={styles.partnerBar}>
-            <View style={[styles.partnerBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
-              <Text style={[styles.partnerBadgeText, { color: badge.text }]}>{badge.label}</Text>
             </View>
 
-            <View style={styles.partnerActions}>
-              {!partner?.registered || partner.stateLabel === 'DOC_REJECTED' ? (
-                <Pressable onPress={openFlightProfile} style={styles.primaryMiniBtn}>
-                  <Text style={styles.primaryMiniBtnText}>
-                    {partner?.stateLabel === 'DOC_REJECTED' ? 'Sửa hồ sơ' : 'Trở thành đối tác'}
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              <Pressable onPress={openAddDrone} style={styles.outlineMiniBtn}>
-                <Ionicons name="add" size={16} color={AgriColors.primary} />
-                <Text style={styles.outlineMiniBtnText}>Thêm máy bay</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              onPress={openAddDrone}
+              accessibilityRole="button"
+              accessibilityLabel="Thêm máy bay mới"
+              style={({ pressed }) => [styles.addDroneBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="add" size={17} color="#FFFFFF" />
+              <Text style={styles.addDroneBtnText}>Thêm máy bay</Text>
+            </Pressable>
           </View>
 
-          {partner?.stateLabel === 'DOC_REJECTED' && partner.verificationNote ? (
-            <Pressable onPress={openFlightProfile} style={styles.rejectAlert}>
-              <Ionicons name="alert-circle" size={18} color={UI.color.danger} />
-              <Text style={styles.rejectAlertText} numberOfLines={2}>
-                Từ chối hồ sơ bay: {partner.verificationNote} (Chạm để sửa & gửi lại)
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {partner?.expiryWarnings && partner.expiryWarnings.length > 0 ? (
-            <View style={styles.expiryAlert}>
-              <Ionicons name="warning-outline" size={18} color={UI.color.warning} />
-              <Text style={styles.expiryAlertText}>{partner.expiryWarnings[0]}</Text>
-            </View>
-          ) : null}
-
-          {/* Drone Switcher Pills when partner has multiple drones */}
+          {/* Thanh chuyển đổi nhanh khi có nhiều máy bay */}
           {drones.length > 0 ? (
             <ScrollView
               horizontal
@@ -314,6 +237,23 @@ export default function DronesTab() {
             </ScrollView>
           ) : null}
 
+          {/* Cảnh báo riêng của chiếc máy bay đang chọn */}
+          {selectedDrone?.stateLabel === 'DOC_REJECTED' ? (
+            <Pressable onPress={openEditSelectedDrone} style={styles.rejectAlert}>
+              <Ionicons name="alert-circle" size={18} color={UI.color.danger} />
+              <Text style={styles.rejectAlertText} numberOfLines={2}>
+                Từ chối máy bay: {selectedDrone.reviewNote || 'Giấy tờ chưa hợp lệ'} (Chạm để sửa & gửi lại)
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {selectedDroneExpiryWarning ? (
+            <View style={styles.expiryAlert}>
+              <Ionicons name="warning-outline" size={18} color={UI.color.warning} />
+              <Text style={styles.expiryAlertText}>{selectedDroneExpiryWarning}</Text>
+            </View>
+          ) : null}
+
           {/* Section B: Drone information header */}
           <View style={styles.section}>
             <DroneInfoHeader
@@ -329,7 +269,7 @@ export default function DronesTab() {
                   ? selectedDrone.stateLabel === 'APPROVED'
                     ? 'active'
                     : 'offline'
-                  : 'active'
+                  : 'offline'
               }
               deviceStatus={selectedDrone ? droneStateVietnamese(selectedDrone) : undefined}
             />
@@ -347,7 +287,7 @@ export default function DronesTab() {
             <DroneStatistics items={statistics} />
           </View>
 
-          {/* Section E: Additional information cards */}
+          {/* Section E: Additional drone cards */}
           <View style={styles.navigationList}>
             {navigationCards.map((card) => (
               <DashboardNavigationCard
@@ -375,6 +315,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    paddingTop: 14,
     paddingBottom: 28,
   },
   container: {
@@ -382,111 +323,77 @@ const styles = StyleSheet.create({
     maxWidth: 430,
     alignSelf: 'center',
   },
-  partnerBar: {
+  fleetActionBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 4,
+    gap: 10,
+    marginBottom: 12,
   },
-  kycStepBanner: {
+  fleetTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  fleetTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  fleetSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  addDroneBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: AgriColors.primary,
+  },
+  addDroneBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  rejectAlert: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     padding: 11,
     borderRadius: 12,
-    backgroundColor: '#F0FDFA',
-    borderWidth: 1,
-    borderColor: '#2DD4BF',
-    marginBottom: 10,
-  },
-  kycStepText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#0F766E',
-    lineHeight: 17,
-  },
-  partnerBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  partnerBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  partnerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  primaryMiniBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: AgriColors.primary,
-  },
-  primaryMiniBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  outlineMiniBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: AgriColors.primary,
-  },
-  outlineMiniBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: AgriColors.primary,
-  },
-  rejectAlert: {
-    marginTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: UI.color.dangerSoft,
+    backgroundColor: '#FEE2E2',
     borderWidth: 1,
     borderColor: '#FCA5A5',
+    marginBottom: 10,
   },
   rejectAlertText: {
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: '#7F1D1D',
+    color: UI.color.danger,
   },
   expiryAlert: {
-    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 10,
+    padding: 11,
     borderRadius: 12,
-    backgroundColor: UI.color.warningSoft,
+    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: '#FCD34D',
+    borderColor: '#FDE68A',
+    marginBottom: 10,
   },
   expiryAlertText: {
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: '#92400E',
+    color: UI.color.warning,
   },
   droneTabsRow: {
-    paddingTop: 10,
     gap: 8,
+    paddingBottom: 10,
   },
   dronePill: {
     paddingHorizontal: 12,
@@ -497,8 +404,8 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
   },
   dronePillActive: {
-    backgroundColor: '#0F766E',
-    borderColor: '#2DD4BF',
+    backgroundColor: AgriColors.primary,
+    borderColor: AgriColors.primary,
   },
   dronePillText: {
     fontSize: 12,
@@ -509,10 +416,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   section: {
-    marginTop: 12,
+    marginBottom: 14,
   },
   navigationList: {
-    marginTop: 18,
     gap: 10,
+    marginTop: 2,
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

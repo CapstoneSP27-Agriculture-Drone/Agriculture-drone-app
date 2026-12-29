@@ -17,6 +17,22 @@ export type PartnerStateLabel =
 
 export type DroneStateLabel = 'SUBMITTED' | 'DOC_REJECTED' | 'APPROVED' | 'INACTIVE';
 
+export type DroneCropType = 'RICE' | 'DURIAN' | 'MANGO';
+
+export interface CropCapabilityInput {
+  cropType: DroneCropType;
+  swathWidthM: number;
+  productivityHaPerHour: number;
+}
+
+export interface CropCapabilityResponse {
+  cropType: DroneCropType;
+  swathWidthM: number;
+  productivityHaPerHour: number;
+  state: DroneStateLabel;
+  reviewNote: string | null;
+}
+
 export interface SubmitFlightProfileRequest {
   displayName: string;
   contactPhone: string;
@@ -51,6 +67,7 @@ export interface SubmitDroneRequest {
   swathWidthM: number;
   productivityHaPerHour: number;
   imageUrl: string;
+  crops?: CropCapabilityInput[];
 }
 
 export interface LicenseInfoResponse {
@@ -94,6 +111,7 @@ export interface DroneResponse {
   swathWidthM: number | null;
   productivityHaPerHour: number | null;
   imageUrl: string | null;
+  crops?: CropCapabilityResponse[];
   status: DroneStatus;
   reviewStatus: VerificationStatus;
   stateLabel: DroneStateLabel;

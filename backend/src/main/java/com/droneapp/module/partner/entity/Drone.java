@@ -187,6 +187,11 @@ public class Drone {
         this.updatedAt = now;
     }
 
+    public void updateModules(String modulesJson, Instant now) {
+        this.modules = modulesJson == null || modulesJson.isBlank() ? "[]" : modulesJson;
+        this.updatedAt = now;
+    }
+
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }

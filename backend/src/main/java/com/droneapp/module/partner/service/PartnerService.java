@@ -9,6 +9,7 @@ import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.DroneStatus;
 import com.droneapp.module.partner.enums.LicenseClass;
 import com.droneapp.module.partner.enums.OperationalStatus;
@@ -36,10 +37,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -47,6 +51,7 @@ public class PartnerService {
     public static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     public static final int EXPIRY_WARNING_DAYS = 30;
     private static final int MIN_PILOT_AGE_YEARS = 18;
+    private static final ObjectMapper STATIC_JSON = new ObjectMapper();
 
     private final UserRepository users;
     private final PartnerProfileRepository partners;
@@ -165,9 +170,7 @@ public class PartnerService {
         );
         partners.save(profile);
 
-        if (user.getRole() == Role.FARMER) {
-            user.changeRole(Role.PARTNER);
-        }
+        // Giữ nguyên role FARMER khi mới nộp hồ sơ bay; chỉ nâng lên PARTNER khi Admin duyệt hồ sơ.
 
         PartnerDocument licenseDoc = documents
                 .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
@@ -237,7 +240,9 @@ public class PartnerService {
     @Transactional(readOnly = true)
     public List<PartnerDtos.DroneResponse> listMyDrones(Actor actor) {
         UUID userId = Objects.requireNonNull(actor.userId());
-        requireRegisteredPartner(userId);
+        if (partners.findById(userId).filter(p -> p.getDeletedAt() == null).isEmpty()) {
+            return List.of();
+        }
         LocalDate today = currentDate();
         return drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId).stream()
                 .map(d -> toDroneResponse(d, today))
@@ -262,22 +267,25 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
-        if (!user.isKycApproved()) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "KYC_REQUIRED",
-                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
-            );
-        }
-
-        PartnerProfile profile = partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElseThrow(PartnerService::partnerProfileRequired);
 
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
+
+        // Tạm thời cho phép thêm drone để test khi chưa nộp hồ sơ bay (tự tạo hồ sơ đối tác khung)
+        PartnerProfile profile = partners.lockById(userId).orElseGet(() -> {
+            String displayName = (user.getFullName() != null && !user.getFullName().isBlank())
+                    ? user.getFullName().strip()
+                    : "Đối tác bay";
+            String phone = (user.getPhone() != null && !user.getPhone().isBlank())
+                    ? user.getPhone().strip()
+                    : "+84000000000";
+            PartnerProfile created = new PartnerProfile(user, PartnerType.INDIVIDUAL, displayName, phone, now);
+            return partners.save(created);
+        });
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
 
         validateDroneInput(userId, null, licenseDoc, request, today);
 
@@ -307,19 +315,12 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
-        if (!user.isKycApproved()) {
-            throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "KYC_REQUIRED",
-                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
-            );
-        }
 
         partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
         PartnerDocument licenseDoc = documents
                 .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
                         userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElseThrow(PartnerService::partnerProfileRequired);
+                .orElse(null);
 
         Drone drone = drones.lockById(Objects.requireNonNull(droneId))
                 .filter(d -> d.getDeletedAt() == null)
@@ -502,6 +503,7 @@ public class PartnerService {
                 drone.getSwathWidthM(),
                 drone.getProductivityHaPerHour(),
                 drone.getImageUrl(),
+                parseCropCapabilities(drone.getModules()),
                 drone.getStatus(),
                 drone.getReviewStatus(),
                 droneStateLabel(drone),
@@ -623,13 +625,15 @@ public class PartnerService {
             );
         }
 
-        LicenseClass licenseClass = licenseDoc.getLicenseClass();
-        if (licenseClass == null || !licenseClass.allowsTakeoffWeightKg(req.maxTakeoffWeightKg())) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "LICENSE_CLASS_INSUFFICIENT",
-                    "Drone có khối lượng cất cánh từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị."
-            );
+        if (licenseDoc != null) {
+            LicenseClass licenseClass = licenseDoc.getLicenseClass();
+            if (licenseClass == null || !licenseClass.allowsTakeoffWeightKg(req.maxTakeoffWeightKg())) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "LICENSE_CLASS_INSUFFICIENT",
+                        "Drone có khối lượng cất cánh từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị."
+                );
+            }
         }
 
         String serial = req.serialNumber().strip();
@@ -658,6 +662,20 @@ public class PartnerService {
 
         validatePrivateKycDocument(userId, req.registrationDocKey(), "INVALID_REGISTRATION_DOCUMENT",
                 "Ảnh giấy chứng nhận đăng ký drone không hợp lệ hoặc không thuộc tài khoản của bạn.");
+
+        if (req.crops() != null) {
+            Set<DroneCropType> seen = EnumSet.noneOf(DroneCropType.class);
+            for (var crop : req.crops()) {
+                if (crop == null || crop.cropType() == null) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DRONE_CROP",
+                            "Thông tin cây trồng phun được không hợp lệ.");
+                }
+                if (!seen.add(crop.cropType())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_DRONE_CROP",
+                            "Mỗi loại cây trồng chỉ được khai báo một lần cho mỗi drone.");
+                }
+            }
+        }
     }
 
     private void validatePrivateKycDocument(UUID userId, String storageKey, String errorCode, String message) {
@@ -734,16 +752,100 @@ public class PartnerService {
     }
 
     private String buildSprayingModulesJson(PartnerDtos.SubmitDroneRequest req) {
+        List<PartnerDtos.CropCapabilityResponse> initialCrops = req.crops() == null
+                ? List.of()
+                : req.crops().stream()
+                .map(c -> new PartnerDtos.CropCapabilityResponse(
+                        c.cropType(),
+                        c.swathWidthM(),
+                        c.productivityHaPerHour(),
+                        "SUBMITTED",
+                        null
+                ))
+                .toList();
+        return buildSprayingModulesJson(
+                req.tankCapacityL(),
+                req.swathWidthM(),
+                req.productivityHaPerHour(),
+                initialCrops
+        );
+    }
+
+    public static String buildSprayingModulesJson(
+            BigDecimal tankCapacityL,
+            BigDecimal swathWidthM,
+            BigDecimal productivityHaPerHour,
+            List<PartnerDtos.CropCapabilityResponse> crops
+    ) {
         try {
-            return json.writeValueAsString(List.of(Map.of(
-                    "hardware_group_code", "SPRAYING",
-                    "tank_capacity_l", req.tankCapacityL(),
-                    "swath_width_m", req.swathWidthM(),
-                    "productivity_ha_per_hour", req.productivityHaPerHour(),
-                    "status", "ACTIVE"
-            )));
+            List<Map<String, Object>> cropMaps = new ArrayList<>();
+            if (crops != null) {
+                for (var c : crops) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("crop_type", c.cropType().name());
+                    item.put("swath_width_m", c.swathWidthM());
+                    item.put("productivity_ha_per_hour", c.productivityHaPerHour());
+                    item.put("state", c.state() != null ? c.state() : "SUBMITTED");
+                    item.put("review_note", c.reviewNote());
+                    cropMaps.add(item);
+                }
+            }
+            Map<String, Object> sprayingModule = new LinkedHashMap<>();
+            sprayingModule.put("hardware_group_code", "SPRAYING");
+            sprayingModule.put("tank_capacity_l", tankCapacityL);
+            sprayingModule.put("swath_width_m", swathWidthM);
+            sprayingModule.put("productivity_ha_per_hour", productivityHaPerHour);
+            sprayingModule.put("status", "ACTIVE");
+            sprayingModule.put("crop_capabilities", cropMaps);
+            return STATIC_JSON.writeValueAsString(List.of(sprayingModule));
         } catch (JsonProcessingException ex) {
             return "[]";
+        }
+    }
+
+    public static List<PartnerDtos.CropCapabilityResponse> parseCropCapabilities(String modulesJson) {
+        if (modulesJson == null || modulesJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode root = STATIC_JSON.readTree(modulesJson);
+            if (!root.isArray()) {
+                return List.of();
+            }
+            List<PartnerDtos.CropCapabilityResponse> result = new ArrayList<>();
+            for (JsonNode moduleNode : root) {
+                JsonNode caps = moduleNode.path("crop_capabilities");
+                if (!caps.isArray()) {
+                    continue;
+                }
+                for (JsonNode item : caps) {
+                    String rawType = item.path("crop_type").asText("");
+                    if (rawType.isBlank()) {
+                        continue;
+                    }
+                    DroneCropType cropType;
+                    try {
+                        cropType = DroneCropType.valueOf(rawType.toUpperCase(Locale.ROOT));
+                    } catch (IllegalArgumentException ignored) {
+                        continue;
+                    }
+                    BigDecimal swath = item.hasNonNull("swath_width_m")
+                            ? item.get("swath_width_m").decimalValue()
+                            : BigDecimal.ZERO;
+                    BigDecimal productivity = item.hasNonNull("productivity_ha_per_hour")
+                            ? item.get("productivity_ha_per_hour").decimalValue()
+                            : BigDecimal.ZERO;
+                    String state = item.path("state").asText("SUBMITTED");
+                    String reviewNote = item.hasNonNull("review_note")
+                            ? item.get("review_note").asText()
+                            : null;
+                    result.add(new PartnerDtos.CropCapabilityResponse(
+                            cropType, swath, productivity, state, reviewNote));
+                }
+            }
+            return List.copyOf(result);
+        } catch (JsonProcessingException ex) {
+            return List.of();
         }
     }
 

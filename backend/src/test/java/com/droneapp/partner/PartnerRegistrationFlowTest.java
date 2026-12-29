@@ -14,6 +14,7 @@ import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.DroneStatus;
 import com.droneapp.module.partner.enums.LicenseClass;
 import com.droneapp.module.partner.enums.OperationalStatus;
@@ -266,16 +267,17 @@ class PartnerRegistrationFlowTest {
         assertThat(submitted.serviceAreaGeojson()).isNotBlank();
         assertThat(submitted.serviceAreaGeojson()).startsWith("{\"type\":\"Polygon\",\"coordinates\":[[");
         assertThat(submitted.eligibleForOrders()).isFalse();
-        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+        // Chưa được Admin duyệt thì vẫn giữ nguyên role FARMER
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
 
         // Bước 3: Thêm drone >= 2 kg với giấy phép EQUIPMENT_CONTROL -> SUBMITTED
-        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        var partnerActor = new Actor(applicant.getId(), Role.FARMER);
         var addedDrone = partnerService.addDrone(partnerActor, validDroneRequest(
                 "SN-T50-001", "VN-UAV-001", new BigDecimal("92.5"), TODAY.plusYears(1), regDocKey));
         assertThat(addedDrone.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(addedDrone.reviewStatus()).isEqualTo(VerificationStatus.PENDING);
 
-        // Bước 6a: Admin duyệt hồ sơ đối tác -> Partner ACTIVE, ghi AuditLog
+        // Bước 6a: Admin duyệt hồ sơ đối tác -> Partner ACTIVE, nâng role lên PARTNER, ghi AuditLog
         var adminActor = new Actor(admin.getId(), Role.ADMIN);
         var approvedPartner = adminPartnerService.reviewPartner(
                 adminActor, applicant.getId(),
@@ -283,6 +285,7 @@ class PartnerRegistrationFlowTest {
                 "127.0.0.1");
         assertThat(approvedPartner.stateLabel()).isEqualTo("ACTIVE");
         assertThat(approvedPartner.eligibleForOrders()).isFalse(); // chưa có drone APPROVED
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
 
         // Bước 6b: Admin duyệt drone -> Drone APPROVED, Partner sẵn sàng nhận đơn
         var approvedDrone = adminPartnerService.reviewDrone(
@@ -362,14 +365,16 @@ class PartnerRegistrationFlowTest {
                 "127.0.0.1");
         assertThat(rejected.stateLabel()).isEqualTo("DOC_REJECTED");
         assertThat(rejected.verificationNote()).isEqualTo("Ảnh bằng lái bị mờ");
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
 
         // Đối tác cập nhật ảnh mới và gửi lại -> SUBMITTED, xóa ghi chú từ chối cũ
         String newLicenseKey = putPrivateKyc(applicant.getId());
         var resubmitted = partnerService.submitFlightProfile(
-                new Actor(applicant.getId(), Role.PARTNER),
+                new Actor(applicant.getId(), Role.FARMER),
                 validProfileRequest(LocalDate.of(1996, 3, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), newLicenseKey));
         assertThat(resubmitted.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(resubmitted.verificationNote()).isNull();
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
     }
 
     @Test
@@ -498,6 +503,87 @@ class PartnerRegistrationFlowTest {
                     assertThat(apiEx.getStatus().value()).isEqualTo(403);
                     assertThat(apiEx.getCode()).isEqualTo("FORBIDDEN_DRONE_ACCESS");
                 });
+    }
+
+    @Test
+    void supportsPerCropDroneCapabilitiesAndAdminPerCropReview() {
+        var actor = new Actor(applicant.getId(), Role.FARMER);
+        String licenseKey = putPrivateKyc(applicant.getId());
+        String regDocKey = putPrivateKyc(applicant.getId());
+
+        partnerService.submitFlightProfile(actor, validProfileRequest(
+                LocalDate.of(1996, 6, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), licenseKey));
+
+        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        var duplicateCropReq = new PartnerDtos.SubmitDroneRequest(
+                "DJI", "Agras T50", "SN-CROP-DUP", "VN-CROP-DUP", TODAY.plusYears(1), regDocKey,
+                "T50-Dup", new BigDecimal("92.5"), new BigDecimal("40.0"),
+                new BigDecimal("9.0"), new BigDecimal("21.0"),
+                "https://cdn.agridrone.vn/photos/t50.jpg",
+                List.of(
+                        new PartnerDtos.CropCapabilityInput(DroneCropType.RICE, new BigDecimal("9.0"), new BigDecimal("21.0")),
+                        new PartnerDtos.CropCapabilityInput(DroneCropType.RICE, new BigDecimal("8.0"), new BigDecimal("18.0"))
+                )
+        );
+        assertThatThrownBy(() -> partnerService.addDrone(partnerActor, duplicateCropReq))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DUPLICATE_DRONE_CROP");
+
+        var cropReq = new PartnerDtos.SubmitDroneRequest(
+                "DJI", "Agras T50", "SN-CROP-01", "VN-CROP-01", TODAY.plusYears(1), regDocKey,
+                "T50-Crops", new BigDecimal("92.5"), new BigDecimal("40.0"),
+                new BigDecimal("9.0"), new BigDecimal("21.0"),
+                "https://cdn.agridrone.vn/photos/t50.jpg",
+                List.of(
+                        new PartnerDtos.CropCapabilityInput(DroneCropType.RICE, new BigDecimal("9.0"), new BigDecimal("21.0")),
+                        new PartnerDtos.CropCapabilityInput(DroneCropType.DURIAN, new BigDecimal("4.5"), new BigDecimal("6.5"))
+                )
+        );
+        var added = partnerService.addDrone(partnerActor, cropReq);
+        assertThat(added.crops()).hasSize(2);
+        assertThat(added.crops()).extracting(PartnerDtos.CropCapabilityResponse::state)
+                .containsExactly("SUBMITTED", "SUBMITTED");
+
+        var adminActor = new Actor(admin.getId(), Role.ADMIN);
+        // Từ chối cây DURIAN không nhập lý do -> bị chặn
+        assertThatThrownBy(() -> adminPartnerService.reviewDroneCrop(
+                adminActor, added.id(), DroneCropType.DURIAN,
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.REJECTED, "  "),
+                "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REJECTION_REASON_REQUIRED");
+
+        // Từ chối cây DURIAN có lý do -> chỉ DURIAN bị DOC_REJECTED, RICE vẫn SUBMITTED
+        var afterRejectDurian = adminPartnerService.reviewDroneCrop(
+                adminActor, added.id(), DroneCropType.DURIAN,
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.REJECTED, "Bề rộng phun sầu riêng chưa phù hợp tán cây"),
+                "127.0.0.1");
+        assertThat(afterRejectDurian.crops())
+                .filteredOn(c -> c.cropType() == DroneCropType.DURIAN)
+                .singleElement()
+                .satisfies(c -> {
+                    assertThat(c.state()).isEqualTo("DOC_REJECTED");
+                    assertThat(c.reviewNote()).isEqualTo("Bề rộng phun sầu riêng chưa phù hợp tán cây");
+                });
+        assertThat(afterRejectDurian.crops())
+                .filteredOn(c -> c.cropType() == DroneCropType.RICE)
+                .singleElement()
+                .extracting(PartnerDtos.CropCapabilityResponse::state)
+                .isEqualTo("SUBMITTED");
+
+        // Duyệt cây RICE -> APPROVED
+        var afterApproveRice = adminPartnerService.reviewDroneCrop(
+                adminActor, added.id(), DroneCropType.RICE,
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, null),
+                "127.0.0.1");
+        assertThat(afterApproveRice.crops())
+                .filteredOn(c -> c.cropType() == DroneCropType.RICE)
+                .singleElement()
+                .extracting(PartnerDtos.CropCapabilityResponse::state)
+                .isEqualTo("APPROVED");
+
+        assertThat(recordedAudits).extracting(AuditLog::getAction)
+                .contains("DRONE_CROP_REJECTED", "DRONE_CROP_APPROVED");
     }
 
     private String putPrivateKyc(UUID ownerId) {

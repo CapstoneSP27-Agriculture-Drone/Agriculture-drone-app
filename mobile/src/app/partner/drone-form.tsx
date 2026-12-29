@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -25,6 +26,8 @@ import {
   fetchMyDroneDetail,
   fetchMyPartnerProfile,
   updatePartnerDrone,
+  type CropCapabilityInput,
+  type DroneCropType,
 } from '../../api/partner';
 import { DatePickerField } from '../../components/DatePickerField';
 import { AgriColors } from '../../constants/theme';
@@ -37,6 +40,25 @@ import { createDroneFormSchema, type DroneFormValues } from '../../features/part
 import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
+const CROP_OPTIONS: ReadonlyArray<{ type: DroneCropType; label: string; hint: string }> = [
+  { type: 'RICE', label: 'Lúa', hint: 'Cây lương thực tán thấp' },
+  { type: 'DURIAN', label: 'Sầu riêng', hint: 'Cây ăn quả tán cao' },
+  { type: 'MANGO', label: 'Xoài', hint: 'Cây ăn quả tán rộng' },
+];
+
+type CropDraftMap = Record<
+  DroneCropType,
+  { enabled: boolean; swathWidthM: string; productivityHaPerHour: string }
+>;
+
+function createEmptyCropDrafts(): CropDraftMap {
+  return {
+    RICE: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
+    DURIAN: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
+    MANGO: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
+  };
+}
+
 export default function DroneFormScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -45,6 +67,9 @@ export default function DroneFormScreen() {
 
   const [uploadingRegDoc, setUploadingRegDoc] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [cropDrafts, setCropDrafts] = useState<CropDraftMap>(createEmptyCropDrafts);
+  const [cropError, setCropError] = useState<string | null>(null);
+  const [showAddAnotherModal, setShowAddAnotherModal] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: ['partner-me'],
@@ -107,10 +132,102 @@ export default function DroneFormScreen() {
       productivityHaPerHour: d.productivityHaPerHour != null ? String(d.productivityHaPerHour) : '',
       imageUrl: d.imageUrl ?? '',
     });
+    const hydrated = createEmptyCropDrafts();
+    for (const c of d.crops ?? []) {
+      hydrated[c.cropType] = {
+        enabled: true,
+        swathWidthM: String(c.swathWidthM),
+        productivityHaPerHour: String(c.productivityHaPerHour),
+      };
+    }
+    setCropDrafts(hydrated);
+    setCropError(null);
   }, [droneQuery.data, reset]);
 
+  const validateAndBuildCrops = (): CropCapabilityInput[] | null => {
+    const selected: CropCapabilityInput[] = [];
+    for (const opt of CROP_OPTIONS) {
+      const draft = cropDrafts[opt.type];
+      if (!draft.enabled) continue;
+      const swath = Number(draft.swathWidthM.trim());
+      const prod = Number(draft.productivityHaPerHour.trim());
+      if (!Number.isFinite(swath) || swath <= 0 || !Number.isFinite(prod) || prod <= 0) {
+        setCropError(
+          `Vui lòng nhập bề rộng phun (> 0 m) và năng suất (> 0 ha/giờ) cho cây ${opt.label}.`,
+        );
+        return null;
+      }
+      selected.push({
+        cropType: opt.type,
+        swathWidthM: swath,
+        productivityHaPerHour: prod,
+      });
+    }
+    if (selected.length === 0) {
+      setCropError('Vui lòng chọn ít nhất 1 loại cây trồng mà máy bay có thể phun.');
+      return null;
+    }
+    setCropError(null);
+    return selected;
+  };
+
+  const resetForNextDrone = () => {
+    reset({
+      brand: '',
+      modelName: '',
+      serialNumber: '',
+      registrationNo: '',
+      registrationExpiryDate: '',
+      registrationDocKey: '',
+      nickname: '',
+      maxTakeoffWeightKg: '',
+      tankCapacityL: '',
+      swathWidthM: '',
+      productivityHaPerHour: '',
+      imageUrl: '',
+    });
+    setCropDrafts(createEmptyCropDrafts());
+    setCropError(null);
+    setShowAddAnotherModal(false);
+  };
+
+  const toggleCrop = (type: DroneCropType) => {
+    const defaultSwath = watch('swathWidthM')?.trim() || '';
+    const defaultProd = watch('productivityHaPerHour')?.trim() || '';
+    setCropError(null);
+    setCropDrafts((prev) => {
+      const curr = prev[type];
+      const nextEnabled = !curr.enabled;
+      return {
+        ...prev,
+        [type]: {
+          enabled: nextEnabled,
+          swathWidthM: nextEnabled && !curr.swathWidthM ? defaultSwath : curr.swathWidthM,
+          productivityHaPerHour:
+            nextEnabled && !curr.productivityHaPerHour ? defaultProd : curr.productivityHaPerHour,
+        },
+      };
+    });
+  };
+
+  const updateCropField = (
+    type: DroneCropType,
+    field: 'swathWidthM' | 'productivityHaPerHour',
+    value: string,
+  ) => {
+    setCropError(null);
+    setCropDrafts((prev) => ({
+      ...prev,
+      [type]: {
+        ...prev[type],
+        [field]: value,
+      },
+    }));
+  };
+
   const submitMutation = useMutation({
-    mutationFn: async (values: DroneFormValues) => {
+    mutationFn: async (args: { values: DroneFormValues; crops: CropCapabilityInput[] }) => {
+      const { values, crops } = args;
       const payload = {
         brand: values.brand.trim(),
         modelName: values.modelName.trim(),
@@ -124,6 +241,7 @@ export default function DroneFormScreen() {
         swathWidthM: Number(values.swathWidthM),
         productivityHaPerHour: Number(values.productivityHaPerHour),
         imageUrl: values.imageUrl.trim(),
+        crops,
       };
       return droneId ? updatePartnerDrone(droneId, payload) : createPartnerDrone(payload);
     },
@@ -131,12 +249,12 @@ export default function DroneFormScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (droneId) {
         await queryClient.invalidateQueries({ queryKey: ['partner-drone', droneId] });
+        toast.success('Đã cập nhật hồ sơ máy bay', 'Thiết bị đang chờ phê duyệt.');
+        router.back();
+        return;
       }
-      toast.success(
-        droneId ? 'Đã cập nhật hồ sơ máy bay' : 'Đã thêm máy bay mới',
-        'Thiết bị đang chờ phê duyệt.',
-      );
-      router.back();
+      toast.success('Đã lưu máy bay mới', 'Thiết bị đang chờ phê duyệt.');
+      setShowAddAnotherModal(true);
     },
     onError: (err) => {
       toast.error('Không thể lưu máy bay', extractApiErrorMessage(err));
@@ -523,9 +641,109 @@ export default function DroneFormScreen() {
               </FormField>
             </View>
 
+            {/* Nhóm 3: Cây trồng phun được & thông số từng loại cây */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>3. Cây trồng phun được & thông số từng cây *</Text>
+              <Text style={styles.sectionHint}>
+                Chọn loại cây máy bay hỗ trợ và khai báo bề rộng phun, năng suất riêng cho từng cây để
+                quản trị viên kiểm duyệt.
+              </Text>
+
+              {CROP_OPTIONS.map((opt) => {
+                const draft = cropDrafts[opt.type];
+                const existingCap = existingDrone?.crops?.find((c) => c.cropType === opt.type);
+                return (
+                  <View
+                    key={opt.type}
+                    style={[styles.cropBox, draft.enabled && styles.cropBoxActive]}
+                  >
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: draft.enabled }}
+                      onPress={() => toggleCrop(opt.type)}
+                      style={styles.cropHeaderRow}
+                    >
+                      <Ionicons
+                        name={draft.enabled ? 'checkbox' : 'square-outline'}
+                        size={22}
+                        color={draft.enabled ? AgriColors.primary : '#9CA3AF'}
+                      />
+                      <View style={styles.cropLabelWrap}>
+                        <Text style={styles.cropLabel}>{opt.label}</Text>
+                        <Text style={styles.cropHint}>{opt.hint}</Text>
+                      </View>
+                      {existingCap ? (
+                        <View
+                          style={[
+                            styles.cropStatePill,
+                            existingCap.state === 'APPROVED'
+                              ? styles.cropStateApproved
+                              : existingCap.state === 'DOC_REJECTED'
+                                ? styles.cropStateRejected
+                                : styles.cropStatePending,
+                          ]}
+                        >
+                          <Text style={styles.cropStateText}>
+                            {existingCap.state === 'APPROVED'
+                              ? 'Đã duyệt'
+                              : existingCap.state === 'DOC_REJECTED'
+                                ? 'Từ chối'
+                                : 'Chờ duyệt'}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+
+                    {existingCap?.state === 'DOC_REJECTED' && existingCap.reviewNote ? (
+                      <Text style={styles.cropRejectNote}>
+                        Lý do từ chối: {existingCap.reviewNote}
+                      </Text>
+                    ) : null}
+
+                    {draft.enabled ? (
+                      <View style={styles.twoCol}>
+                        <View style={styles.col}>
+                          <Text style={styles.subFieldLabel}>Bề rộng phun (m) *</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="9.0"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType="decimal-pad"
+                            value={draft.swathWidthM}
+                            onChangeText={(v) => updateCropField(opt.type, 'swathWidthM', v)}
+                          />
+                        </View>
+                        <View style={styles.col}>
+                          <Text style={styles.subFieldLabel}>Năng suất (ha/giờ) *</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="21.0"
+                            placeholderTextColor="#9CA3AF"
+                            keyboardType="decimal-pad"
+                            value={draft.productivityHaPerHour}
+                            onChangeText={(v) =>
+                              updateCropField(opt.type, 'productivityHaPerHour', v)
+                            }
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              {cropError ? <Text style={styles.fieldError}>{cropError}</Text> : null}
+            </View>
+
             <Pressable
               disabled={submitMutation.isPending || uploadingRegDoc || uploadingPhoto}
-              onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
+              onPress={() =>
+                void handleSubmit((vals) => {
+                  const crops = validateAndBuildCrops();
+                  if (!crops) return;
+                  submitMutation.mutate({ values: vals, crops });
+                })()
+              }
               style={({ pressed }) => [
                 styles.submitBtn,
                 (submitMutation.isPending || uploadingRegDoc || uploadingPhoto) &&
@@ -548,6 +766,43 @@ export default function DroneFormScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={showAddAnotherModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setShowAddAnotherModal(false);
+          router.back();
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalIconWrap}>
+              <Ionicons name="checkmark-circle" size={38} color={AgriColors.primary} />
+            </View>
+            <Text style={styles.modalTitle}>Đã lưu máy bay (Chờ duyệt)</Text>
+            <Text style={styles.modalBody}>
+              Hồ sơ máy bay đã được gửi cho quản trị viên xét duyệt. Bạn có muốn thêm máy bay khác
+              không?
+            </Text>
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => {
+                  setShowAddAnotherModal(false);
+                  router.back();
+                }}
+                style={styles.modalSecondaryBtn}
+              >
+                <Text style={styles.modalSecondaryText}>Không, về danh sách</Text>
+              </Pressable>
+              <Pressable onPress={resetForNextDrone} style={styles.modalPrimaryBtn}>
+                <Text style={styles.modalPrimaryText}>Có, thêm máy khác</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -766,5 +1021,143 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  sectionHint: {
+    fontSize: 12,
+    color: UI.color.textSubtle,
+    lineHeight: 17,
+  },
+  cropBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+    padding: 12,
+    gap: 10,
+  },
+  cropBoxActive: {
+    borderColor: '#2DD4BF',
+    backgroundColor: '#F0FDFA',
+  },
+  cropHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cropLabelWrap: {
+    flex: 1,
+  },
+  cropLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  cropHint: {
+    fontSize: 12,
+    color: '#6B7280',
+  },
+  cropStatePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  cropStateApproved: {
+    backgroundColor: '#CCFBF1',
+  },
+  cropStateRejected: {
+    backgroundColor: '#FEE2E2',
+  },
+  cropStatePending: {
+    backgroundColor: '#FEF3C7',
+  },
+  cropStateText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  cropRejectNote: {
+    fontSize: 12,
+    color: '#B91C1C',
+    lineHeight: 17,
+  },
+  subFieldLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#374151',
+    marginBottom: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    padding: 20,
+    gap: 12,
+    alignItems: 'center',
+  },
+  modalIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#F0FDFA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+    textAlign: 'center',
+  },
+  modalBody: {
+    fontSize: 13,
+    color: '#4B5563',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  modalActions: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  modalSecondaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#F9FAFB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  modalSecondaryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+    textAlign: 'center',
+  },
+  modalPrimaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    backgroundColor: AgriColors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  modalPrimaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
 });

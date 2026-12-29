@@ -6,6 +6,7 @@ import com.droneapp.module.iam.entity.Notification;
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.ActorType;
 import com.droneapp.module.iam.enums.PushStatus;
+import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
 import com.droneapp.module.iam.repository.UserRepository;
@@ -14,6 +15,7 @@ import com.droneapp.module.partner.dto.PartnerDtos;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.DroneStatus;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
@@ -158,6 +160,10 @@ public class AdminPartnerService {
             }
 
             profile.approve(admin, request.reason(), now);
+            if (profile.getUser() != null && profile.getUser().getRole() == Role.FARMER) {
+                profile.getUser().changeRole(Role.PARTNER);
+                users.save(profile.getUser());
+            }
             licenseDoc.approve(admin, request.reason(), now);
             documents.save(licenseDoc);
             if (permitDoc != null && (permitDoc.getExpiryDate() == null || !permitDoc.getExpiryDate().isBefore(today))) {
@@ -226,6 +232,7 @@ public class AdminPartnerService {
                 );
             }
             drone.approve(admin, request.reason(), now);
+            syncPendingCropsOnDroneReview(drone, "APPROVED", null, now);
 
             recordAudit(admin, "DRONE_APPROVED", "DRONE", drone.getId(),
                     oldState,
@@ -241,6 +248,7 @@ public class AdminPartnerService {
             String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
                     "Bắt buộc nhập lý do khi từ chối hồ sơ drone.");
             drone.reject(admin, reason, now);
+            syncPendingCropsOnDroneReview(drone, "DOC_REJECTED", reason, now);
 
             recordAudit(admin, "DRONE_REJECTED", "DRONE", drone.getId(),
                     oldState,
@@ -255,6 +263,107 @@ public class AdminPartnerService {
 
         drones.save(drone);
         return PartnerService.toDroneResponse(drone, today);
+    }
+
+    @Transactional
+    public PartnerDtos.DroneResponse reviewDroneCrop(Actor adminActor, UUID droneId, DroneCropType cropType,
+                                                     AdminPartnerDtos.ReviewRequest request,
+                                                     String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+        DroneCropType targetCrop = Objects.requireNonNull(cropType);
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+
+        List<PartnerDtos.CropCapabilityResponse> existing = PartnerService.parseCropCapabilities(drone.getModules());
+        PartnerDtos.CropCapabilityResponse current = existing.stream()
+                .filter(c -> c.cropType() == targetCrop)
+                .findFirst()
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.NOT_FOUND,
+                        "DRONE_CROP_NOT_FOUND",
+                        "Drone chưa khai báo khả năng phun cho loại cây này."
+                ));
+
+        String newState;
+        String newNote;
+        String auditAction;
+        if (request.decision() == ReviewDecision.APPROVED) {
+            newState = "APPROVED";
+            newNote = request.reason() == null || request.reason().isBlank() ? null : request.reason().strip();
+            auditAction = "DRONE_CROP_APPROVED";
+        } else {
+            newState = "DOC_REJECTED";
+            newNote = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi từ chối khả năng phun theo loại cây.");
+            auditAction = "DRONE_CROP_REJECTED";
+        }
+
+        List<PartnerDtos.CropCapabilityResponse> updated = existing.stream()
+                .map(c -> c.cropType() == targetCrop
+                        ? new PartnerDtos.CropCapabilityResponse(
+                        c.cropType(), c.swathWidthM(), c.productivityHaPerHour(), newState, newNote)
+                        : c)
+                .toList();
+
+        drone.updateModules(
+                PartnerService.buildSprayingModulesJson(
+                        drone.getTankCapacityL(),
+                        drone.getSwathWidthM(),
+                        drone.getProductivityHaPerHour(),
+                        updated
+                ),
+                now
+        );
+        drones.save(drone);
+
+        recordAudit(admin, auditAction, "DRONE", drone.getId(),
+                toJson(Map.of("cropType", targetCrop.name(), "state", current.state())),
+                toJson(Map.of("cropType", targetCrop.name(), "state", newState,
+                        "reason", newNote == null ? "" : newNote)),
+                newNote, ipAddress, now);
+
+        notifyUser(drone.getPartner().getUser(), auditAction,
+                request.decision() == ReviewDecision.APPROVED
+                        ? "Đã duyệt cây trồng phun được"
+                        : "Từ chối cây trồng phun được",
+                request.decision() == ReviewDecision.APPROVED
+                        ? "Drone " + drone.getModelName() + " đã được duyệt phun cây " + targetCrop.name() + "."
+                        : "Drone " + drone.getModelName() + " không được duyệt phun cây " + targetCrop.name()
+                        + ": " + newNote,
+                "DRONE", drone.getId(), now);
+
+        return PartnerService.toDroneResponse(drone, today);
+    }
+
+    private void syncPendingCropsOnDroneReview(Drone drone, String targetState, String note, Instant now) {
+        List<PartnerDtos.CropCapabilityResponse> existing = PartnerService.parseCropCapabilities(drone.getModules());
+        if (existing.isEmpty()) {
+            return;
+        }
+        boolean changed = false;
+        List<PartnerDtos.CropCapabilityResponse> updated = new java.util.ArrayList<>(existing.size());
+        for (var c : existing) {
+            if ("SUBMITTED".equals(c.state())) {
+                updated.add(new PartnerDtos.CropCapabilityResponse(
+                        c.cropType(), c.swathWidthM(), c.productivityHaPerHour(), targetState, note));
+                changed = true;
+            } else {
+                updated.add(c);
+            }
+        }
+        if (changed) {
+            drone.updateModules(
+                    PartnerService.buildSprayingModulesJson(
+                            drone.getTankCapacityL(),
+                            drone.getSwathWidthM(),
+                            drone.getProductivityHaPerHour(),
+                            updated
+                    ),
+                    now
+            );
+        }
     }
 
     @Transactional

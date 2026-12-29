@@ -1,10 +1,12 @@
 package com.droneapp.module.partner.dto;
 
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.DroneStatus;
 import com.droneapp.module.partner.enums.LicenseClass;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.VerificationStatus;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -64,6 +66,20 @@ public final class PartnerDtos {
         }
     }
 
+    public record CropCapabilityInput(
+            @NotNull DroneCropType cropType,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "9999.99") BigDecimal swathWidthM,
+            @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal productivityHaPerHour
+    ) { }
+
+    public record CropCapabilityResponse(
+            DroneCropType cropType,
+            BigDecimal swathWidthM,
+            BigDecimal productivityHaPerHour,
+            String state,
+            String reviewNote
+    ) { }
+
     public record SubmitDroneRequest(
             @NotBlank @Size(max = 60) String brand,
             @NotBlank @Size(max = 100) String modelName,
@@ -76,8 +92,28 @@ public final class PartnerDtos {
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal tankCapacityL,
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "9999.99") BigDecimal swathWidthM,
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal productivityHaPerHour,
-            @NotBlank @Size(max = 2000) String imageUrl
-    ) { }
+            @NotBlank @Size(max = 2000) String imageUrl,
+            @Valid List<CropCapabilityInput> crops
+    ) {
+        public SubmitDroneRequest(
+                String brand,
+                String modelName,
+                String serialNumber,
+                String registrationNo,
+                LocalDate registrationExpiryDate,
+                String registrationDocKey,
+                String nickname,
+                BigDecimal maxTakeoffWeightKg,
+                BigDecimal tankCapacityL,
+                BigDecimal swathWidthM,
+                BigDecimal productivityHaPerHour,
+                String imageUrl
+        ) {
+            this(brand, modelName, serialNumber, registrationNo, registrationExpiryDate,
+                    registrationDocKey, nickname, maxTakeoffWeightKg, tankCapacityL,
+                    swathWidthM, productivityHaPerHour, imageUrl, null);
+        }
+    }
 
     public record LicenseInfoResponse(
             UUID documentId,
@@ -120,6 +156,7 @@ public final class PartnerDtos {
             BigDecimal swathWidthM,
             BigDecimal productivityHaPerHour,
             String imageUrl,
+            List<CropCapabilityResponse> crops,
             DroneStatus status,
             VerificationStatus reviewStatus,
             String stateLabel,

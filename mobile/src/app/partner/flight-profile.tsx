@@ -271,7 +271,8 @@ export default function FlightProfileScreen() {
         flightPermitExpiryDate: permitExp,
         flightPermitStorageKey: permitKey,
       };
-      return isRegistered ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
+      const isApprovedPartner = isRegistered && existing?.verificationStatus === 'APPROVED';
+      return isApprovedPartner ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
