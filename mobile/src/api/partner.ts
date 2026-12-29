@@ -136,7 +136,7 @@ export interface ApiErrorResponse {
   code?: string;
   message?: string;
   path?: string;
-  fieldErrors?: Array<{ field: string; message: string }>;
+  fieldErrors?: Record<string, string>;
 }
 
 export async function fetchMyPartnerProfile(): Promise<PartnerMeResponse> {
@@ -201,8 +201,13 @@ export async function fetchKycSignedUrl(storageKey: string): Promise<string> {
 export function extractApiErrorMessage(error: unknown, fallback = 'Đã xảy ra lỗi kết nối máy chủ.'): string {
   if (axios.isAxiosError<ApiErrorResponse>(error)) {
     const payload = error.response?.data;
-    if (payload?.fieldErrors && payload.fieldErrors.length > 0) {
-      return payload.fieldErrors.map((f) => `${f.field}: ${f.message}`).join('\n');
+    if (payload?.fieldErrors && typeof payload.fieldErrors === 'object') {
+      const entries = Object.entries(payload.fieldErrors).filter(
+        ([, msg]) => typeof msg === 'string' && msg.trim().length > 0,
+      );
+      if (entries.length > 0) {
+        return entries.map(([field, msg]) => `${field}: ${msg}`).join('\n');
+      }
     }
     if (payload?.message) {
       return payload.message;
