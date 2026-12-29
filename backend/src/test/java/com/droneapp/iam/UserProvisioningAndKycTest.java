@@ -13,6 +13,7 @@ import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.JwtUserProvisioningService;
 import com.droneapp.module.iam.service.UserService;
 import com.droneapp.module.kyc.dto.KycAiDtos;
+import com.droneapp.module.kyc.enums.KycDocType;
 import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.partner.enums.ReviewDecision;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
@@ -24,10 +25,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +150,16 @@ class UserProvisioningAndKycTest {
                             .anyMatch(u -> !u.getId().equals(excludeId)
                                     && idNo.equalsIgnoreCase(u.getKycIdNumber())
                                     && u.getKycStatus() != excluded);
+                });
+        when(users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    UUID excludeId = inv.getArgument(1);
+                    Collection<KycStatus> statuses = inv.getArgument(2);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && idNo.equalsIgnoreCase(u.getKycIdNumber())
+                                    && statuses.contains(u.getKycStatus()));
                 });
         when(partners.findById(any())).thenReturn(Optional.empty());
         when(auditLogs.save(any())).thenAnswer(inv -> {
@@ -271,6 +285,20 @@ class UserProvisioningAndKycTest {
                 "127.0.0.1");
         assertThat(approved.kycStatus()).isEqualTo(KycStatus.APPROVED);
         assertThat(recordedAudits).hasSize(2);
+
+        // Cùng user đã APPROVED gửi lại với số CCCD khác -> 400 KYC_ID_NUMBER_MISMATCH
+        assertThatThrownBy(() -> userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Lê Văn B", "092098009999", front, putKyc(userId), selfie)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("KYC_ID_NUMBER_MISMATCH");
+
+        // User khác dùng số CCCD đã thuộc về user này -> 409 DUPLICATE_ID_NUMBER
+        UUID otherUserId = UUID.randomUUID();
+        userStore.put(otherUserId, new User(otherUserId, Role.FARMER, "Người Khác", "+84903334444", null, NOW));
+        assertThatThrownBy(() -> userService.submitKyc(otherUserId, new KycDtos.SubmitKycRequest(
+                "Người Khác", "092098001234", putKyc(otherUserId), putKyc(otherUserId), putKyc(otherUserId))))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DUPLICATE_ID_NUMBER");
     }
 
     @Test
@@ -320,22 +348,159 @@ class UserProvisioningAndKycTest {
         userStore.put(userId, user);
         String front = putKyc(userId);
         String back = putKyc(userId);
-        String selfie = putKyc(userId);
+        String selfie1 = putKyc(userId);
+        String selfie2 = putKyc(userId);
 
-        // Trường hợp 1: Khớp 80% (< 85%) -> giữ PENDING chờ Admin duyệt
+        when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
+                .thenReturn(validCccdOcr("092098001111", "NGUYỄN VĂN A", "1995-05-15"));
+
+        // Lần 1: Khớp 80% (< 85%) -> RETRY_REQUIRED (còn 2 lần thử, chưa chuyển duyệt thủ công)
         when(mockGemini.compareFacesFromStorage(any(), any(), any()))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 80.0, false, "Hơi tối"));
-        var pendingRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098001111", front, back, selfie));
-        assertThat(pendingRes.kycStatus()).isEqualTo(KycStatus.PENDING);
+        var retryRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn A", "092098001111", front, back, selfie1));
+        assertThat(retryRes.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
+        assertThat(retryRes.kycFaceAttempts()).isEqualTo(1);
+        assertThat(retryRes.kycRemainingFaceAttempts()).isEqualTo(2);
+        assertThat(retryRes.kycDateOfBirth()).isEqualTo(LocalDate.of(1995, 5, 15));
 
-        // Trường hợp 2: Khớp 91.5% (>= 85%) và không gian lận -> tự động APPROVED + ghi AuditLog
+        // Lần 2 với ảnh selfie mới: Khớp 91.5% (>= 85%) -> tự động APPROVED + reset số lần thử về 0
         when(mockGemini.compareFacesFromStorage(any(), any(), any()))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 91.5, false, "Khuôn mặt trùng khớp rõ nét"));
         var approvedRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098001111", front, back, selfie));
+                "Nguyễn Văn A", "092098001111", front, back, selfie2));
         assertThat(approvedRes.kycStatus()).isEqualTo(KycStatus.APPROVED);
+        assertThat(approvedRes.kycFaceAttempts()).isEqualTo(0);
+        assertThat(approvedRes.kycRemainingFaceAttempts()).isEqualTo(3);
         assertThat(recordedAudits).anyMatch(a -> a.getAction().equals("KYC_AI_AUTO_APPROVED"));
+    }
+
+    @Test
+    void faceVerificationRetries3TimesThenEscalatesToAdminAndResetsOnReject() {
+        GeminiKycService mockGemini = mock(GeminiKycService.class);
+        when(mockGemini.isConfigured()).thenReturn(true);
+        UserService aiUserService = new UserService(
+                users, partners, storage, Clock.fixed(NOW, ZoneOffset.UTC), mockGemini, auditLogs);
+
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        userStore.put(userId, new User(userId, Role.FARMER, "Nguyễn Văn Đức", "+84901112233", "duc@test.vn", NOW));
+        userStore.put(adminId, new User(adminId, Role.ADMIN, "Admin", "+84909999999", null, NOW));
+
+        String front = putKyc(userId);
+        String back = putKyc(userId);
+        String selfie1 = putKyc(userId);
+        String selfie2 = putKyc(userId);
+        String selfie3 = putKyc(userId);
+
+        when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
+                .thenReturn(validCccdOcr("092098005555", Normalizer.normalize("NGUYỄN VĂN ĐỨC", Normalizer.Form.NFD), "1994-03-10"));
+        when(mockGemini.compareFacesFromStorage(any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(false, 52.0, false, "Ảnh ngược sáng"));
+
+        // Lần thất bại 1 -> RETRY_REQUIRED, còn 2 lần
+        var r1 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "nguyễn văn đức", "092098005555", front, back, selfie1));
+        assertThat(r1.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
+        assertThat(r1.kycFaceAttempts()).isEqualTo(1);
+        assertThat(r1.kycRemainingFaceAttempts()).isEqualTo(2);
+
+        // Chống double-submit cùng ảnh selfie1 -> 400 NEW_SELFIE_REQUIRED và KHÔNG tăng bộ đếm
+        assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Đức", "092098005555", front, back, selfie1)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("NEW_SELFIE_REQUIRED");
+        assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(1);
+
+        // Lần thất bại 2 (ảnh selfie2) -> RETRY_REQUIRED, còn 1 lần
+        var r2 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Đức", "092098005555", front, back, selfie2));
+        assertThat(r2.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
+        assertThat(r2.kycFaceAttempts()).isEqualTo(2);
+        assertThat(r2.kycRemainingFaceAttempts()).isEqualTo(1);
+
+        // Lần thất bại 3 (ảnh selfie3) -> tự động chuyển PENDING (duyệt thủ công) + ghi AuditLog
+        var r3 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Đức", "092098005555", front, back, selfie3));
+        assertThat(r3.kycStatus()).isEqualTo(KycStatus.PENDING);
+        assertThat(r3.kycFaceAttempts()).isEqualTo(3);
+        assertThat(r3.kycRemainingFaceAttempts()).isEqualTo(0);
+        assertThat(recordedAudits).anyMatch(a -> a.getAction().equals("KYC_ESCALATED_MANUAL_REVIEW"));
+
+        // Đang PENDING không thể gửi đè tiếp -> 409 KYC_PENDING_MANUAL_REVIEW
+        assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Đức", "092098005555", front, back, putKyc(userId))))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("KYC_PENDING_MANUAL_REVIEW");
+
+        // Admin từ chối -> reset attempts về 0 để user có 3 lượt mới
+        var rejected = adminUserService.reviewKyc(
+                adminId, userId, new KycDtos.AdminKycReviewRequest(ReviewDecision.REJECTED, "Chụp lại selfie đủ sáng"), "127.0.0.1");
+        assertThat(rejected.kycStatus()).isEqualTo(KycStatus.REJECTED);
+        assertThat(rejected.kycFaceAttempts()).isEqualTo(0);
+        assertThat(rejected.kycRemainingFaceAttempts()).isEqualTo(3);
+
+        // User nộp lại sau khi bị từ chối và khớp mặt -> APPROVED
+        when(mockGemini.compareFacesFromStorage(any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 93.0, false, "Khớp tốt"));
+        var approved = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Đức", "092098005555", front, back, putKyc(userId)));
+        assertThat(approved.kycStatus()).isEqualTo(KycStatus.APPROVED);
+        assertThat(approved.kycFaceAttempts()).isEqualTo(0);
+    }
+
+    @Test
+    void cccdFieldMismatchUnreadableAndTransientErrorsDoNotConsumeFaceAttempts() {
+        GeminiKycService mockGemini = mock(GeminiKycService.class);
+        when(mockGemini.isConfigured()).thenReturn(true);
+        UserService aiUserService = new UserService(
+                users, partners, storage, Clock.fixed(NOW, ZoneOffset.UTC), mockGemini, auditLogs);
+
+        UUID userId = UUID.randomUUID();
+        userStore.put(userId, new User(userId, Role.FARMER, "Nguyễn Văn A", "+84901234568", "b@test.vn", NOW));
+        String front = putKyc(userId);
+        String back = putKyc(userId);
+        String selfie = putKyc(userId);
+
+        // 1. Sai Họ tên so với CCCD -> 422 KYC_FIELD_MISMATCH, attempts giữ nguyên 0
+        when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
+                .thenReturn(validCccdOcr("092098007777", "NGUYỄN VĂN A", "1990-01-01"));
+        assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Trần Thị Khác", "092098007777", front, back, selfie)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    var apiEx = (ApiException) ex;
+                    assertThat(apiEx.getCode()).isEqualTo("KYC_FIELD_MISMATCH");
+                    assertThat(apiEx.getFieldErrors()).containsKey("fullName");
+                });
+        assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
+
+        // 2. Ảnh CCCD mờ không đọc được -> 422 KYC_DOCUMENT_UNREADABLE, attempts giữ nguyên 0
+        when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
+                .thenReturn(new KycAiDtos.OcrDocumentResult(
+                        false, "Ảnh bị lóa sáng", 30.0, null, null, null, null, null, null, null, null));
+        assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn A", "092098007777", front, back, selfie)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("KYC_DOCUMENT_UNREADABLE");
+        assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
+
+        // 3. OCR khớp mềm (mất dấu tiếng Việt) nhưng Gemini face compare lỗi 429 -> không trừ lượt
+        when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
+                .thenReturn(validCccdOcr("092098007777", "NGUYEN VAN A", "1990-01-01"));
+        when(mockGemini.compareFacesFromStorage(any(), any(), any()))
+                .thenThrow(new ApiException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                        "AI_RATE_LIMITED", "Hệ thống đang quá tải"));
+        assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn A", "092098007777", front, back, selfie)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("AI_RATE_LIMITED");
+        assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
+    }
+
+    private static KycAiDtos.OcrDocumentResult validCccdOcr(String idNo, String fullName, String dob) {
+        return new KycAiDtos.OcrDocumentResult(
+                true, null, 96.0, idNo, fullName, dob, null, "2035-01-01", null, null, null);
     }
 
     private String putKyc(UUID ownerId) {

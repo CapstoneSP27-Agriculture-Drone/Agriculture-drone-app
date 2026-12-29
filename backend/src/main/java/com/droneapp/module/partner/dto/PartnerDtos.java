@@ -38,7 +38,8 @@ public final class PartnerDtos {
             @Size(max = 1000) String addressText,
             @Size(max = 60) String flightPermitNo,
             LocalDate flightPermitExpiryDate,
-            @Size(max = 500) String flightPermitStorageKey
+            @Size(max = 500) String flightPermitStorageKey,
+            @Size(max = 20) String idNumber
     ) {
         public SubmitFlightProfileRequest(
                 String displayName,
@@ -60,7 +61,33 @@ public final class PartnerDtos {
             this(displayName, contactPhone, dateOfBirth, licenseNo, licenseClass,
                     licenseIssuedDate, licenseExpiryDate, licenseStorageKey, issuingAuthority,
                     baseLat, baseLng, serviceRadiusKm, serviceAreaGeojson, province, addressText,
-                    null, null, null);
+                    null, null, null, null);
+        }
+
+        public SubmitFlightProfileRequest(
+                String displayName,
+                String contactPhone,
+                LocalDate dateOfBirth,
+                String licenseNo,
+                LicenseClass licenseClass,
+                LocalDate licenseIssuedDate,
+                LocalDate licenseExpiryDate,
+                String licenseStorageKey,
+                String issuingAuthority,
+                Double baseLat,
+                Double baseLng,
+                BigDecimal serviceRadiusKm,
+                String serviceAreaGeojson,
+                String province,
+                String addressText,
+                String flightPermitNo,
+                LocalDate flightPermitExpiryDate,
+                String flightPermitStorageKey
+        ) {
+            this(displayName, contactPhone, dateOfBirth, licenseNo, licenseClass,
+                    licenseIssuedDate, licenseExpiryDate, licenseStorageKey, issuingAuthority,
+                    baseLat, baseLng, serviceRadiusKm, serviceAreaGeojson, province, addressText,
+                    flightPermitNo, flightPermitExpiryDate, flightPermitStorageKey, null);
         }
     }
 

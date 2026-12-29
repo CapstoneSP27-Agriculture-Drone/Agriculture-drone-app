@@ -25,6 +25,7 @@ public final class KycAiDtos {
             @JsonProperty("ocr_confidence") double ocrConfidence,
             @JsonProperty("document_number") String documentNumber,
             @JsonProperty("full_name") String fullName,
+            @JsonProperty("date_of_birth") String dateOfBirth,
             @JsonProperty("issue_date") String issueDate,
             @JsonProperty("expiry_date") String expiryDate,
             @JsonProperty("drone_model") String droneModel,

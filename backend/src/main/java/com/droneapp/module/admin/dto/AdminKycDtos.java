@@ -7,7 +7,9 @@ import com.droneapp.module.partner.enums.ReviewDecision;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 public final class AdminKycDtos {
@@ -21,12 +23,15 @@ public final class AdminKycDtos {
             String email,
             String idNumber,
             KycStatus kycStatus,
+            int faceVerifyAttempts,
+            BigDecimal lastFaceSimilarity,
             Instant updatedAt,
             Instant reviewedAt
     ) {
         public static SubmissionRow from(User user) {
             return new SubmissionRow(user.getId(), user.getRole(), user.getFullName(), user.getPhone(), user.getEmail(),
-                    user.getKycIdNumber(), user.getKycStatus(), user.getUpdatedAt(), user.getKycReviewedAt());
+                    user.getKycIdNumber(), user.getKycStatus(), user.getKycFaceAttempts(), user.getKycLastFaceSimilarity(),
+                    user.getUpdatedAt(), user.getKycReviewedAt());
         }
     }
 
@@ -38,7 +43,10 @@ public final class AdminKycDtos {
             String phone,
             String email,
             String idNumber,
+            LocalDate dateOfBirth,
             KycStatus kycStatus,
+            int faceVerifyAttempts,
+            BigDecimal lastFaceSimilarity,
             String idFrontKey,
             String idBackKey,
             String selfieKey,
@@ -52,7 +60,9 @@ public final class AdminKycDtos {
         public static SubmissionDetail from(User user) {
             User reviewer = user.getKycReviewedBy();
             return new SubmissionDetail(user.getId(), user.getRole(), user.getFullName(), user.getPhone(), user.getEmail(),
-                    user.getKycIdNumber(), user.getKycStatus(), user.getKycFrontKey(), user.getKycBackKey(),
+                    user.getKycIdNumber(), user.getKycDateOfBirth(), user.getKycStatus(),
+                    user.getKycFaceAttempts(), user.getKycLastFaceSimilarity(),
+                    user.getKycFrontKey(), user.getKycBackKey(),
                     user.getKycSelfieKey(), user.getKycNote(),
                     reviewer == null ? null : reviewer.getId(),
                     reviewer == null ? null : reviewer.getFullName(),

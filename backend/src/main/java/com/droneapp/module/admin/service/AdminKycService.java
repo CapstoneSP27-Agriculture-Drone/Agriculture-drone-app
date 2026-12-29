@@ -40,7 +40,7 @@ public class AdminKycService {
     @Transactional(readOnly = true)
     public AdminPartnerDtos.PageResponse<AdminKycDtos.SubmissionRow> list(
             KycStatus status, String search, int page, int size) {
-        if (status == KycStatus.UNSUBMITTED) {
+        if (status == KycStatus.UNSUBMITTED || status == KycStatus.RETRY_REQUIRED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_KYC_STATUS",
                     "Chỉ lọc được theo PENDING, APPROVED hoặc REJECTED.");
         }
@@ -82,7 +82,7 @@ public class AdminKycService {
     }
 
     private static void requireSubmitted(User user) {
-        if (user.getKycStatus() == KycStatus.UNSUBMITTED) {
+        if (user.getKycStatus() == KycStatus.UNSUBMITTED || user.getKycStatus() == KycStatus.RETRY_REQUIRED) {
             throw new ApiException(HttpStatus.CONFLICT, "KYC_NOT_SUBMITTED", "Người dùng chưa gửi hồ sơ KYC.");
         }
     }

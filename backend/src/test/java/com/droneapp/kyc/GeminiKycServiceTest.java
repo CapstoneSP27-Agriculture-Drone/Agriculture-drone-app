@@ -131,12 +131,36 @@ class GeminiKycServiceTest {
 
         assertThat(lastApiKeyHeader.get()).isEqualTo("test-gemini-key");
         assertThat(lastRequestBody.get()).contains("\"responseMimeType\":\"application/json\"");
+        assertThat(lastRequestBody.get()).contains("\"responseSchema\"");
         assertThat(lastRequestBody.get()).contains("DRONE_REG");
         assertThat(result.isValidFormat()).isTrue();
         assertThat(result.ocrConfidence()).isEqualTo(96.4);
         assertThat(result.documentNumber()).isEqualTo("VN-UAV-2026-0089");
         assertThat(result.droneModel()).isEqualTo("DJI Agras T50");
         assertThat(result.trackingDeviceId()).isEqualTo("TRK-889922");
+
+        // Kiểm tra CCCD mặt trước: chuẩn hóa ngày sinh DD/MM/YYYY -> YYYY-MM-DD, sửa O->0 và giữ dấu tiếng Việt
+        nextCandidateJson.set("""
+                {
+                  "is_valid_format": true,
+                  "validation_error": null,
+                  "ocr_confidence": 97.0,
+                  "document_number": "092O98001234",
+                  "full_name": "  Họ và tên: nguyễn văn đức ",
+                  "date_of_birth": "15/05/1995",
+                  "issue_date": null,
+                  "expiry_date": "15/05/2035",
+                  "drone_model": null,
+                  "tracking_device_id": null,
+                  "permit_area_description": null
+                }
+                """);
+        var cccd = service.extractDocumentData(
+                "cccd-bytes".getBytes(StandardCharsets.UTF_8), "image/jpeg", KycDocType.CCCD_FRONT);
+        assertThat(cccd.documentNumber()).isEqualTo("092098001234");
+        assertThat(cccd.fullName()).isEqualTo("NGUYỄN VĂN ĐỨC");
+        assertThat(cccd.dateOfBirth()).isEqualTo("1995-05-15");
+        assertThat(cccd.expiryDate()).isEqualTo("2035-05-15");
     }
 
     @Test

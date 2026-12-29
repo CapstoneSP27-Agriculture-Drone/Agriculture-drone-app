@@ -9,11 +9,13 @@ import com.droneapp.module.iam.entity.AuditLog;
 import com.droneapp.module.iam.entity.Notification;
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.KycStatus;
+import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.JwtUserProvisioningService;
 import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.partner.controller.PartnerController;
 import com.droneapp.module.partner.controller.PartnerRegistrationController;
 import com.droneapp.module.partner.entity.Drone;
@@ -58,6 +60,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -195,6 +198,13 @@ abstract class FlowTestSupport {
         }
 
         @Bean
+        GeminiKycService geminiKycService() {
+            var gemini = mock(GeminiKycService.class);
+            when(gemini.isConfigured()).thenReturn(false);
+            return gemini;
+        }
+
+        @Bean
         ObjectStorage objectStorage(InMemoryStore store) {
             return new ObjectStorage() {
                 @Override
@@ -248,6 +258,35 @@ abstract class FlowTestSupport {
                 store.users.put(u.getId(), u);
                 return u;
             });
+            when(repo.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenAnswer(inv -> {
+                        UUID id = inv.getArgument(0);
+                        String fullName = inv.getArgument(1);
+                        String phone = inv.getArgument(2);
+                        String email = inv.getArgument(3);
+                        Role role = Role.valueOf(inv.getArgument(4));
+                        KycStatus kycStatus = KycStatus.valueOf(inv.getArgument(5));
+                        String kycNote = inv.getArgument(6);
+                        Instant kycReviewedAt = inv.getArgument(8);
+                        Instant now = inv.getArgument(9);
+                        if (store.users.containsKey(id)) {
+                            return 0;
+                        }
+                        boolean dupEmail = email != null && store.users.values().stream()
+                                .anyMatch(u -> u.getDeletedAt() == null && email.equalsIgnoreCase(u.getEmail()));
+                        boolean dupPhone = phone != null && store.users.values().stream()
+                                .anyMatch(u -> u.getDeletedAt() == null && phone.equals(u.getPhone()));
+                        if (dupEmail || dupPhone) {
+                            return 0;
+                        }
+                        User created = new User(id, role, fullName, phone, email, now);
+                        created.recordLogin(now);
+                        if (kycStatus == KycStatus.APPROVED) {
+                            created.approveKyc(created, kycNote, kycReviewedAt != null ? kycReviewedAt : now);
+                        }
+                        store.users.put(id, created);
+                        return 1;
+                    });
             when(repo.findByPhoneAndDeletedAtIsNull(anyString())).thenAnswer(inv -> {
                 String p = inv.getArgument(0);
                 return store.users.values().stream()
@@ -269,6 +308,18 @@ abstract class FlowTestSupport {
                                 u.getDeletedAt() == null
                                         && !u.getId().equals(excludedId)
                                         && u.getKycStatus() != excludedStatus
+                                        && u.getKycIdNumber() != null
+                                        && u.getKycIdNumber().equalsIgnoreCase(idNo));
+                    });
+            when(repo.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(anyString(), any(), any()))
+                    .thenAnswer(inv -> {
+                        String idNo = inv.getArgument(0);
+                        UUID excludedId = inv.getArgument(1);
+                        Collection<KycStatus> statuses = inv.getArgument(2);
+                        return store.users.values().stream().anyMatch(u ->
+                                u.getDeletedAt() == null
+                                        && !u.getId().equals(excludedId)
+                                        && statuses.contains(u.getKycStatus())
                                         && u.getKycIdNumber() != null
                                         && u.getKycIdNumber().equalsIgnoreCase(idNo));
                     });
