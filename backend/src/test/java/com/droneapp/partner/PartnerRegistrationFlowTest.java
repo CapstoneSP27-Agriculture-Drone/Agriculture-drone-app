@@ -267,16 +267,17 @@ class PartnerRegistrationFlowTest {
         assertThat(submitted.serviceAreaGeojson()).isNotBlank();
         assertThat(submitted.serviceAreaGeojson()).startsWith("{\"type\":\"Polygon\",\"coordinates\":[[");
         assertThat(submitted.eligibleForOrders()).isFalse();
-        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+        // Chưa được Admin duyệt thì vẫn giữ nguyên role FARMER
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
 
         // Bước 3: Thêm drone >= 2 kg với giấy phép EQUIPMENT_CONTROL -> SUBMITTED
-        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
+        var partnerActor = new Actor(applicant.getId(), Role.FARMER);
         var addedDrone = partnerService.addDrone(partnerActor, validDroneRequest(
                 "SN-T50-001", "VN-UAV-001", new BigDecimal("92.5"), TODAY.plusYears(1), regDocKey));
         assertThat(addedDrone.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(addedDrone.reviewStatus()).isEqualTo(VerificationStatus.PENDING);
 
-        // Bước 6a: Admin duyệt hồ sơ đối tác -> Partner ACTIVE, ghi AuditLog
+        // Bước 6a: Admin duyệt hồ sơ đối tác -> Partner ACTIVE, nâng role lên PARTNER, ghi AuditLog
         var adminActor = new Actor(admin.getId(), Role.ADMIN);
         var approvedPartner = adminPartnerService.reviewPartner(
                 adminActor, applicant.getId(),
@@ -284,6 +285,7 @@ class PartnerRegistrationFlowTest {
                 "127.0.0.1");
         assertThat(approvedPartner.stateLabel()).isEqualTo("ACTIVE");
         assertThat(approvedPartner.eligibleForOrders()).isFalse(); // chưa có drone APPROVED
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
 
         // Bước 6b: Admin duyệt drone -> Drone APPROVED, Partner sẵn sàng nhận đơn
         var approvedDrone = adminPartnerService.reviewDrone(
@@ -363,14 +365,16 @@ class PartnerRegistrationFlowTest {
                 "127.0.0.1");
         assertThat(rejected.stateLabel()).isEqualTo("DOC_REJECTED");
         assertThat(rejected.verificationNote()).isEqualTo("Ảnh bằng lái bị mờ");
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
 
         // Đối tác cập nhật ảnh mới và gửi lại -> SUBMITTED, xóa ghi chú từ chối cũ
         String newLicenseKey = putPrivateKyc(applicant.getId());
         var resubmitted = partnerService.submitFlightProfile(
-                new Actor(applicant.getId(), Role.PARTNER),
+                new Actor(applicant.getId(), Role.FARMER),
                 validProfileRequest(LocalDate.of(1996, 3, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), newLicenseKey));
         assertThat(resubmitted.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(resubmitted.verificationNote()).isNull();
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
     }
 
     @Test

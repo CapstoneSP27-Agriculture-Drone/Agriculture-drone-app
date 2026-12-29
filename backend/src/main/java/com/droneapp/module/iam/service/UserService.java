@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,7 +53,7 @@ public class UserService {
     @Autowired
     public UserService(UserRepository users, PartnerProfileRepository partners,
                        ObjectStorage storage, Clock clock,
-                       GeminiKycService geminiKyc, AuditLogRepository auditLogs) {
+                       @Nullable GeminiKycService geminiKyc, @Nullable AuditLogRepository auditLogs) {
         this.users = users;
         this.partners = partners;
         this.storage = storage;

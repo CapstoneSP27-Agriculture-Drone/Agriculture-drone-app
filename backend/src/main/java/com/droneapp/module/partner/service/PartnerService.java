@@ -170,9 +170,7 @@ public class PartnerService {
         );
         partners.save(profile);
 
-        if (user.getRole() == Role.FARMER) {
-            user.changeRole(Role.PARTNER);
-        }
+        // Giữ nguyên role FARMER khi mới nộp hồ sơ bay; chỉ nâng lên PARTNER khi Admin duyệt hồ sơ.
 
         PartnerDocument licenseDoc = documents
                 .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(

@@ -104,7 +104,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     }
 
     @Test
-    @DisplayName("TC-201: KYC-approved user registers flight profile -> 201 SUBMITTED and promoted to PARTNER")
+    @DisplayName("TC-201: KYC-approved user registers flight profile -> 201 SUBMITTED and stays FARMER until approved")
     void tc201_registerFlightProfileSucceeds() throws Exception {
         UUID userId = UUID.randomUUID();
         String userBearer = bearerFor(userId, "partner1@gmail.com", null);
@@ -120,6 +120,10 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                 .andExpect(jsonPath("$.registered").value(true))
                 .andExpect(jsonPath("$.stateLabel").value("SUBMITTED"))
                 .andExpect(jsonPath("$.eligibleForOrders").value(false));
+
+        mvc.perform(get("/api/v1/users/me").header("Authorization", userBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("FARMER"));
     }
 
     @Test
@@ -198,7 +202,11 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stateLabel").value("APPROVED"));
 
-        // Partner checks /partner/me -> eligibleForOrders = true
+        // Partner checks /users/me -> promoted to PARTNER, and /partner/me -> eligibleForOrders = true
+        mvc.perform(get("/api/v1/users/me").header("Authorization", userBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("PARTNER"));
+
         mvc.perform(get("/api/v1/partner/me").header("Authorization", userBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stateLabel").value("ACTIVE"))
@@ -221,6 +229,12 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(flightProfileJson(licenseKey, "1995-05-20", "EQUIPMENT_CONTROL", "2028-12-31")))
                 .andExpect(status().isCreated());
+
+        mvc.perform(post("/api/v1/admin/partners/" + userId + "/review")
+                        .header("Authorization", adminBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVED\",\"reason\":\"OK\"}"))
+                .andExpect(status().isOk());
 
         mvc.perform(put("/api/v1/partner/profile")
                         .header("Authorization", userBearer)
@@ -270,11 +284,11 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                 .andExpect(jsonPath("$.stateLabel").value("DOC_REJECTED"))
                 .andExpect(jsonPath("$.verificationNote").value("Ảnh bằng lái bị lóa"));
 
-        mvc.perform(put("/api/v1/partner/profile")
+        mvc.perform(post("/api/v1/partner-registration")
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(flightProfileJson(licenseKey, "1995-05-20", "EQUIPMENT_CONTROL", "2028-12-31")))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.stateLabel").value("SUBMITTED"));
     }
 
