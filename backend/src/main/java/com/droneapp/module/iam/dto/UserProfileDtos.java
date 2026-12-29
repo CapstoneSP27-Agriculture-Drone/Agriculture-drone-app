@@ -23,4 +23,10 @@ public final class UserProfileDtos {
             @Size(max = 500, message = "Địa chỉ liên hệ tối đa 500 ký tự.")
             String addressText
     ) { }
+
+    public record PushTokenRequest(
+            @NotBlank(message = "Push token không được để trống.")
+            @Size(max = 500, message = "Push token tối đa 500 ký tự.")
+            String expoPushToken
+    ) { }
 }

@@ -240,6 +240,10 @@ public final class GeoPolygonMath {
         return sum;
     }
 
+    public static double distanceKm(double lat1, double lng1, double lat2, double lng2) {
+        return distanceMeters(new Point(lat1, lng1), new Point(lat2, lng2)) / 1000.0;
+    }
+
     private static double distanceMeters(Point a, Point b) {
         double dLat = Math.toRadians(b.lat() - a.lat());
         double dLng = Math.toRadians(b.lng() - a.lng());

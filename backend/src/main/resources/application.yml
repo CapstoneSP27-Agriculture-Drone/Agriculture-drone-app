@@ -91,3 +91,10 @@ agridrone:
     model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     timeout: ${GEMINI_TIMEOUT:30s}
+  payment:
+    provider: ${PAYMENT_PROVIDER:mock}
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-webhook-secret}
+    checkout-base-url: ${PAYMENT_CHECKOUT_BASE_URL:https://sandbox.agridrone.vn/pay}
+  push:
+    expo-enabled: ${EXPO_PUSH_ENABLED:false}
+    expo-url: ${EXPO_PUSH_URL:https://exp.host/--/api/v2/push/send}

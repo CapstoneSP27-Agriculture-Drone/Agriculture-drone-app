@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +17,16 @@ public interface PartnerProfileRepository extends JpaRepository<PartnerProfile, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PartnerProfile p where p.userId = :id")
     Optional<PartnerProfile> lockById(UUID id);
+
+    @Query("""
+            select p from PartnerProfile p join fetch p.user u
+            where p.deletedAt is null
+              and p.verificationStatus = com.droneapp.module.partner.enums.VerificationStatus.APPROVED
+              and p.operationalStatus = com.droneapp.module.partner.enums.OperationalStatus.ACTIVE
+              and u.deletedAt is null
+              and u.status = com.droneapp.module.iam.enums.AccountStatus.ACTIVE
+            """)
+    List<PartnerProfile> findApprovedActivePartners();
 
     Page<PartnerProfile> findByDeletedAtIsNullOrderByCreatedAtDesc(Pageable pageable);
 
