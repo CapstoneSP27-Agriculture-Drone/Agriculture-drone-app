@@ -9,8 +9,10 @@ All authenticated endpoints require `Authorization: Bearer <supabase_access_toke
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/users/me` | Auth | — | `UserResponse` |
 | `PATCH` | `/users/me` | Auth | `UpdateProfileRequest` (`fullName`, `phone?`, `email?`, `avatarUrl?`, `province?`, `addressText?`) | `UserResponse` |
-| `PUT` | `/users/me/kyc` | Auth | `SubmitKycRequest` (`fullName`, `idNumber`, `idFrontKey`, `idBackKey`, `selfieKey`) | `UserResponse` |
+| `PUT` | `/users/me/kyc` | Auth | `SubmitKycRequest` (`fullName`, `idNumber`, `idFrontKey`, `idBackKey`, `selfieKey`) | `UserResponse` (`kycStatus`: `UNSUBMITTED\|RETRY_REQUIRED\|PENDING\|APPROVED\|REJECTED`, `kycFaceAttempts`, `kycMaxFaceAttempts=3`, `kycRemainingFaceAttempts`, `kycDateOfBirth`). Errors: `422 KYC_FIELD_MISMATCH` / `KYC_DOCUMENT_UNREADABLE` (with `fieldErrors`, no retry consumed), `400 NEW_SELFIE_REQUIRED`, `409 KYC_PENDING_MANUAL_REVIEW`, `409 DUPLICATE_ID_NUMBER` |
 | `PUT` | `/users/me/push-token` | Auth | `{ expoPushToken: string }` (max 500) | `204 No Content` |
+| `POST` | `/kyc/ai/extract-document` | Auth | `{ storageKey, expectedDocType }` | `OcrDocumentResult` (includes `date_of_birth`, normalized `YYYY-MM-DD`) |
+| `POST` | `/kyc/ai/compare-faces` | Auth | `{ cccdFrontKey, selfieKey }` | `FaceCompareResult` |
 
 ## Uploads & Supabase Storage
 

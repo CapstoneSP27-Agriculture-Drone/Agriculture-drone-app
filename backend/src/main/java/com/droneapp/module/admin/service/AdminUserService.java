@@ -83,7 +83,7 @@ public class AdminUserService {
     public UserResponse reviewKyc(UUID adminId, UUID targetUserId, KycDtos.AdminKycReviewRequest request, String ipAddress) {
         User admin = users.findById(Objects.requireNonNull(adminId)).orElseThrow(UserService::notFound);
         User target = users.lockById(Objects.requireNonNull(targetUserId)).orElseThrow(UserService::notFound);
-        if (target.getKycStatus() == KycStatus.UNSUBMITTED) {
+        if (target.getKycStatus() == KycStatus.UNSUBMITTED || target.getKycStatus() == KycStatus.RETRY_REQUIRED) {
             throw new ApiException(HttpStatus.CONFLICT, "KYC_NOT_SUBMITTED", "Người dùng chưa gửi hồ sơ KYC.");
         }
 

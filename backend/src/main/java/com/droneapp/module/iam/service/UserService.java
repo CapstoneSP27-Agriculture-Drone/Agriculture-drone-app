@@ -10,7 +10,9 @@ import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.kyc.enums.KycDocType;
 import com.droneapp.module.kyc.service.GeminiKycService;
+import com.droneapp.module.kyc.service.KycFieldMatcher;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.PartnerType;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
@@ -29,7 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -37,6 +43,8 @@ import java.util.UUID;
 public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
     public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 85.0;
+    public static final int MAX_FACE_VERIFY_ATTEMPTS = 3;
+    public static final List<KycStatus> LOCKED_ID_NUMBER_STATUSES = List.of(KycStatus.PENDING, KycStatus.APPROVED);
 
     private final UserRepository users;
     private final PartnerProfileRepository partners;
@@ -156,10 +164,31 @@ public class UserService {
         if (!user.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản đã bị khóa.");
         }
+        if (user.getKycStatus() == KycStatus.PENDING) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "KYC_PENDING_MANUAL_REVIEW",
+                    "Hồ sơ của bạn đang chờ quản trị viên duyệt thủ công. Vui lòng chờ kết quả."
+            );
+        }
 
+        String fullName = request.fullName().strip();
         String idNo = request.idNumber().strip();
-        boolean duplicateId = users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(
-                idNo, userId, KycStatus.REJECTED);
+        String frontKey = request.idFrontKey().strip();
+        String backKey = request.idBackKey().strip();
+        String selfieKey = request.selfieKey().strip();
+
+        if (user.isKycApproved()
+                && user.getKycIdNumber() != null
+                && !user.getKycIdNumber().equalsIgnoreCase(idNo)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "KYC_ID_NUMBER_MISMATCH",
+                    "Số CCCD không khớp với số CCCD đã được xác thực của tài khoản này."
+            );
+        }
+        boolean duplicateId = users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                idNo, userId, LOCKED_ID_NUMBER_STATUSES);
         if (duplicateId) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
@@ -168,66 +197,180 @@ public class UserService {
             );
         }
 
-        validateKycKey(userId, request.idFrontKey(), "Ảnh mặt trước CCCD không hợp lệ.");
-        validateKycKey(userId, request.idBackKey(), "Ảnh mặt sau CCCD không hợp lệ.");
-        validateKycKey(userId, request.selfieKey(), "Ảnh chân dung xác thực không hợp lệ.");
+        validateKycKey(userId, frontKey, "Ảnh mặt trước CCCD không hợp lệ.");
+        validateKycKey(userId, backKey, "Ảnh mặt sau CCCD không hợp lệ.");
+        validateKycKey(userId, selfieKey, "Ảnh chân dung xác thực không hợp lệ.");
+
+        // Chống double-submit cùng ảnh selfie vừa thất bại (tránh trừ sai lượt thử của người dùng)
+        if (user.getKycStatus() == KycStatus.RETRY_REQUIRED
+                && selfieKey.equals(user.getKycLastFailedSelfieKey())
+                && frontKey.equals(user.getKycLastFailedFrontKey())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "NEW_SELFIE_REQUIRED",
+                    "Vui lòng chụp ảnh chân dung mới rõ mặt hơn trước khi thử lại."
+            );
+        }
 
         Instant now = clock.instant();
-        user.submitKyc(
-                request.fullName(),
-                idNo,
-                request.idFrontKey(),
-                request.idBackKey(),
-                request.selfieKey(),
-                now
-        );
 
-        tryAutoApproveWithGeminiAi(user, request.idFrontKey(), request.selfieKey(), now);
+        // Fallback khi môi trường dev/test chưa cấu hình GEMINI_API_KEY: chuyển thẳng PENDING chờ Admin duyệt
+        if (geminiKyc == null || !geminiKyc.isConfigured()) {
+            user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
+            user.markPendingManualReview(null, now);
+            return toResponse(user);
+        }
+
+        var actor = new Actor(user.getId(), user.getRole());
+
+        // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt thử khuôn mặt nếu lệch)
+        LocalDate extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
+
+        // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie
+        // Lỗi kỹ thuật tạm thời (429/502/503) sẽ ném ApiException ra ngoài, không trừ lượt thử của user
+        var face = geminiKyc.compareFacesFromStorage(actor, frontKey, selfieKey);
+        log.info("kyc.ai submit-check userId={} isMatch={} similarity={} bothIdCard={} attemptsBefore={}",
+                user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard(), user.getKycFaceAttempts());
+
+        user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
+
+        if (face.isMatch()
+                && !face.isBothImgIDCard()
+                && face.similarity() >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
+            String note = String.format(Locale.US,
+                    "Hệ thống tự động duyệt (khớp khuôn mặt %.1f%%): %s",
+                    face.similarity(),
+                    face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
+            user.approveKyc(null, note, now);
+            recordKycAudit(
+                    user,
+                    "KYC_AI_AUTO_APPROVED",
+                    "{\"kycStatus\":\"CHECKING\"}",
+                    String.format(Locale.US, "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}", face.similarity()),
+                    note,
+                    now
+            );
+            return toResponse(user);
+        }
+
+        String failReason = face.isBothImgIDCard()
+                ? "Cả hai ảnh đều là ảnh thẻ CCCD, vui lòng chụp ảnh chân dung thật."
+                : (face.reason() == null || face.reason().isBlank()
+                        ? "Khuôn mặt trên ảnh chân dung chưa khớp với ảnh CCCD."
+                        : face.reason().strip());
+
+        boolean escalated = user.recordFaceVerifyFailure(
+                MAX_FACE_VERIFY_ATTEMPTS, frontKey, selfieKey, face.similarity(), failReason, now);
+
+        if (escalated) {
+            log.info("kyc.ai escalated-manual-review userId={} attempts={} similarity={}",
+                    user.getId(), user.getKycFaceAttempts(), face.similarity());
+            recordKycAudit(
+                    user,
+                    "KYC_ESCALATED_MANUAL_REVIEW",
+                    "{\"kycStatus\":\"RETRY_REQUIRED\"}",
+                    String.format(Locale.US,
+                            "{\"kycStatus\":\"PENDING\",\"attempts\":%d,\"similarity\":%.1f}",
+                            user.getKycFaceAttempts(), face.similarity()),
+                    user.getKycNote(),
+                    now
+            );
+        } else {
+            log.info("kyc.ai face-retry-required userId={} attempts={}/{} similarity={}",
+                    user.getId(), user.getKycFaceAttempts(), MAX_FACE_VERIFY_ATTEMPTS, face.similarity());
+            recordKycAudit(
+                    user,
+                    "KYC_FACE_VERIFY_FAILED",
+                    "{\"kycStatus\":\"RETRY_REQUIRED\"}",
+                    String.format(Locale.US,
+                            "{\"kycStatus\":\"RETRY_REQUIRED\",\"attempts\":%d,\"similarity\":%.1f}",
+                            user.getKycFaceAttempts(), face.similarity()),
+                    user.getKycNote(),
+                    now
+            );
+        }
+
         return toResponse(user);
     }
 
-    private void tryAutoApproveWithGeminiAi(User user, String idFrontKey, String selfieKey, Instant now) {
-        if (geminiKyc == null || !geminiKyc.isConfigured()) {
+    private LocalDate verifyCccdFrontFields(Actor actor, String frontKey, String fullName, String idNo) {
+        var ocr = geminiKyc.extractDocumentFromStorage(actor, frontKey, KycDocType.CCCD_FRONT);
+        if (ocr == null) {
+            return null;
+        }
+        if (!ocr.isValidFormat()) {
+            String reason = ocr.validationError() != null && !ocr.validationError().isBlank()
+                    ? ocr.validationError().strip()
+                    : "Ảnh mặt trước CCCD bị mờ, lóa hoặc không hợp lệ. Vui lòng chụp lại rõ nét.";
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "KYC_DOCUMENT_UNREADABLE",
+                    reason,
+                    Map.of("idFrontKey", reason)
+            );
+        }
+
+        var nameMatch = KycFieldMatcher.matchFullName(fullName, ocr.fullName());
+        var idMatch = KycFieldMatcher.matchIdNumber(idNo, ocr.documentNumber());
+
+        Map<String, String> unreadableErrors = new LinkedHashMap<>();
+        if (nameMatch.level() == KycFieldMatcher.MatchLevel.UNREADABLE) {
+            unreadableErrors.put("fullName", nameMatch.detail());
+        }
+        if (idMatch.level() == KycFieldMatcher.MatchLevel.UNREADABLE) {
+            unreadableErrors.put("idNumber", idMatch.detail());
+        }
+        if (!unreadableErrors.isEmpty()) {
+            unreadableErrors.putIfAbsent("idFrontKey",
+                    "Ảnh CCCD mặt trước chưa đủ rõ để đọc Họ tên và Số CCCD. Vui lòng chụp lại.");
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "KYC_DOCUMENT_UNREADABLE",
+                    "Ảnh CCCD mặt trước bị mờ, không đọc được đầy đủ Họ tên hoặc Số CCCD. Vui lòng chụp lại rõ nét hơn.",
+                    unreadableErrors
+            );
+        }
+
+        Map<String, String> mismatchErrors = new LinkedHashMap<>();
+        if (!nameMatch.isAccepted()) {
+            mismatchErrors.put("fullName", nameMatch.detail());
+        }
+        if (!idMatch.isAccepted()) {
+            mismatchErrors.put("idNumber", idMatch.detail());
+        }
+        if (!mismatchErrors.isEmpty()) {
+            String summary = String.join(" ", mismatchErrors.values());
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "KYC_FIELD_MISMATCH",
+                    summary,
+                    mismatchErrors
+            );
+        }
+
+        if (nameMatch.level() == KycFieldMatcher.MatchLevel.SOFT_MATCH) {
+            log.info("kyc.ai soft-name-match userId={} user='{}' ocr='{}'",
+                    actor.userId(), nameMatch.normalizedUser(), nameMatch.normalizedOcr());
+        }
+        return KycFieldMatcher.parseIsoDateSafe(ocr.dateOfBirth());
+    }
+
+    private void recordKycAudit(User user, String action, String oldState, String newState, String note, Instant now) {
+        if (auditLogs == null) {
             return;
         }
-        try {
-            var actor = new Actor(user.getId(), user.getRole());
-            var face = geminiKyc.compareFacesFromStorage(actor, idFrontKey, selfieKey);
-            log.info("kyc.ai submit-check userId={} isMatch={} similarity={} bothIdCard={}",
-                    user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard());
-
-            if (face.isMatch()
-                    && !face.isBothImgIDCard()
-                    && face.similarity() >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
-                String note = String.format(Locale.US,
-                        "AI tự động duyệt (khớp khuôn mặt %.1f%%): %s",
-                        face.similarity(),
-                        face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
-                user.approveKyc(null, note, now);
-                if (auditLogs != null) {
-                    auditLogs.save(new AuditLog(
-                            null,
-                            ActorType.SYSTEM,
-                            "KYC_AI_AUTO_APPROVED",
-                            "USER_KYC",
-                            user.getId(),
-                            "{\"kycStatus\":\"PENDING\"}",
-                            String.format(Locale.US,
-                                    "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}",
-                                    face.similarity()),
-                            note,
-                            null,
-                            now
-                    ));
-                }
-            } else {
-                log.info("kyc.ai manual-review-needed userId={} isMatch={} similarity={} bothIdCard={} reason={}",
-                        user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard(), face.reason());
-            }
-        } catch (RuntimeException ex) {
-            log.warn("kyc.ai auto-approve fallback to manual review userId={} reason={}",
-                    user.getId(), ex.getMessage());
-        }
+        auditLogs.save(new AuditLog(
+                null,
+                ActorType.SYSTEM,
+                action,
+                "USER_KYC",
+                user.getId(),
+                oldState,
+                newState,
+                note,
+                null,
+                now
+        ));
     }
 
     private void validateKycKey(UUID ownerId, String rawKey, String errorMessage) {

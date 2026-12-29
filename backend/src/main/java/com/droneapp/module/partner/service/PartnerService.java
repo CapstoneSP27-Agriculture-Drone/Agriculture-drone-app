@@ -1,6 +1,7 @@
 package com.droneapp.module.partner.service;
 
 import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.UserService;
@@ -119,6 +120,8 @@ public class PartnerService {
                     "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC (CCCD & ảnh chân dung) trước khi đăng ký đối tác."
             );
         }
+
+        validatePartnerCccdConsistency(user, request.idNumber());
 
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
@@ -537,6 +540,31 @@ public class PartnerService {
             case REJECTED -> "DOC_REJECTED";
             case PENDING -> "SUBMITTED";
         };
+    }
+
+    private void validatePartnerCccdConsistency(User user, String submittedIdNumber) {
+        String verifiedId = user.getKycIdNumber() == null ? null : user.getKycIdNumber().strip();
+        String incomingId = submittedIdNumber == null || submittedIdNumber.isBlank()
+                ? null
+                : submittedIdNumber.strip();
+
+        if (incomingId != null && verifiedId != null && !verifiedId.equalsIgnoreCase(incomingId)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "KYC_ID_NUMBER_MISMATCH",
+                    "Số CCCD không khớp với hồ sơ KYC đã được duyệt của tài khoản."
+            );
+        }
+
+        String effectiveId = verifiedId != null ? verifiedId : incomingId;
+        if (effectiveId != null && users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                effectiveId, user.getId(), UserService.LOCKED_ID_NUMBER_STATUSES)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_ID_NUMBER",
+                    "Số CCCD này đã được đăng ký bởi một tài khoản khác."
+            );
+        }
     }
 
     private void validateFlightProfileInput(UUID userId, PartnerDtos.SubmitFlightProfileRequest req, LocalDate today) {

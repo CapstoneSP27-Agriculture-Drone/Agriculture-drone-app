@@ -5,6 +5,7 @@ import com.droneapp.module.admin.service.AdminPartnerService;
 import com.droneapp.module.iam.entity.AuditLog;
 import com.droneapp.module.iam.entity.Notification;
 import com.droneapp.module.iam.entity.User;
+import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
@@ -40,6 +41,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -100,6 +102,30 @@ class PartnerRegistrationFlowTest {
 
         when(users.findById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
         when(users.lockById(any())).thenAnswer(inv -> Optional.ofNullable(userStore.get(inv.<UUID>getArgument(0))));
+        when(users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    UUID excludeId = inv.getArgument(1);
+                    KycStatus excluded = inv.getArgument(2);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getDeletedAt() == null
+                                    && u.getKycIdNumber() != null
+                                    && u.getKycIdNumber().equalsIgnoreCase(idNo)
+                                    && u.getKycStatus() != excluded);
+                });
+        when(users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    UUID excludeId = inv.getArgument(1);
+                    Collection<KycStatus> statuses = inv.getArgument(2);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getDeletedAt() == null
+                                    && u.getKycIdNumber() != null
+                                    && u.getKycIdNumber().equalsIgnoreCase(idNo)
+                                    && statuses.contains(u.getKycStatus()));
+                });
 
         when(partners.findById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
         when(partners.lockById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
@@ -590,6 +616,112 @@ class PartnerRegistrationFlowTest {
         String key = StorageKeys.kycKey(ownerId, "image/jpeg");
         storage.put(ObjectStorage.Visibility.PRIVATE, key, new byte[]{1, 2, 3}, "image/jpeg");
         return key;
+    }
+
+    @Test
+    void sameUserFarmerWithApprovedKycCanUpgradeToPartnerWithOwnCccdAndRejectsMismatch() {
+        String ownCccd = "092098001234";
+        applicant.submitKyc("Nguyễn Văn A", ownCccd, putPrivateKyc(applicant.getId()),
+                putPrivateKyc(applicant.getId()), putPrivateKyc(applicant.getId()), FIXED_NOW);
+        applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
+
+        String licenseKey = putPrivateKyc(applicant.getId());
+        var reqWithOwnCccd = new PartnerDtos.SubmitFlightProfileRequest(
+                "Đội bay Mekong",
+                "0901234567",
+                LocalDate.of(1992, 5, 10),
+                "UAV-VN-2026-991",
+                LicenseClass.EQUIPMENT_CONTROL,
+                LocalDate.of(2025, 1, 1),
+                TODAY.plusYears(2),
+                licenseKey,
+                "Cục Tác chiến",
+                10.0452,
+                105.7469,
+                new BigDecimal("35.0"),
+                null,
+                "Cần Thơ",
+                "Ninh Kiều, Cần Thơ",
+                null,
+                null,
+                null,
+                ownCccd
+        );
+
+        // Cùng tài khoản Farmer -> nâng cấp sang Partner với chính CCCD của mình phải thành công
+        var registered = partnerService.submitFlightProfile(new Actor(applicant.getId(), Role.FARMER), reqWithOwnCccd);
+        assertThat(registered.registered()).isTrue();
+        assertThat(registered.stateLabel()).isEqualTo("SUBMITTED");
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+
+        // Cùng tài khoản nhưng gửi CCCD khác với CCCD đã duyệt -> 400 KYC_ID_NUMBER_MISMATCH
+        var reqWithDifferentCccd = new PartnerDtos.SubmitFlightProfileRequest(
+                "Đội bay Mekong",
+                "0901234567",
+                LocalDate.of(1992, 5, 10),
+                "UAV-VN-2026-991",
+                LicenseClass.EQUIPMENT_CONTROL,
+                LocalDate.of(2025, 1, 1),
+                TODAY.plusYears(2),
+                licenseKey,
+                "Cục Tác chiến",
+                10.0452,
+                105.7469,
+                new BigDecimal("35.0"),
+                null,
+                "Cần Thơ",
+                "Ninh Kiều, Cần Thơ",
+                null,
+                null,
+                null,
+                "092098009999"
+        );
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(
+                new Actor(applicant.getId(), Role.PARTNER), reqWithDifferentCccd))
+                .isInstanceOf(ApiException.class)
+                .extracting("code")
+                .isEqualTo("KYC_ID_NUMBER_MISMATCH");
+    }
+
+    @Test
+    void differentUserUsingExistingCccdIsBlockedWithDuplicateIdNumber() {
+        String userACccd = "092098001234";
+        applicant.submitKyc("Nguyễn Văn A", userACccd, putPrivateKyc(applicant.getId()),
+                putPrivateKyc(applicant.getId()), putPrivateKyc(applicant.getId()), FIXED_NOW);
+        applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
+
+        User userB = new User(UUID.randomUUID(), Role.FARMER, "Trần Văn B", "0907778889", "b@agridrone.vn", FIXED_NOW);
+        userB.approveKyc(admin, "KYC giả định chưa có số CCCD", FIXED_NOW);
+        userStore.put(userB.getId(), userB);
+
+        String licenseKeyB = putPrivateKyc(userB.getId());
+        var reqWithUserACccd = new PartnerDtos.SubmitFlightProfileRequest(
+                "Đội bay B",
+                "0907778889",
+                LocalDate.of(1993, 6, 15),
+                "UAV-VN-2026-992",
+                LicenseClass.EQUIPMENT_CONTROL,
+                LocalDate.of(2025, 1, 1),
+                TODAY.plusYears(2),
+                licenseKeyB,
+                "Cục Tác chiến",
+                10.0452,
+                105.7469,
+                new BigDecimal("25.0"),
+                null,
+                "Cần Thơ",
+                "Ô Môn, Cần Thơ",
+                null,
+                null,
+                null,
+                userACccd
+        );
+
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(
+                new Actor(userB.getId(), Role.FARMER), reqWithUserACccd))
+                .isInstanceOf(ApiException.class)
+                .extracting("code")
+                .isEqualTo("DUPLICATE_ID_NUMBER");
     }
 
     private static PartnerDtos.SubmitFlightProfileRequest validProfileRequest(

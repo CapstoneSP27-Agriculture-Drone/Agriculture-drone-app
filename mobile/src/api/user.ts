@@ -2,7 +2,7 @@ import { apiClient } from './client';
 
 export type UserRole = 'FARMER' | 'PARTNER' | 'PILOT' | 'ADMIN';
 export type AccountStatus = 'PENDING' | 'ACTIVE' | 'LOCKED';
-export type KycStatus = 'UNSUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+export type KycStatus = 'UNSUBMITTED' | 'RETRY_REQUIRED' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface UserResponse {
   id: string;
@@ -20,6 +20,10 @@ export interface UserResponse {
   kycSelfieKey: string | null;
   kycNote: string | null;
   kycReviewedAt: string | null;
+  kycFaceAttempts?: number;
+  kycMaxFaceAttempts?: number;
+  kycRemainingFaceAttempts?: number;
+  kycDateOfBirth?: string | null;
   province: string | null;
   addressText: string | null;
   createdAt: string;

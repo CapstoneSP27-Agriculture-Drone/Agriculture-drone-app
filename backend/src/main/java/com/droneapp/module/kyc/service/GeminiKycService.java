@@ -180,17 +180,23 @@ public class GeminiKycService {
                 Map.of("text", prompt),
                 inlineImagePart(fileBytes, mimeType)
         );
-        String rawJson = callGeminiJson(parts);
+        String rawJson = callGeminiJson(parts, buildOcrResponseSchema());
         try {
             KycAiDtos.OcrDocumentResult parsed = json.readValue(rawJson, KycAiDtos.OcrDocumentResult.class);
+            boolean isCccd = expectedDocType == KycDocType.CCCD_FRONT || expectedDocType == KycDocType.CCCD_BACK;
+            String normalizedDocNo = isCccd
+                    ? KycFieldMatcher.normalizeOcrIdNumber(parsed.documentNumber())
+                    : trimToNull(parsed.documentNumber());
+            String normalizedName = KycFieldMatcher.cleanOcrName(parsed.fullName());
             return new KycAiDtos.OcrDocumentResult(
                     parsed.isValidFormat(),
                     trimToNull(parsed.validationError()),
                     clampScore(parsed.ocrConfidence()),
-                    trimToNull(parsed.documentNumber()),
-                    trimToNull(parsed.fullName()),
-                    trimToNull(parsed.issueDate()),
-                    trimToNull(parsed.expiryDate()),
+                    normalizedDocNo,
+                    normalizedName,
+                    KycFieldMatcher.normalizeIsoDateString(parsed.dateOfBirth()),
+                    KycFieldMatcher.normalizeIsoDateString(parsed.issueDate()),
+                    KycFieldMatcher.normalizeIsoDateString(parsed.expiryDate()),
                     trimToNull(parsed.droneModel()),
                     trimToNull(parsed.trackingDeviceId()),
                     trimToNull(parsed.permitAreaDescription())
@@ -198,7 +204,7 @@ public class GeminiKycService {
         } catch (JsonProcessingException ex) {
             log.warn("gemini.ocr parse failed raw={}", rawJson);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_PARSE_ERROR",
-                    "Không thể đọc dữ liệu JSON từ Gemini OCR. Vui lòng thử chụp lại ảnh rõ hơn.");
+                    "Không thể đọc dữ liệu từ ảnh giấy tờ. Vui lòng chụp lại ảnh rõ nét hơn.");
         }
     }
 
@@ -222,7 +228,7 @@ public class GeminiKycService {
                 inlineImagePart(cccdFrontBytes, cccdMimeType),
                 inlineImagePart(selfieBytes, selfieMimeType)
         );
-        String rawJson = callGeminiJson(parts);
+        String rawJson = callGeminiJson(parts, buildFaceCompareResponseSchema());
         try {
             KycAiDtos.FaceCompareResult parsed = json.readValue(rawJson, KycAiDtos.FaceCompareResult.class);
             boolean match = parsed.isMatch() && !parsed.isBothImgIDCard();
@@ -237,17 +243,21 @@ public class GeminiKycService {
         } catch (JsonProcessingException ex) {
             log.warn("gemini.face parse failed raw={}", rawJson);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_PARSE_ERROR",
-                    "Không thể phân tích kết quả đối chiếu khuôn mặt từ Gemini AI.");
+                    "Không thể phân tích kết quả đối chiếu khuôn mặt từ hệ thống.");
         }
     }
 
-    private String callGeminiJson(List<Map<String, Object>> parts) {
+    private String callGeminiJson(List<Map<String, Object>> parts, Map<String, Object> responseSchema) {
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.put("temperature", 0.1);
+        if (responseSchema != null) {
+            generationConfig.put("responseSchema", responseSchema);
+        }
+
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("contents", List.of(Map.of("role", "user", "parts", parts)));
-        body.put("generationConfig", Map.of(
-                "responseMimeType", "application/json",
-                "temperature", 0.1
-        ));
+        body.put("generationConfig", generationConfig);
 
         String payload;
         try {
@@ -271,25 +281,25 @@ public class GeminiKycService {
         } catch (IOException ex) {
             log.error("gemini.request failed: {}", ex.toString());
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_SERVICE_UNAVAILABLE",
-                    "Không kết nối được tới dịch vụ Gemini AI. Vui lòng thử lại sau.");
+                    "Không kết nối được tới dịch vụ xác thực của hệ thống. Vui lòng thử lại sau.");
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_SERVICE_UNAVAILABLE",
-                    "Yêu cầu phân tích AI bị gián đoạn.");
+                    "Yêu cầu phân tích của hệ thống bị gián đoạn.");
         }
 
         if (response.statusCode() / 100 != 2) {
             log.error("gemini.request error status={} body={}", response.statusCode(), abbreviate(response.body(), 400));
             if (response.statusCode() == 429) {
                 throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
-                        "Hệ thống AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây.");
+                        "Hệ thống đang quá tải tạm thời. Vui lòng thử lại sau vài giây.");
             }
             if (response.statusCode() == 401 || response.statusCode() == 403) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_AUTH_FAILED",
                         "Khóa xác thực GEMINI_API_KEY chưa hợp lệ hoặc không có quyền truy cập model " + properties.model() + ".");
             }
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_SERVICE_FAILED",
-                    "Dịch vụ Gemini AI trả về lỗi (HTTP " + response.statusCode() + ").");
+                    "Dịch vụ xác thực hệ thống trả về lỗi (HTTP " + response.statusCode() + ").");
         }
 
         return extractCandidateJsonText(response.body());
@@ -306,7 +316,7 @@ public class GeminiKycService {
             String text = textNode.asText("");
             if (text.isBlank()) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_EMPTY_RESPONSE",
-                        "Gemini AI không trả về nội dung kết quả.");
+                        "Hệ thống không trả về nội dung kết quả.");
             }
             String cleaned = text.strip();
             if (cleaned.startsWith("```")) {
@@ -332,7 +342,7 @@ public class GeminiKycService {
         boolean isAdmin = actor.role() == Role.ADMIN && StorageKeys.isKycKey(key);
         if (!isOwner && !isAdmin) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN_KYC_DOCUMENT",
-                    "Bạn không có quyền chạy phân tích AI trên tài liệu không thuộc tài khoản của mình.");
+                    "Bạn không có quyền chạy phân tích hệ thống trên tài liệu không thuộc tài khoản của mình.");
         }
         return key;
     }
@@ -367,7 +377,7 @@ public class GeminiKycService {
                 actorId,
                 "{}",
                 newState,
-                flags.isEmpty() ? "AI kiểm tra đạt" : String.join(" | ", flags),
+                flags.isEmpty() ? "Hệ thống kiểm tra đạt" : String.join(" | ", flags),
                 null,
                 clock.instant()
         ));
@@ -390,7 +400,69 @@ public class GeminiKycService {
         );
     }
 
+    private static Map<String, Object> buildOcrResponseSchema() {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("is_valid_format", Map.of("type", "BOOLEAN"));
+        props.put("validation_error", Map.of("type", "STRING", "nullable", true));
+        props.put("ocr_confidence", Map.of("type", "NUMBER"));
+        props.put("document_number", Map.of("type", "STRING", "nullable", true));
+        props.put("full_name", Map.of("type", "STRING", "nullable", true));
+        props.put("date_of_birth", Map.of("type", "STRING", "nullable", true));
+        props.put("issue_date", Map.of("type", "STRING", "nullable", true));
+        props.put("expiry_date", Map.of("type", "STRING", "nullable", true));
+        props.put("drone_model", Map.of("type", "STRING", "nullable", true));
+        props.put("tracking_device_id", Map.of("type", "STRING", "nullable", true));
+        props.put("permit_area_description", Map.of("type", "STRING", "nullable", true));
+
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+        schema.put("properties", props);
+        schema.put("required", List.of(
+                "is_valid_format", "validation_error", "ocr_confidence",
+                "document_number", "full_name", "date_of_birth",
+                "issue_date", "expiry_date", "drone_model",
+                "tracking_device_id", "permit_area_description"));
+        return schema;
+    }
+
+    private static Map<String, Object> buildFaceCompareResponseSchema() {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("isMatch", Map.of("type", "BOOLEAN"));
+        props.put("similarity", Map.of("type", "NUMBER"));
+        props.put("isBothImgIDCard", Map.of("type", "BOOLEAN"));
+        props.put("reason", Map.of("type", "STRING"));
+
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+        schema.put("properties", props);
+        schema.put("required", List.of("isMatch", "similarity", "isBothImgIDCard", "reason"));
+        return schema;
+    }
+
     private static String buildExtractDocumentPrompt(KycDocType expectedDocType) {
+        String specificRules = switch (expectedDocType) {
+            case CCCD_FRONT -> """
+                    Quy tắc chuyên biệt cho CCCD mặt trước Việt Nam:
+                    - "full_name": Đọc chính xác dòng "Họ và tên / Full name" bằng chữ IN HOA CÓ ĐẦY ĐỦ DẤU TIẾNG VIỆT (giữ nguyên dấu sắc, huyền, hỏi, ngã, nặng và các chữ Ă, Â, Đ, Ê, Ô, Ơ, Ư). Nếu tên bị xuống 2 dòng thì nối lại bằng đúng 1 dấu cách. Tuyệt đối KHÔNG lấy nhãn tiêu đề, KHÔNG bỏ dấu, KHÔNG đảo thứ tự từ.
+                    - "document_number": Đọc chính xác dãy 12 chữ số ở mục "Số / No." (hoặc 9 chữ số với CMND cũ). Phân biệt cẩn thận số 0 với chữ O, số 1 với I/l, số 5 với S, số 8 với B. Chỉ trả chữ số, không kèm khoảng trắng.
+                    - "date_of_birth": Đọc mục "Ngày sinh / Date of birth" (in kiểu DD/MM/YYYY trên thẻ) và chuyển chính xác sang "YYYY-MM-DD" (tuyệt đối không nhầm giữa ngày và tháng).
+                    - "expiry_date": Đọc mục "Có giá trị đến / Date of expiry" (DD/MM/YYYY -> YYYY-MM-DD), trả null nếu không có.
+                    - Nếu mặt ảnh gửi lên thực chất là mặt sau CCCD, ảnh mờ không đọc rõ số CCCD hoặc họ tên, lóa sáng hay chụp lại màn hình -> đặt "is_valid_format": false và ghi rõ lý do vào "validation_error".
+                    - Nếu bất kỳ trường nào quá mờ không chắc chắn -> trả null cho trường đó, tuyệt đối không tự suy đoán.
+                    """;
+            case CCCD_BACK -> """
+                    Quy tắc chuyên biệt cho CCCD mặt sau Việt Nam:
+                    - Xác nhận đúng là mặt sau thẻ CCCD/CMND (có đặc điểm nhận dạng / ngày cấp / chip hoặc dãy MRZ 3 dòng). Nếu là mặt trước thì đặt "is_valid_format": false.
+                    - "issue_date": Đọc ngày cấp (DD/MM/YYYY -> YYYY-MM-DD), trả null nếu không đọc được.
+                    - "full_name", "date_of_birth", "document_number": có thể để null nếu mặt sau không in rõ.
+                    """;
+            default -> """
+                    Quy tắc trích xuất giấy tờ nghiệp vụ bay:
+                    - Đọc chính xác số giấy tờ ("document_number"), họ tên ("full_name" giữ đủ dấu tiếng Việt nếu có), ngày cấp ("issue_date") và ngày hết hạn ("expiry_date") chuyển từ DD/MM/YYYY sang "YYYY-MM-DD".
+                    - Nếu không có hoặc quá mờ không đọc được trường nào -> trả null, không tự bịa dữ liệu.
+                    """;
+        };
+
         return """
                 Bạn là chuyên gia thẩm định hồ sơ eKYC cho sàn dịch vụ Drone nông nghiệp tại Việt Nam.
                 Hãy kiểm tra kỹ ảnh giấy tờ đính kèm với loại giấy tờ kỳ vọng là: %s (%s).
@@ -399,21 +471,9 @@ public class GeminiKycService {
                 1. Kiểm tra xem ảnh có bị mờ, lóa sáng, mất góc, chụp màn hình lại, hoặc gửi SAI loại giấy tờ so với loại kỳ vọng "%s" hay không.
                    - Nếu không đạt: đặt "is_valid_format": false và ghi rõ lý do bằng tiếng Việt vào "validation_error".
                    - Nếu đạt: đặt "is_valid_format": true và "validation_error": null.
-                2. Trích xuất chính xác thông tin trên giấy tờ. Các ngày tháng phải chuẩn hóa về định dạng "YYYY-MM-DD" (nếu không có hoặc không đọc được thì trả về null).
-                3. Trả về DUY NHẤT 1 JSON object khớp chính xác schema sau (không kèm markdown hay chữ giải thích ngoài JSON):
-                {
-                  "is_valid_format": true,
-                  "validation_error": null,
-                  "ocr_confidence": 95.5,
-                  "document_number": "Số CCCD / Số bằng / Số đăng ký / Số phép bay hoặc null",
-                  "full_name": "Họ và tên hoặc null",
-                  "issue_date": "YYYY-MM-DD hoặc null",
-                  "expiry_date": "YYYY-MM-DD hoặc null",
-                  "drone_model": "Dòng máy bay (chỉ điền nếu là DRONE_REG, ngược lại null)",
-                  "tracking_device_id": "Mã thiết bị quản lý bay (chỉ điền nếu là DRONE_REG, ngược lại null)",
-                  "permit_area_description": "Khu vực cấp phép bay (chỉ điền nếu là FLIGHT_PERMIT, ngược lại null)"
-                }
-                """.formatted(expectedDocType.name(), expectedDocType.vietnameseLabel(), expectedDocType.name());
+                2. %s
+                3. Trả về DUY NHẤT 1 JSON object khớp schema quy định (không kèm markdown hay chữ giải thích ngoài JSON).
+                """.formatted(expectedDocType.name(), expectedDocType.vietnameseLabel(), expectedDocType.name(), specificRules);
     }
 
     private static String buildCompareFacesPrompt() {

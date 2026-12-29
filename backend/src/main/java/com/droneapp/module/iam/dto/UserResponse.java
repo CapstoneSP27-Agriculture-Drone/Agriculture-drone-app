@@ -5,9 +5,11 @@ import com.droneapp.module.iam.enums.AccountStatus;
 import com.droneapp.module.iam.enums.AppRole;
 import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
+import com.droneapp.module.iam.service.UserService;
 import com.droneapp.module.partner.enums.PartnerType;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 public record UserResponse(
@@ -26,11 +28,18 @@ public record UserResponse(
         String kycSelfieKey,
         String kycNote,
         Instant kycReviewedAt,
+        int kycFaceAttempts,
+        int kycMaxFaceAttempts,
+        int kycRemainingFaceAttempts,
+        LocalDate kycDateOfBirth,
         String province,
         String addressText,
         Instant createdAt) {
 
     public static UserResponse from(User user, PartnerType partnerType) {
+        int attempts = Math.max(0, user.getKycFaceAttempts());
+        int maxAttempts = UserService.MAX_FACE_VERIFY_ATTEMPTS;
+        int remaining = Math.max(0, maxAttempts - attempts);
         return new UserResponse(
                 user.getId(),
                 user.getFullName(),
@@ -47,6 +56,10 @@ public record UserResponse(
                 user.getKycSelfieKey(),
                 user.getKycNote(),
                 user.getKycReviewedAt(),
+                attempts,
+                maxAttempts,
+                remaining,
+                user.getKycDateOfBirth(),
                 user.getProvince(),
                 user.getAddressText(),
                 user.getCreatedAt());

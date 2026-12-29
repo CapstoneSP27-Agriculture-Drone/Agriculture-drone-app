@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +30,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     boolean existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(
             String kycIdNumber, UUID excludeUserId, KycStatus excludedStatus);
+
+    boolean existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+            String kycIdNumber, UUID excludeUserId, Collection<KycStatus> statuses);
 
     Page<User> findAllByOrderByCreatedAtDescIdAsc(Pageable pageable);
 

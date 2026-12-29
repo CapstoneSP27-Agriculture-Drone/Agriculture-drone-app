@@ -27,7 +27,10 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiError> business(ApiException ex, HttpServletRequest request) {
-        return response(ex.getStatus().value(), ex.getCode(), ex.getMessage(), request);
+        int status = ex.getStatus().value();
+        var body = new ApiError(Instant.now(), status, ex.getCode(), ex.getMessage(),
+                request.getRequestURI(), ex.getFieldErrors());
+        return ResponseEntity.status(status).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -15,7 +15,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** app_users — ID comes directly from Supabase auth.users.id (no @GeneratedValue). */
@@ -87,6 +90,21 @@ public class User {
     @Column(name = "kyc_reviewed_at")
     private Instant kycReviewedAt;
 
+    @Column(name = "kyc_face_attempts", nullable = false)
+    private int kycFaceAttempts = 0;
+
+    @Column(name = "kyc_last_failed_selfie_key", columnDefinition = "TEXT")
+    private String kycLastFailedSelfieKey;
+
+    @Column(name = "kyc_last_failed_front_key", columnDefinition = "TEXT")
+    private String kycLastFailedFrontKey;
+
+    @Column(name = "kyc_last_face_similarity", precision = 5, scale = 2)
+    private BigDecimal kycLastFaceSimilarity;
+
+    @Column(name = "kyc_date_of_birth")
+    private LocalDate kycDateOfBirth;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -132,6 +150,15 @@ public class User {
         this.updatedAt = now;
     }
     public void submitKyc(String fullName, String idNumber, String frontKey, String backKey, String selfieKey, Instant now) {
+        recordKycSubmissionDraft(fullName, idNumber, frontKey, backKey, selfieKey, null, now);
+        this.kycStatus = KycStatus.PENDING;
+        this.kycNote = null;
+        this.kycReviewedBy = null;
+        this.kycReviewedAt = null;
+    }
+
+    public void recordKycSubmissionDraft(String fullName, String idNumber, String frontKey,
+                                         String backKey, String selfieKey, LocalDate dateOfBirth, Instant now) {
         if (fullName != null && !fullName.isBlank()) {
             this.fullName = fullName.strip();
         }
@@ -139,24 +166,75 @@ public class User {
         this.kycFrontKey = frontKey.strip();
         this.kycBackKey = backKey.strip();
         this.kycSelfieKey = selfieKey.strip();
+        if (dateOfBirth != null) {
+            this.kycDateOfBirth = dateOfBirth;
+        }
+        this.updatedAt = now;
+    }
+
+    public void markPendingManualReview(String note, Instant now) {
         this.kycStatus = KycStatus.PENDING;
-        this.kycNote = null;
+        this.kycNote = normalize(note);
         this.kycReviewedBy = null;
         this.kycReviewedAt = null;
         this.updatedAt = now;
     }
+
+    /**
+     * Records a failed face-verification attempt.
+     * Keeps status as RETRY_REQUIRED for attempts below maxAttempts;
+     * escalates to PENDING (Admin manual review queue) once maxAttempts is reached.
+     *
+     * @return true if escalated to manual review (PENDING), false if user can still retry.
+     */
+    public boolean recordFaceVerifyFailure(int maxAttempts, String frontKey, String selfieKey,
+                                           double similarity, String reason, Instant now) {
+        this.kycFaceAttempts += 1;
+        this.kycLastFailedFrontKey = normalize(frontKey);
+        this.kycLastFailedSelfieKey = normalize(selfieKey);
+        this.kycLastFaceSimilarity = BigDecimal.valueOf(similarity).setScale(2, RoundingMode.HALF_UP);
+        this.kycReviewedBy = null;
+        this.kycReviewedAt = null;
+        this.updatedAt = now;
+
+        String cleanReason = normalize(reason);
+        if (this.kycFaceAttempts >= maxAttempts) {
+            this.kycStatus = KycStatus.PENDING;
+            this.kycNote = String.format(java.util.Locale.US,
+                    "Đã thử xác thực khuôn mặt %d/%d lần chưa khớp (lần cuối %.1f%%). Hồ sơ đã được chuyển Quản trị viên duyệt thủ công.%s",
+                    this.kycFaceAttempts, maxAttempts, similarity,
+                    cleanReason == null ? "" : " Lý do: " + cleanReason);
+            return true;
+        }
+
+        int remaining = maxAttempts - this.kycFaceAttempts;
+        this.kycStatus = KycStatus.RETRY_REQUIRED;
+        this.kycNote = String.format(java.util.Locale.US,
+                "Xác thực khuôn mặt chưa khớp (%.1f%%). Bạn còn %d lần thử.%s",
+                similarity, remaining,
+                cleanReason == null ? "" : " " + cleanReason);
+        return false;
+    }
+
     public void approveKyc(User admin, String note, Instant now) {
         this.kycStatus = KycStatus.APPROVED;
         this.kycNote = normalize(note);
         this.kycReviewedBy = admin;
         this.kycReviewedAt = now;
+        this.kycFaceAttempts = 0;
+        this.kycLastFailedFrontKey = null;
+        this.kycLastFailedSelfieKey = null;
         this.updatedAt = now;
     }
+
     public void rejectKyc(User admin, String reason, Instant now) {
         this.kycStatus = KycStatus.REJECTED;
         this.kycNote = normalize(reason);
         this.kycReviewedBy = admin;
         this.kycReviewedAt = now;
+        this.kycFaceAttempts = 0;
+        this.kycLastFailedFrontKey = null;
+        this.kycLastFailedSelfieKey = null;
         this.updatedAt = now;
     }
     public void updateExpoPushToken(String token, Instant now) { this.expoPushToken = normalize(token); this.updatedAt = now; }
@@ -186,6 +264,11 @@ public class User {
     public String getKycNote() { return kycNote; }
     public User getKycReviewedBy() { return kycReviewedBy; }
     public Instant getKycReviewedAt() { return kycReviewedAt; }
+    public int getKycFaceAttempts() { return kycFaceAttempts; }
+    public String getKycLastFailedSelfieKey() { return kycLastFailedSelfieKey; }
+    public String getKycLastFailedFrontKey() { return kycLastFailedFrontKey; }
+    public BigDecimal getKycLastFaceSimilarity() { return kycLastFaceSimilarity; }
+    public LocalDate getKycDateOfBirth() { return kycDateOfBirth; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
