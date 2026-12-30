@@ -44,6 +44,8 @@ abstract class AdminFlowTestBase {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
+        // AdminBootstrap must not send the real key from a local .env.test anywhere.
+        registry.add("supabase.service-role-key", () -> "");
     }
 
     static RequestPostProcessor as(UUID userId, String role) {
