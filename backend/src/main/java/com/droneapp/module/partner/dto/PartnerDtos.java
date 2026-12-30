@@ -103,8 +103,34 @@ public final class PartnerDtos {
             DroneCropType cropType,
             BigDecimal swathWidthM,
             BigDecimal productivityHaPerHour,
+            BigDecimal hoursPerHa,
             String state,
             String reviewNote
+    ) {
+        public CropCapabilityResponse(
+                DroneCropType cropType,
+                BigDecimal swathWidthM,
+                BigDecimal productivityHaPerHour,
+                String state,
+                String reviewNote
+        ) {
+            this(cropType, swathWidthM, productivityHaPerHour, null, state, reviewNote);
+        }
+    }
+
+    public record PendingRegistrationResponse(
+            String registrationNo,
+            LocalDate registrationExpiryDate,
+            String registrationDocKey,
+            String state,
+            String reviewNote
+    ) { }
+
+    public record DroneEligibilityResponse(
+            boolean eligible,
+            String code,
+            String message,
+            String reason
     ) { }
 
     public record SubmitDroneRequest(
@@ -120,7 +146,8 @@ public final class PartnerDtos {
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "9999.99") BigDecimal swathWidthM,
             @NotNull @DecimalMin(value = "0.1") @DecimalMax(value = "999999.99") BigDecimal productivityHaPerHour,
             @NotBlank @Size(max = 2000) String imageUrl,
-            @Valid List<CropCapabilityInput> crops
+            @Valid List<CropCapabilityInput> crops,
+            List<DroneCropType> cropTypes
     ) {
         public SubmitDroneRequest(
                 String brand,
@@ -138,7 +165,27 @@ public final class PartnerDtos {
         ) {
             this(brand, modelName, serialNumber, registrationNo, registrationExpiryDate,
                     registrationDocKey, nickname, maxTakeoffWeightKg, tankCapacityL,
-                    swathWidthM, productivityHaPerHour, imageUrl, null);
+                    swathWidthM, productivityHaPerHour, imageUrl, null, List.of(DroneCropType.RICE));
+        }
+
+        public SubmitDroneRequest(
+                String brand,
+                String modelName,
+                String serialNumber,
+                String registrationNo,
+                LocalDate registrationExpiryDate,
+                String registrationDocKey,
+                String nickname,
+                BigDecimal maxTakeoffWeightKg,
+                BigDecimal tankCapacityL,
+                BigDecimal swathWidthM,
+                BigDecimal productivityHaPerHour,
+                String imageUrl,
+                List<CropCapabilityInput> crops
+        ) {
+            this(brand, modelName, serialNumber, registrationNo, registrationExpiryDate,
+                    registrationDocKey, nickname, maxTakeoffWeightKg, tankCapacityL,
+                    swathWidthM, productivityHaPerHour, imageUrl, crops, null);
         }
     }
 
@@ -187,8 +234,10 @@ public final class PartnerDtos {
             DroneStatus status,
             VerificationStatus reviewStatus,
             String stateLabel,
+            String inactiveReason,
             String reviewNote,
             Instant reviewedAt,
+            PendingRegistrationResponse pendingRegistration,
             boolean expiringSoon,
             boolean expired,
             long daysUntilExpiry,

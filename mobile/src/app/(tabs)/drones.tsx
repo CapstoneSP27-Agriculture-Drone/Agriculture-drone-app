@@ -14,6 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  extractApiErrorMessage,
+  fetchDroneEligibility,
   fetchMyPartnerProfile,
   type DroneResponse,
 } from '../../api/partner';
@@ -28,9 +30,13 @@ import {
 } from '../../components/dashboard';
 import { AgriColors } from '../../constants/theme';
 import { useAuthSession } from '../../features/auth/useAuthSession';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 function droneStateVietnamese(drone: DroneResponse): string {
+  if (drone.inactiveReason === 'REGISTRATION_EXPIRED' || (drone.stateLabel === 'INACTIVE' && drone.expired)) {
+    return 'Hết giấy phép — cần nộp giấy đăng ký mới';
+  }
   switch (drone.stateLabel) {
     case 'APPROVED':
       return 'Thiết bị đã được phê duyệt';
@@ -105,20 +111,55 @@ export default function DronesTab() {
 
   const openDroneList = () => router.push('/partner/drone-list' as never);
 
-  // Tạm thời cho phép mở thẳng form thêm máy bay để test mà chưa cần nộp Hồ sơ bay trước
-  const openAddDrone = () => {
+  // Bước 1 -> 1.1 -> 1.2 [CHỐT 30/12]: Kiểm tra điều kiện KYC & Hồ sơ bay trước khi mở form thêm drone
+  const openAddDrone = async () => {
     if (!isAuthenticated) {
       router.push('/(auth)/login');
       return;
     }
-    router.push('/partner/drone-form' as never);
+    try {
+      const elig = await fetchDroneEligibility();
+      if (elig.eligible) {
+        router.push('/partner/drone-form' as never);
+        return;
+      }
+      if (elig.code === 'KYC_REQUIRED') {
+        const go = await confirm({
+          variant: 'warning',
+          title: 'Cần xác thực danh tính (KYC)',
+          message:
+            elig.message ||
+            'Bạn cần hoàn tất và được duyệt KYC (CCCD & ảnh chân dung) trước khi thêm máy bay.',
+          cancelText: 'Để sau',
+          confirmText: 'Xác thực KYC ngay',
+        });
+        if (go) router.push('/kyc' as never);
+        return;
+      }
+      if (elig.code === 'PARTNER_PROFILE_REQUIRED' || elig.code === 'PARTNER_PROFILE_REJECTED') {
+        const isRejected = elig.code === 'PARTNER_PROFILE_REJECTED';
+        const reasonLine = elig.reason ? `\n\nLý do từ chối: ${elig.reason}` : '';
+        const go = await confirm({
+          variant: isRejected ? 'danger' : 'warning',
+          title: isRejected ? 'Hồ sơ bay bị từ chối' : 'Cần nộp hồ sơ bay trước',
+          message: `${elig.message || 'Vui lòng hoàn tất hồ sơ bay trước khi thêm máy bay.'}${reasonLine}`,
+          cancelText: 'Đóng',
+          confirmText: isRejected ? 'Sửa hồ sơ bay' : 'Nộp hồ sơ bay',
+        });
+        if (go) router.push('/partner/flight-profile' as never);
+        return;
+      }
+      toast.error('Chưa thể thêm máy bay', elig.message || 'Tài khoản chưa đủ điều kiện.');
+    } catch (err) {
+      toast.error('Không kiểm tra được điều kiện', extractApiErrorMessage(err));
+    }
   };
 
   const openEditSelectedDrone = () => {
     if (selectedDrone) {
       router.push(`/partner/drone-form?id=${selectedDrone.id}` as never);
     } else {
-      openAddDrone();
+      void openAddDrone();
     }
   };
 

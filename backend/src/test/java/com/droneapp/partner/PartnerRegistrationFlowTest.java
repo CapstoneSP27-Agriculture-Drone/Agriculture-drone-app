@@ -126,6 +126,21 @@ class PartnerRegistrationFlowTest {
                                     && u.getKycIdNumber().equalsIgnoreCase(idNo)
                                     && statuses.contains(u.getKycStatus()));
                 });
+        when(users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    Role role = inv.getArgument(1);
+                    UUID excludeId = inv.getArgument(2);
+                    Collection<KycStatus> statuses = inv.getArgument(3);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getRole() == role
+                                    && u.getDeletedAt() == null
+                                    && u.getKycIdNumber() != null
+                                    && u.getKycIdNumber().equalsIgnoreCase(idNo)
+                                    && statuses.contains(u.getKycStatus()));
+                });
 
         when(partners.findById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
         when(partners.lockById(any())).thenAnswer(inv -> Optional.ofNullable(profileStore.get(inv.<UUID>getArgument(0))));
@@ -648,11 +663,11 @@ class PartnerRegistrationFlowTest {
                 ownCccd
         );
 
-        // Cùng tài khoản Farmer -> nâng cấp sang Partner với chính CCCD của mình phải thành công
+        // Cùng tài khoản Farmer -> nộp hồ sơ bay với chính CCCD của mình phải thành công, giữ nguyên role FARMER tới khi Admin duyệt
         var registered = partnerService.submitFlightProfile(new Actor(applicant.getId(), Role.FARMER), reqWithOwnCccd);
         assertThat(registered.registered()).isTrue();
         assertThat(registered.stateLabel()).isEqualTo("SUBMITTED");
-        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
 
         // Cùng tài khoản nhưng gửi CCCD khác với CCCD đã duyệt -> 400 KYC_ID_NUMBER_MISMATCH
         var reqWithDifferentCccd = new PartnerDtos.SubmitFlightProfileRequest(

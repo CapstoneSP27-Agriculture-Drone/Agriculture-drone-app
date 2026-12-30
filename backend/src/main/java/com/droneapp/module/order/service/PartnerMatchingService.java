@@ -1,27 +1,32 @@
 package com.droneapp.module.order.service;
 
 import com.droneapp.module.farm.entity.Field;
+import com.droneapp.module.farm.enums.CropGroup;
 import com.droneapp.module.farm.service.GeoPolygonMath;
 import com.droneapp.module.order.repository.ServiceOrderRepository;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
 import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.module.partner.repository.DroneRepository;
 import com.droneapp.module.partner.repository.PartnerDocumentRepository;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.module.partner.service.PartnerService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -95,9 +100,10 @@ public class PartnerMatchingService {
             BigDecimal bookedArea = orders.sumBookedAreaHaForPartnerOnDate(partner.getUserId(), flightDate);
             if (bookedArea == null) bookedArea = BigDecimal.ZERO;
             BigDecimal requiredDailyCapacity = bookedArea.add(fieldAreaHa);
+            DroneCropType fieldCrop = resolveDroneCropType(field);
 
             List<Drone> validDrones = drones.findApprovedActiveDronesByPartnerUserId(partner.getUserId()).stream()
-                    .filter(d -> isDroneValidForOrder(d, flightDate, requiredDailyCapacity, dailyHours))
+                    .filter(d -> isDroneValidForOrder(d, fieldCrop, flightDate, requiredDailyCapacity, dailyHours))
                     .toList();
             if (validDrones.isEmpty()) {
                 continue;
@@ -123,6 +129,11 @@ public class PartnerMatchingService {
 
     public boolean isDroneValidForOrder(Drone drone, LocalDate flightDate,
                                         BigDecimal requiredDailyCapacityHa, BigDecimal dailyWorkHours) {
+        return isDroneValidForOrder(drone, null, flightDate, requiredDailyCapacityHa, dailyWorkHours);
+    }
+
+    public boolean isDroneValidForOrder(Drone drone, DroneCropType fieldCrop, LocalDate flightDate,
+                                        BigDecimal requiredDailyCapacityHa, BigDecimal dailyWorkHours) {
         if (drone.getReviewStatus() != VerificationStatus.APPROVED
                 || drone.getStatus() != com.droneapp.module.partner.enums.DroneStatus.ACTIVE
                 || drone.getDeletedAt() != null) {
@@ -131,12 +142,56 @@ public class PartnerMatchingService {
         if (drone.getRegistrationExpiryDate() == null || drone.getRegistrationExpiryDate().isBefore(flightDate)) {
             return false;
         }
-        BigDecimal productivity = drone.getProductivityHaPerHour();
-        if (productivity == null || productivity.compareTo(BigDecimal.ZERO) <= 0) {
+        // Điều kiện 3 [CHỐT]: Cây của vườn nằm trong các cây APPROVED của drone (khi drone đã khai báo cây)
+        var declaredCrops = PartnerService.parseCropCapabilities(drone.getModules());
+        if (fieldCrop != null && !declaredCrops.isEmpty()) {
+            boolean cropApproved = declaredCrops.stream()
+                    .anyMatch(c -> c.cropType() == fieldCrop && "APPROVED".equals(c.state()));
+            if (!cropApproved) {
+                return false;
+            }
+        }
+        BigDecimal baseProductivity = drone.getProductivityHaPerHour();
+        if (baseProductivity == null || baseProductivity.compareTo(BigDecimal.ZERO) <= 0) {
             return false;
         }
-        BigDecimal maxDailyArea = productivity.multiply(dailyWorkHours);
-        return maxDailyArea.compareTo(requiredDailyCapacityHa) >= 0;
+        // Điều kiện 4 [CHỐT 30/12]: Năng suất theo từng cây; <= 8h/ngày, tối đa 3 ngày liền nhau, giấy còn hạn đến ngày phun cuối
+        BigDecimal factor = fieldCrop != null ? config.getProductivityFactor(fieldCrop) : BigDecimal.ONE;
+        if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) {
+            factor = BigDecimal.ONE;
+        }
+        BigDecimal cropProductivity = baseProductivity.multiply(factor);
+        if (cropProductivity.compareTo(BigDecimal.ZERO) <= 0 || dailyWorkHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return false;
+        }
+        BigDecimal totalHoursNeeded = requiredDailyCapacityHa.divide(cropProductivity, 4, RoundingMode.CEILING);
+        int daysNeeded = totalHoursNeeded.divide(dailyWorkHours, 0, RoundingMode.CEILING).intValue();
+        if (daysNeeded < 1) {
+            daysNeeded = 1;
+        }
+        if (daysNeeded > 3) {
+            return false;
+        }
+        LocalDate lastSprayDate = flightDate.plusDays(daysNeeded - 1L);
+        return !drone.getRegistrationExpiryDate().isBefore(lastSprayDate);
+    }
+
+    public static DroneCropType resolveDroneCropType(Field field) {
+        if (field == null) {
+            return null;
+        }
+        String raw = field.getCropType() == null ? "" : field.getCropType().trim().toLowerCase(Locale.ROOT);
+        if (raw.contains("sầu riêng") || raw.contains("sau rieng") || raw.contains("durian")) {
+            return DroneCropType.DURIAN;
+        }
+        if (raw.contains("xoài") || raw.contains("xoai") || raw.contains("mango")) {
+            return DroneCropType.MANGO;
+        }
+        if (raw.contains("lúa") || raw.contains("lua") || raw.contains("rice")
+                || field.getCropGroup() == CropGroup.RICE) {
+            return DroneCropType.RICE;
+        }
+        return null;
     }
 
     private boolean coversFieldLocation(PartnerProfile partner, double fieldLat, double fieldLng) {

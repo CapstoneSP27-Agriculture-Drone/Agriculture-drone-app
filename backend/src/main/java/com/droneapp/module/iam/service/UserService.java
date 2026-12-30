@@ -187,13 +187,15 @@ public class UserService {
                     "Số CCCD không khớp với số CCCD đã được xác thực của tài khoản này."
             );
         }
-        boolean duplicateId = users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
-                idNo, userId, LOCKED_ID_NUMBER_STATUSES);
+        boolean duplicateId = users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                idNo, user.getRole(), userId, LOCKED_ID_NUMBER_STATUSES);
         if (duplicateId) {
+            String dupMsg = duplicateCccdMessageForRole(user.getRole());
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "DUPLICATE_ID_NUMBER",
-                    "Số CCCD này đã được đăng ký bởi một tài khoản khác."
+                    dupMsg,
+                    Map.of("idNumber", dupMsg)
             );
         }
 
@@ -390,6 +392,25 @@ public class UserService {
             }
         }
         return UserResponse.from(user, type);
+    }
+
+    public static String duplicateCccdMessageForRole(Role role) {
+        if (role == Role.PARTNER || role == Role.PILOT) {
+            return "CCCD này đã có tài khoản phi công. Hãy đăng nhập tài khoản đó.";
+        }
+        return "CCCD này đã có tài khoản khách hàng. Hãy đăng nhập tài khoản đó.";
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<String> checkDuplicateCccdForSameRole(UUID userId, Role role, String rawIdNumber) {
+        if (userId == null || role == null || rawIdNumber == null || rawIdNumber.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String digits = rawIdNumber.replaceAll("\\D", "");
+        String normalized = (digits.length() >= 9 && digits.length() <= 12) ? digits : rawIdNumber.strip();
+        boolean duplicate = users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                normalized, role, userId, LOCKED_ID_NUMBER_STATUSES);
+        return duplicate ? java.util.Optional.of(duplicateCccdMessageForRole(role)) : java.util.Optional.empty();
     }
 
     public static ApiException notFound() {

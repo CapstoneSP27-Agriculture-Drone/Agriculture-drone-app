@@ -232,7 +232,7 @@ public class AdminPartnerService {
                 );
             }
             drone.approve(admin, request.reason(), now);
-            syncPendingCropsOnDroneReview(drone, "APPROVED", null, now);
+            applyDroneApprovalCrops(drone, request.rejectedCrops(), now);
 
             recordAudit(admin, "DRONE_APPROVED", "DRONE", drone.getId(),
                     oldState,
@@ -262,7 +262,146 @@ public class AdminPartnerService {
         }
 
         drones.save(drone);
-        return PartnerService.toDroneResponse(drone, today);
+        return partnerService.toDroneResponseLive(drone, today);
+    }
+
+    @Transactional
+    public PartnerDtos.DroneResponse reviewDroneRegistration(Actor adminActor, UUID droneId,
+                                                             AdminPartnerDtos.ReviewRequest request,
+                                                             String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        Drone drone = drones.lockById(Objects.requireNonNull(droneId)).orElseThrow(PartnerService::droneNotFound);
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+
+        PartnerDtos.PendingRegistrationResponse pending = PartnerService.parsePendingRegistration(drone.getModules());
+        if (pending == null || !"SUBMITTED".equals(pending.state())) {
+            throw new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "PENDING_REGISTRATION_NOT_FOUND",
+                    "Drone không có giấy chứng nhận đăng ký mới nào đang chờ duyệt."
+            );
+        }
+
+        List<PartnerDtos.CropCapabilityResponse> existingCrops = PartnerService.parseCropCapabilities(drone.getModules());
+        if (request.decision() == ReviewDecision.APPROVED) {
+            if (pending.registrationExpiryDate() != null && pending.registrationExpiryDate().isBefore(today)) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        "REGISTRATION_EXPIRED",
+                        "Không thể duyệt vì giấy chứng nhận đăng ký mới đã hết hạn."
+                );
+            }
+            String clearedModules = PartnerService.buildSprayingModulesJson(
+                    drone.getTankCapacityL(),
+                    drone.getSwathWidthM(),
+                    drone.getProductivityHaPerHour(),
+                    existingCrops,
+                    null
+            );
+            drone.applyRenewedRegistration(
+                    pending.registrationNo(),
+                    pending.registrationExpiryDate(),
+                    pending.registrationDocKey(),
+                    clearedModules,
+                    now
+            );
+            drones.save(drone);
+
+            recordAudit(admin, "DRONE_REGISTRATION_APPROVED", "DRONE", drone.getId(),
+                    toJson(Map.of("registrationNo", pending.registrationNo(), "state", "SUBMITTED")),
+                    toJson(Map.of("registrationNo", pending.registrationNo(), "status", drone.getStatus().name())),
+                    request.reason(), ipAddress, now);
+
+            notifyUser(drone.getPartner().getUser(), "DRONE_REGISTRATION_APPROVED",
+                    "Giấy đăng ký drone mới đã được duyệt",
+                    "Giấy chứng nhận đăng ký mới của drone " + drone.getModelName()
+                            + " đã được áp dụng. Drone sẵn sàng nhận đơn.",
+                    "DRONE", drone.getId(), now);
+        } else {
+            String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi từ chối giấy đăng ký gia hạn.");
+            PartnerDtos.PendingRegistrationResponse rejectedPending = new PartnerDtos.PendingRegistrationResponse(
+                    pending.registrationNo(),
+                    pending.registrationExpiryDate(),
+                    pending.registrationDocKey(),
+                    "DOC_REJECTED",
+                    reason
+            );
+            drone.updateModules(
+                    PartnerService.buildSprayingModulesJson(
+                            drone.getTankCapacityL(),
+                            drone.getSwathWidthM(),
+                            drone.getProductivityHaPerHour(),
+                            existingCrops,
+                            rejectedPending
+                    ),
+                    now
+            );
+            drones.save(drone);
+
+            recordAudit(admin, "DRONE_REGISTRATION_REJECTED", "DRONE", drone.getId(),
+                    toJson(Map.of("registrationNo", pending.registrationNo(), "state", "SUBMITTED")),
+                    toJson(Map.of("registrationNo", pending.registrationNo(), "state", "DOC_REJECTED", "reason", reason)),
+                    reason, ipAddress, now);
+
+            notifyUser(drone.getPartner().getUser(), "DRONE_REGISTRATION_REJECTED",
+                    "Giấy đăng ký drone mới bị từ chối",
+                    "Drone " + drone.getModelName() + ": " + reason,
+                    "DRONE", drone.getId(), now);
+        }
+
+        return partnerService.toDroneResponseLive(drone, today);
+    }
+
+    private void applyDroneApprovalCrops(Drone drone, List<AdminPartnerDtos.CropRejection> rejectedCrops, Instant now) {
+        List<PartnerDtos.CropCapabilityResponse> existing = PartnerService.parseCropCapabilities(drone.getModules());
+        if (existing.isEmpty()) {
+            return;
+        }
+        Map<DroneCropType, String> rejectReasons = new java.util.EnumMap<>(DroneCropType.class);
+        if (rejectedCrops != null) {
+            for (var item : rejectedCrops) {
+                if (item == null || item.cropType() == null) continue;
+                String r = requireReason(item.reason(), "REJECTION_REASON_REQUIRED",
+                        "Mỗi loại cây bị bỏ tick đều phải nhập lý do.");
+                rejectReasons.put(item.cropType(), r);
+            }
+        }
+        List<PartnerDtos.CropCapabilityResponse> updated = new java.util.ArrayList<>(existing.size());
+        int approvedCount = 0;
+        for (var c : existing) {
+            if (rejectReasons.containsKey(c.cropType())) {
+                updated.add(new PartnerDtos.CropCapabilityResponse(
+                        c.cropType(), c.swathWidthM(), c.productivityHaPerHour(),
+                        "DOC_REJECTED", rejectReasons.get(c.cropType())));
+            } else if ("SUBMITTED".equals(c.state()) || "APPROVED".equals(c.state())) {
+                updated.add(new PartnerDtos.CropCapabilityResponse(
+                        c.cropType(), c.swathWidthM(), c.productivityHaPerHour(), "APPROVED", null));
+                approvedCount++;
+            } else {
+                updated.add(c);
+            }
+        }
+        if (approvedCount == 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "NO_APPROVED_CROPS_REMAINING",
+                    "Không thể duyệt drone khi đã bỏ tick tất cả cây trồng. Hãy chọn Từ chối drone."
+            );
+        }
+        PartnerDtos.PendingRegistrationResponse pendingReg = PartnerService.parsePendingRegistration(drone.getModules());
+        drone.updateModules(
+                PartnerService.buildSprayingModulesJson(
+                        drone.getTankCapacityL(),
+                        drone.getSwathWidthM(),
+                        drone.getProductivityHaPerHour(),
+                        updated,
+                        pendingReg
+                ),
+                now
+        );
     }
 
     @Transactional
@@ -307,12 +446,14 @@ public class AdminPartnerService {
                         : c)
                 .toList();
 
+        PartnerDtos.PendingRegistrationResponse pendingReg = PartnerService.parsePendingRegistration(drone.getModules());
         drone.updateModules(
                 PartnerService.buildSprayingModulesJson(
                         drone.getTankCapacityL(),
                         drone.getSwathWidthM(),
                         drone.getProductivityHaPerHour(),
-                        updated
+                        updated,
+                        pendingReg
                 ),
                 now
         );
@@ -334,7 +475,7 @@ public class AdminPartnerService {
                         + ": " + newNote,
                 "DRONE", drone.getId(), now);
 
-        return PartnerService.toDroneResponse(drone, today);
+        return partnerService.toDroneResponseLive(drone, today);
     }
 
     private void syncPendingCropsOnDroneReview(Drone drone, String targetState, String note, Instant now) {

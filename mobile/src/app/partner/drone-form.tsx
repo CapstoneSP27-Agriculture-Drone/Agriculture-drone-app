@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,8 +27,8 @@ import {
   fetchMyDroneDetail,
   fetchMyPartnerProfile,
   updatePartnerDrone,
-  type CropCapabilityInput,
   type DroneCropType,
+  type DroneResponse,
 } from '../../api/partner';
 import { DatePickerField } from '../../components/DatePickerField';
 import { AgriColors } from '../../constants/theme';
@@ -37,27 +38,25 @@ import {
   type PickSource,
 } from '../../features/partner/imagePickerUpload';
 import { createDroneFormSchema, type DroneFormValues } from '../../features/partner/schemas';
-import { toast } from '../../ui/feedback';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
-const CROP_OPTIONS: ReadonlyArray<{ type: DroneCropType; label: string; hint: string }> = [
-  { type: 'RICE', label: 'Lúa', hint: 'Cây lương thực tán thấp' },
-  { type: 'DURIAN', label: 'Sầu riêng', hint: 'Cây ăn quả tán cao' },
-  { type: 'MANGO', label: 'Xoài', hint: 'Cây ăn quả tán rộng' },
+const CROP_OPTIONS: ReadonlyArray<{
+  type: DroneCropType;
+  label: string;
+  hint: string;
+  factor: number;
+}> = [
+  { type: 'RICE', label: 'Lúa', hint: 'Hệ số năng suất chuẩn 1.00', factor: 1.0 },
+  { type: 'DURIAN', label: 'Sầu riêng', hint: 'Hệ số năng suất 0.10 (cây ăn quả tán cao)', factor: 0.1 },
+  { type: 'MANGO', label: 'Xoài', hint: 'Hệ số năng suất 0.15 (cây ăn quả tán rộng)', factor: 0.15 },
 ];
 
-type CropDraftMap = Record<
-  DroneCropType,
-  { enabled: boolean; swathWidthM: string; productivityHaPerHour: string }
->;
-
-function createEmptyCropDrafts(): CropDraftMap {
-  return {
-    RICE: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
-    DURIAN: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
-    MANGO: { enabled: false, swathWidthM: '', productivityHaPerHour: '' },
-  };
-}
+const CROP_LABELS: Record<DroneCropType, string> = {
+  RICE: 'Lúa',
+  DURIAN: 'Sầu riêng',
+  MANGO: 'Xoài',
+};
 
 export default function DroneFormScreen() {
   const router = useRouter();
@@ -67,9 +66,9 @@ export default function DroneFormScreen() {
 
   const [uploadingRegDoc, setUploadingRegDoc] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [cropDrafts, setCropDrafts] = useState<CropDraftMap>(createEmptyCropDrafts);
+  const [selectedCrops, setSelectedCrops] = useState<DroneCropType[]>([]);
   const [cropError, setCropError] = useState<string | null>(null);
-  const [showAddAnotherModal, setShowAddAnotherModal] = useState(false);
+  const [savedDroneResult, setSavedDroneResult] = useState<DroneResponse | null>(null);
 
   const profileQuery = useQuery({
     queryKey: ['partner-me'],
@@ -94,6 +93,7 @@ export default function DroneFormScreen() {
     control,
     handleSubmit,
     reset,
+    setError,
     setValue,
     watch,
     formState: { errors },
@@ -132,44 +132,9 @@ export default function DroneFormScreen() {
       productivityHaPerHour: d.productivityHaPerHour != null ? String(d.productivityHaPerHour) : '',
       imageUrl: d.imageUrl ?? '',
     });
-    const hydrated = createEmptyCropDrafts();
-    for (const c of d.crops ?? []) {
-      hydrated[c.cropType] = {
-        enabled: true,
-        swathWidthM: String(c.swathWidthM),
-        productivityHaPerHour: String(c.productivityHaPerHour),
-      };
-    }
-    setCropDrafts(hydrated);
+    setSelectedCrops((d.crops ?? []).map((c) => c.cropType));
     setCropError(null);
   }, [droneQuery.data, reset]);
-
-  const validateAndBuildCrops = (): CropCapabilityInput[] | null => {
-    const selected: CropCapabilityInput[] = [];
-    for (const opt of CROP_OPTIONS) {
-      const draft = cropDrafts[opt.type];
-      if (!draft.enabled) continue;
-      const swath = Number(draft.swathWidthM.trim());
-      const prod = Number(draft.productivityHaPerHour.trim());
-      if (!Number.isFinite(swath) || swath <= 0 || !Number.isFinite(prod) || prod <= 0) {
-        setCropError(
-          `Vui lòng nhập bề rộng phun (> 0 m) và năng suất (> 0 ha/giờ) cho cây ${opt.label}.`,
-        );
-        return null;
-      }
-      selected.push({
-        cropType: opt.type,
-        swathWidthM: swath,
-        productivityHaPerHour: prod,
-      });
-    }
-    if (selected.length === 0) {
-      setCropError('Vui lòng chọn ít nhất 1 loại cây trồng mà máy bay có thể phun.');
-      return null;
-    }
-    setCropError(null);
-    return selected;
-  };
 
   const resetForNextDrone = () => {
     reset({
@@ -186,48 +151,35 @@ export default function DroneFormScreen() {
       productivityHaPerHour: '',
       imageUrl: '',
     });
-    setCropDrafts(createEmptyCropDrafts());
+    setSelectedCrops([]);
     setCropError(null);
-    setShowAddAnotherModal(false);
+    setSavedDroneResult(null);
   };
 
   const toggleCrop = (type: DroneCropType) => {
-    const defaultSwath = watch('swathWidthM')?.trim() || '';
-    const defaultProd = watch('productivityHaPerHour')?.trim() || '';
     setCropError(null);
-    setCropDrafts((prev) => {
-      const curr = prev[type];
-      const nextEnabled = !curr.enabled;
-      return {
-        ...prev,
-        [type]: {
-          enabled: nextEnabled,
-          swathWidthM: nextEnabled && !curr.swathWidthM ? defaultSwath : curr.swathWidthM,
-          productivityHaPerHour:
-            nextEnabled && !curr.productivityHaPerHour ? defaultProd : curr.productivityHaPerHour,
-        },
-      };
-    });
+    setSelectedCrops((prev) =>
+      prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type],
+    );
   };
 
-  const updateCropField = (
-    type: DroneCropType,
-    field: 'swathWidthM' | 'productivityHaPerHour',
-    value: string,
-  ) => {
-    setCropError(null);
-    setCropDrafts((prev) => ({
-      ...prev,
-      [type]: {
-        ...prev[type],
-        [field]: value,
-      },
-    }));
+  const hasTechnicalSpecsChanged = (values: DroneFormValues): boolean => {
+    const d = droneQuery.data;
+    if (!d || d.reviewStatus !== 'APPROVED') return false;
+    return (
+      d.brand.trim() !== values.brand.trim() ||
+      d.modelName.trim() !== values.modelName.trim() ||
+      d.serialNumber.trim().toLowerCase() !== values.serialNumber.trim().toLowerCase() ||
+      Number(d.maxTakeoffWeightKg ?? 0) !== Number(values.maxTakeoffWeightKg) ||
+      Number(d.tankCapacityL ?? 0) !== Number(values.tankCapacityL) ||
+      Number(d.swathWidthM ?? 0) !== Number(values.swathWidthM) ||
+      Number(d.productivityHaPerHour ?? 0) !== Number(values.productivityHaPerHour)
+    );
   };
 
   const submitMutation = useMutation({
-    mutationFn: async (args: { values: DroneFormValues; crops: CropCapabilityInput[] }) => {
-      const { values, crops } = args;
+    mutationFn: async (args: { values: DroneFormValues; cropTypes: DroneCropType[] }) => {
+      const { values, cropTypes } = args;
       const payload = {
         brand: values.brand.trim(),
         modelName: values.modelName.trim(),
@@ -241,22 +193,64 @@ export default function DroneFormScreen() {
         swathWidthM: Number(values.swathWidthM),
         productivityHaPerHour: Number(values.productivityHaPerHour),
         imageUrl: values.imageUrl.trim(),
-        crops,
+        cropTypes,
       };
       return droneId ? updatePartnerDrone(droneId, payload) : createPartnerDrone(payload);
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (droneId) {
         await queryClient.invalidateQueries({ queryKey: ['partner-drone', droneId] });
-        toast.success('Đã cập nhật hồ sơ máy bay', 'Thiết bị đang chờ phê duyệt.');
+        if (saved.stateLabel === 'APPROVED') {
+          const hasPendingCrop = (saved.crops ?? []).some((c) => c.state === 'SUBMITTED');
+          const hasPendingReg = saved.pendingRegistration?.state === 'SUBMITTED';
+          toast.success(
+            'Đã lưu cập nhật máy bay',
+            hasPendingCrop || hasPendingReg
+              ? 'Máy bay vẫn giữ trạng thái Đã duyệt; chỉ phần cây mới / giấy đăng ký mới đang chờ duyệt.'
+              : 'Thay đổi đã được áp dụng ngay, máy bay tiếp tục hoạt động bình thường.',
+          );
+        } else {
+          toast.success('Đã cập nhật hồ sơ máy bay', 'Thiết bị đang chờ phê duyệt.');
+        }
         router.back();
         return;
       }
       toast.success('Đã lưu máy bay mới', 'Thiết bị đang chờ phê duyệt.');
-      setShowAddAnotherModal(true);
+      setSavedDroneResult(saved);
     },
     onError: (err) => {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as {
+          code?: string;
+          message?: string;
+          fieldErrors?: Record<string, string>;
+        } | undefined;
+        if (data?.fieldErrors && !Array.isArray(data.fieldErrors)) {
+          const validFields: Array<keyof DroneFormValues> = [
+            'brand',
+            'modelName',
+            'serialNumber',
+            'registrationNo',
+            'registrationExpiryDate',
+            'registrationDocKey',
+            'maxTakeoffWeightKg',
+            'tankCapacityL',
+            'swathWidthM',
+            'productivityHaPerHour',
+            'imageUrl',
+          ];
+          for (const key of validFields) {
+            const msg = data.fieldErrors[key];
+            if (msg) {
+              setError(key, { type: 'server', message: msg });
+            }
+          }
+          if (data.fieldErrors.cropTypes) {
+            setCropError(data.fieldErrors.cropTypes);
+          }
+        }
+      }
       toast.error('Không thể lưu máy bay', extractApiErrorMessage(err));
     },
   });
@@ -579,7 +573,7 @@ export default function DroneFormScreen() {
 
                 <View style={styles.col}>
                   <FormField
-                    label="Năng suất (ha/giờ) *"
+                    label="Năng suất khi phun lúa (ha/giờ) *"
                     error={errors.productivityHaPerHour?.message}
                   >
                     <Controller
@@ -641,36 +635,45 @@ export default function DroneFormScreen() {
               </FormField>
             </View>
 
-            {/* Nhóm 3: Cây trồng phun được & thông số từng loại cây */}
+            {/* Nhóm 3: Chỉ tick cây trồng nhận phun (M_Thêm Drone v0.8 - CHỐT) */}
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>3. Cây trồng phun được & thông số từng cây *</Text>
+              <Text style={styles.sectionTitle}>3. Cây trồng nhận phun *</Text>
               <Text style={styles.sectionHint}>
-                Chọn loại cây máy bay hỗ trợ và khai báo bề rộng phun, năng suất riêng cho từng cây để
-                quản trị viên kiểm duyệt.
+                Tick ít nhất 1 loại cây. Năng suất và giờ phun ước tính cho từng cây sẽ được hệ thống
+                tự tính theo hệ số từ năng suất phun lúa ở trên.
               </Text>
 
               {CROP_OPTIONS.map((opt) => {
-                const draft = cropDrafts[opt.type];
+                const checked = selectedCrops.includes(opt.type);
                 const existingCap = existingDrone?.crops?.find((c) => c.cropType === opt.type);
+                const riceProd = Number(watch('productivityHaPerHour'));
+                const estProd =
+                  Number.isFinite(riceProd) && riceProd > 0 ? +(riceProd * opt.factor).toFixed(2) : null;
+                const estHours = estProd && estProd > 0 ? +(1 / estProd).toFixed(2) : null;
+
                 return (
                   <View
                     key={opt.type}
-                    style={[styles.cropBox, draft.enabled && styles.cropBoxActive]}
+                    style={[styles.cropBox, checked && styles.cropBoxActive]}
                   >
                     <Pressable
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: draft.enabled }}
+                      accessibilityState={{ checked }}
                       onPress={() => toggleCrop(opt.type)}
                       style={styles.cropHeaderRow}
                     >
                       <Ionicons
-                        name={draft.enabled ? 'checkbox' : 'square-outline'}
+                        name={checked ? 'checkbox' : 'square-outline'}
                         size={22}
-                        color={draft.enabled ? AgriColors.primary : '#9CA3AF'}
+                        color={checked ? AgriColors.primary : '#9CA3AF'}
                       />
                       <View style={styles.cropLabelWrap}>
                         <Text style={styles.cropLabel}>{opt.label}</Text>
-                        <Text style={styles.cropHint}>{opt.hint}</Text>
+                        <Text style={styles.cropHint}>
+                          {checked && estProd != null && estHours != null
+                            ? `Ước tính: ${estProd} ha/giờ (~${estHours} giờ/ha)`
+                            : opt.hint}
+                        </Text>
                       </View>
                       {existingCap ? (
                         <View
@@ -699,35 +702,6 @@ export default function DroneFormScreen() {
                         Lý do từ chối: {existingCap.reviewNote}
                       </Text>
                     ) : null}
-
-                    {draft.enabled ? (
-                      <View style={styles.twoCol}>
-                        <View style={styles.col}>
-                          <Text style={styles.subFieldLabel}>Bề rộng phun (m) *</Text>
-                          <TextInput
-                            style={styles.input}
-                            placeholder="9.0"
-                            placeholderTextColor="#9CA3AF"
-                            keyboardType="decimal-pad"
-                            value={draft.swathWidthM}
-                            onChangeText={(v) => updateCropField(opt.type, 'swathWidthM', v)}
-                          />
-                        </View>
-                        <View style={styles.col}>
-                          <Text style={styles.subFieldLabel}>Năng suất (ha/giờ) *</Text>
-                          <TextInput
-                            style={styles.input}
-                            placeholder="21.0"
-                            placeholderTextColor="#9CA3AF"
-                            keyboardType="decimal-pad"
-                            value={draft.productivityHaPerHour}
-                            onChangeText={(v) =>
-                              updateCropField(opt.type, 'productivityHaPerHour', v)
-                            }
-                          />
-                        </View>
-                      </View>
-                    ) : null}
                   </View>
                 );
               })}
@@ -738,10 +712,23 @@ export default function DroneFormScreen() {
             <Pressable
               disabled={submitMutation.isPending || uploadingRegDoc || uploadingPhoto}
               onPress={() =>
-                void handleSubmit((vals) => {
-                  const crops = validateAndBuildCrops();
-                  if (!crops) return;
-                  submitMutation.mutate({ values: vals, crops });
+                void handleSubmit(async (vals) => {
+                  if (selectedCrops.length === 0) {
+                    setCropError('Vui lòng chọn ít nhất 1 loại cây trồng máy bay nhận phun.');
+                    return;
+                  }
+                  if (hasTechnicalSpecsChanged(vals)) {
+                    const ok = await confirm({
+                      variant: 'warning',
+                      title: 'Duyệt lại cả máy bay?',
+                      message:
+                        'Bạn đang thay đổi thông số kỹ thuật. Máy bay sẽ chuyển về Chờ duyệt và tạm ngừng nhận đơn mới cho tới khi Quản trị viên duyệt lại.',
+                      cancelText: 'Hủy',
+                      confirmText: 'Tiếp tục gửi duyệt lại',
+                    });
+                    if (!ok) return;
+                  }
+                  submitMutation.mutate({ values: vals, cropTypes: selectedCrops });
                 })()
               }
               style={({ pressed }) => [
@@ -768,11 +755,11 @@ export default function DroneFormScreen() {
       </KeyboardAvoidingView>
 
       <Modal
-        visible={showAddAnotherModal}
+        visible={Boolean(savedDroneResult)}
         transparent
         animationType="fade"
         onRequestClose={() => {
-          setShowAddAnotherModal(false);
+          setSavedDroneResult(null);
           router.back();
         }}
       >
@@ -783,13 +770,25 @@ export default function DroneFormScreen() {
             </View>
             <Text style={styles.modalTitle}>Đã lưu máy bay (Chờ duyệt)</Text>
             <Text style={styles.modalBody}>
-              Hồ sơ máy bay đã được gửi cho quản trị viên xét duyệt. Bạn có muốn thêm máy bay khác
-              không?
+              Hồ sơ máy bay đã gửi Quản trị viên xét duyệt. Giờ phun ước tính cho 1 ha theo từng cây:
             </Text>
+            {savedDroneResult?.crops && savedDroneResult.crops.length > 0 ? (
+              <View style={styles.estimateBox}>
+                {savedDroneResult.crops.map((c) => (
+                  <View key={c.cropType} style={styles.estimateRow}>
+                    <Text style={styles.estimateCrop}>{CROP_LABELS[c.cropType] ?? c.cropType}</Text>
+                    <Text style={styles.estimateVal}>
+                      {c.productivityHaPerHour} ha/giờ • ~{c.hoursPerHa ?? '--'} giờ/ha
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            <Text style={styles.modalBody}>Bạn có muốn thêm máy bay khác không?</Text>
             <View style={styles.modalActions}>
               <Pressable
                 onPress={() => {
-                  setShowAddAnotherModal(false);
+                  setSavedDroneResult(null);
                   router.back();
                 }}
                 style={styles.modalSecondaryBtn}
@@ -1121,6 +1120,30 @@ const styles = StyleSheet.create({
     color: '#4B5563',
     textAlign: 'center',
     lineHeight: 19,
+  },
+  estimateBox: {
+    width: '100%',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    backgroundColor: '#F0FDFA',
+    padding: 10,
+    gap: 6,
+  },
+  estimateRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  estimateCrop: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F766E',
+  },
+  estimateVal: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#111827',
   },
   modalActions: {
     width: '100%',

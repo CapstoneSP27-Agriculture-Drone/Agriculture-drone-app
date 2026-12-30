@@ -15,12 +15,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  extractApiErrorMessage,
+  fetchDroneEligibility,
   fetchMyPartnerProfile,
   type DroneCropType,
   type DroneResponse,
   type DroneStateLabel,
 } from '../../api/partner';
 import { AgriColors } from '../../constants/theme';
+import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 type FilterTab = 'ALL' | DroneStateLabel;
@@ -39,7 +42,15 @@ const CROP_LABEL: Record<DroneCropType, string> = {
   MANGO: 'Xoài',
 };
 
-function droneStatusBadgeMeta(state: DroneStateLabel) {
+function droneStatusBadgeMeta(state: DroneStateLabel, expiredLicense = false) {
+  if (expiredLicense) {
+    return {
+      label: 'Hết giấy phép',
+      bg: '#FEE2E2',
+      border: '#FCA5A5',
+      text: '#B91C1C',
+    };
+  }
   switch (state) {
     case 'APPROVED':
       return {
@@ -90,8 +101,43 @@ export default function PartnerDroneListScreen() {
     return allDrones.filter((d) => d.stateLabel === filter);
   }, [allDrones, filter]);
 
-  const handleAddDrone = () => {
-    router.push('/partner/drone-form' as never);
+  const handleAddDrone = async () => {
+    try {
+      const elig = await fetchDroneEligibility();
+      if (elig.eligible) {
+        router.push('/partner/drone-form' as never);
+        return;
+      }
+      if (elig.code === 'KYC_REQUIRED') {
+        const go = await confirm({
+          variant: 'warning',
+          title: 'Cần xác thực danh tính (KYC)',
+          message:
+            elig.message ||
+            'Bạn cần hoàn tất và được duyệt KYC trước khi thêm máy bay.',
+          cancelText: 'Để sau',
+          confirmText: 'Xác thực KYC ngay',
+        });
+        if (go) router.push('/kyc' as never);
+        return;
+      }
+      if (elig.code === 'PARTNER_PROFILE_REQUIRED' || elig.code === 'PARTNER_PROFILE_REJECTED') {
+        const isRejected = elig.code === 'PARTNER_PROFILE_REJECTED';
+        const reasonLine = elig.reason ? `\n\nLý do từ chối: ${elig.reason}` : '';
+        const go = await confirm({
+          variant: isRejected ? 'danger' : 'warning',
+          title: isRejected ? 'Hồ sơ bay bị từ chối' : 'Cần nộp hồ sơ bay trước',
+          message: `${elig.message || 'Vui lòng hoàn tất hồ sơ bay trước khi thêm máy bay.'}${reasonLine}`,
+          cancelText: 'Đóng',
+          confirmText: isRejected ? 'Sửa hồ sơ bay' : 'Nộp hồ sơ bay',
+        });
+        if (go) router.push('/partner/flight-profile' as never);
+        return;
+      }
+      toast.error('Chưa thể thêm máy bay', elig.message || 'Tài khoản chưa đủ điều kiện.');
+    } catch (err) {
+      toast.error('Không kiểm tra được điều kiện', extractApiErrorMessage(err));
+    }
   };
 
   return (
@@ -217,7 +263,10 @@ function DroneCardItem({
   drone: DroneResponse;
   onEdit: () => void;
 }) {
-  const badge = droneStatusBadgeMeta(drone.stateLabel);
+  const isExpiredLicense =
+    drone.inactiveReason === 'REGISTRATION_EXPIRED' ||
+    (drone.stateLabel === 'INACTIVE' && drone.expired);
+  const badge = droneStatusBadgeMeta(drone.stateLabel, isExpiredLicense);
   const isRejected = drone.stateLabel === 'DOC_REJECTED';
 
   return (
@@ -281,6 +330,7 @@ function DroneCardItem({
         <View style={styles.cropChipsWrap}>
           {drone.crops.map((c) => {
             const cBadge = droneStatusBadgeMeta(c.state);
+            const hrs = c.hoursPerHa != null ? ` (~${c.hoursPerHa} giờ/ha)` : '';
             return (
               <View
                 key={c.cropType}
@@ -290,11 +340,47 @@ function DroneCardItem({
                 ]}
               >
                 <Text style={[styles.cropChipText, { color: cBadge.text }]}>
-                  {CROP_LABEL[c.cropType] ?? c.cropType}: {c.swathWidthM}m · {c.productivityHaPerHour} ha/h
+                  {CROP_LABEL[c.cropType] ?? c.cropType}: {c.productivityHaPerHour} ha/h{hrs}
                 </Text>
               </View>
             );
           })}
+        </View>
+      ) : null}
+
+      {/* Giấy đăng ký gia hạn đang chờ duyệt hoặc bị từ chối (Bước 11.3) */}
+      {drone.pendingRegistration ? (
+        <View
+          style={
+            drone.pendingRegistration.state === 'DOC_REJECTED'
+              ? styles.rejectBox
+              : styles.expiryBox
+          }
+        >
+          <Ionicons
+            name={
+              drone.pendingRegistration.state === 'DOC_REJECTED'
+                ? 'alert-circle'
+                : 'time-outline'
+            }
+            size={17}
+            color={
+              drone.pendingRegistration.state === 'DOC_REJECTED'
+                ? UI.color.danger
+                : UI.color.warning
+            }
+          />
+          <Text
+            style={
+              drone.pendingRegistration.state === 'DOC_REJECTED'
+                ? styles.rejectBoxReason
+                : styles.expiryBoxText
+            }
+          >
+            {drone.pendingRegistration.state === 'DOC_REJECTED'
+              ? `Giấy đăng ký gia hạn bị từ chối: ${drone.pendingRegistration.reviewNote || 'Vui lòng nộp lại.'}`
+              : `Đang chờ duyệt giấy đăng ký mới (${drone.pendingRegistration.registrationNo || '—'}, hạn ${drone.pendingRegistration.registrationExpiryDate || '—'}).`}
+          </Text>
         </View>
       ) : null}
 
@@ -326,17 +412,27 @@ function DroneCardItem({
       <Pressable
         onPress={onEdit}
         style={({ pressed }) => [
-          isRejected ? styles.resubmitBtn : styles.editOutlineBtn,
+          isRejected || isExpiredLicense ? styles.resubmitBtn : styles.editOutlineBtn,
           pressed && styles.pressed,
         ]}
       >
         <Ionicons
-          name={isRejected ? 'refresh-outline' : 'create-outline'}
+          name={
+            isExpiredLicense
+              ? 'document-attach-outline'
+              : isRejected
+                ? 'refresh-outline'
+                : 'create-outline'
+          }
           size={17}
-          color={isRejected ? '#FFFFFF' : AgriColors.primary}
+          color={isRejected || isExpiredLicense ? '#FFFFFF' : AgriColors.primary}
         />
-        <Text style={isRejected ? styles.resubmitBtnText : styles.editOutlineBtnText}>
-          {isRejected ? 'Chỉnh sửa & Gửi duyệt lại' : 'Xem / Chỉnh sửa hồ sơ máy'}
+        <Text style={isRejected || isExpiredLicense ? styles.resubmitBtnText : styles.editOutlineBtnText}>
+          {isExpiredLicense
+            ? 'Nộp giấy đăng ký mới'
+            : isRejected
+              ? 'Chỉnh sửa & Gửi duyệt lại'
+              : 'Xem / Chỉnh sửa hồ sơ máy'}
         </Text>
       </Pressable>
     </View>

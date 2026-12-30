@@ -30,6 +30,7 @@ import { AgriColors } from '../constants/theme';
 import { kycFormSchema, type KycFormValues } from '../features/auth/schema';
 import { pickAndUploadKycDocument, type PickSource } from '../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../features/partner/kycPreviewCache';
+import { supabase } from '../lib/supabase';
 import { toast } from '../ui/feedback';
 import { UI } from '../ui/tokens';
 
@@ -87,6 +88,7 @@ export default function KycVerificationScreen() {
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
   const [frontOcrResult, setFrontOcrResult] = useState<OcrDocumentResult | null>(null);
+  const [duplicateIdError, setDuplicateIdError] = useState<string | null>(null);
   const [previewUris, setPreviewUris] = useState<{
     front: string | null;
     back: string | null;
@@ -111,6 +113,7 @@ export default function KycVerificationScreen() {
     handleSubmit,
     reset,
     setError,
+    clearErrors,
     setValue,
     watch,
     formState: { errors },
@@ -211,6 +214,16 @@ export default function KycVerificationScreen() {
             }
           }
         }
+        if (data?.code === 'DUPLICATE_ID_NUMBER') {
+          const dupMsg =
+            (data.fieldErrors && !Array.isArray(data.fieldErrors) ? data.fieldErrors.idNumber : undefined) ||
+            data.message ||
+            'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
+          setDuplicateIdError(dupMsg);
+          setError('idNumber', { type: 'server', message: dupMsg });
+          toast.error('CCCD đã được đăng ký', dupMsg);
+          return;
+        }
         if (data?.code === 'KYC_FIELD_MISMATCH') {
           toast.error('Thông tin chưa khớp CCCD', data.message || 'Vui lòng kiểm tra lại Họ tên và Số CCCD.');
           return;
@@ -249,6 +262,10 @@ export default function KycVerificationScreen() {
       // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau để điền sẵn Họ tên & Số CCCD
       if (slot === 'front' || slot === 'back') {
         try {
+          if (slot === 'front') {
+            setDuplicateIdError(null);
+            clearErrors('idNumber');
+          }
           setAiBusyLabel(
             slot === 'front'
               ? 'Hệ thống đang đọc thông tin CCCD mặt trước...'
@@ -281,8 +298,25 @@ export default function KycVerificationScreen() {
               'Kiểm tra lại thông tin trước khi gửi.',
             );
           }
-        } catch {
-          // Cho phép người dùng nhập tay nếu AI đang bận
+        } catch (ocrErr) {
+          if (axios.isAxiosError(ocrErr)) {
+            const data = ocrErr.response?.data as {
+              code?: string;
+              message?: string;
+              fieldErrors?: Record<string, string>;
+            } | undefined;
+            if (data?.code === 'DUPLICATE_ID_NUMBER') {
+              const dupMsg =
+                data.fieldErrors?.idNumber ||
+                data.message ||
+                'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
+              setDuplicateIdError(dupMsg);
+              setError('idNumber', { type: 'server', message: dupMsg });
+              toast.error('CCCD đã được đăng ký', dupMsg);
+              return;
+            }
+          }
+          // Cho phép người dùng nhập tay nếu hệ thống OCR đang bận
         } finally {
           setAiBusyLabel(null);
         }
@@ -390,12 +424,31 @@ export default function KycVerificationScreen() {
                       editable={me?.kycStatus !== 'APPROVED'}
                       value={value}
                       onBlur={onBlur}
-                      onChangeText={onChange}
+                      onChangeText={(text) => {
+                        if (duplicateIdError) {
+                          setDuplicateIdError(null);
+                          clearErrors('idNumber');
+                        }
+                        onChange(text);
+                      }}
                     />
                   )}
                 />
                 {errors.idNumber?.message ? (
                   <Text style={styles.fieldError}>{errors.idNumber.message}</Text>
+                ) : null}
+                {duplicateIdError ? (
+                  <Pressable
+                    onPress={async () => {
+                      await supabase.auth.signOut();
+                      queryClient.clear();
+                      router.replace('/(auth)/login' as never);
+                    }}
+                    style={styles.switchAccountBtn}
+                  >
+                    <Ionicons name="log-in-outline" size={16} color={AgriColors.primary} />
+                    <Text style={styles.switchAccountBtnText}>Đăng nhập tài khoản cũ</Text>
+                  </Pressable>
                 ) : null}
               </View>
             </View>
@@ -466,7 +519,12 @@ export default function KycVerificationScreen() {
             </View>
 
             <Pressable
-              disabled={isPendingManualReview || submitMutation.isPending || uploadingSlot !== null}
+              disabled={
+                isPendingManualReview ||
+                Boolean(duplicateIdError) ||
+                submitMutation.isPending ||
+                uploadingSlot !== null
+              }
               onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
               style={[
                 styles.submitBtn,
@@ -671,6 +729,24 @@ const styles = StyleSheet.create({
   fieldError: {
     fontSize: 12,
     color: UI.color.dangerText,
+  },
+  switchAccountBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#2DD4BF',
+  },
+  switchAccountBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F766E',
   },
   uploadBox: {
     borderRadius: 12,

@@ -161,6 +161,19 @@ class UserProvisioningAndKycTest {
                                     && idNo.equalsIgnoreCase(u.getKycIdNumber())
                                     && statuses.contains(u.getKycStatus()));
                 });
+        when(users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    Role role = inv.getArgument(1);
+                    UUID excludeId = inv.getArgument(2);
+                    Collection<KycStatus> statuses = inv.getArgument(3);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getRole() == role
+                                    && idNo.equalsIgnoreCase(u.getKycIdNumber())
+                                    && statuses.contains(u.getKycStatus()));
+                });
         when(partners.findById(any())).thenReturn(Optional.empty());
         when(auditLogs.save(any())).thenAnswer(inv -> {
             AuditLog l = inv.getArgument(0);
@@ -496,6 +509,60 @@ class UserProvisioningAndKycTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("AI_RATE_LIMITED");
         assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
+    }
+
+    @Test
+    void fixedSignupRoleAndPerRoleCccdDuplicateCheckAllowsCrossRoleButBlocksSameRole() {
+        // 1. Đăng ký tài khoản Phi công (PARTNER) từ signup_role trong JWT metadata
+        UUID pilotId = UUID.randomUUID();
+        Jwt pilotJwt = Jwt.withTokenValue("tok-pilot")
+                .header("alg", "ES256")
+                .subject(pilotId.toString())
+                .claim("email", "pilot1@agridrone.vn")
+                .claim("user_metadata", Map.of("signup_role", "PARTNER"))
+                .build();
+        User pilot = provisioning.resolveOrProvision(pilotId, pilotJwt);
+        assertThat(pilot.getRole()).isEqualTo(Role.PARTNER);
+
+        // 2. Đăng ký tài khoản Khách hàng (FARMER) dùng chung số CCCD
+        UUID farmer1Id = UUID.randomUUID();
+        Jwt farmer1Jwt = Jwt.withTokenValue("tok-f1")
+                .header("alg", "ES256")
+                .subject(farmer1Id.toString())
+                .claim("email", "farmer1@agridrone.vn")
+                .claim("user_metadata", Map.of("signup_role", "FARMER"))
+                .build();
+        User farmer1 = provisioning.resolveOrProvision(farmer1Id, farmer1Jwt);
+        assertThat(farmer1.getRole()).isEqualTo(Role.FARMER);
+
+        String sharedCccd = "079098001234";
+        userService.submitKyc(farmer1Id, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Hùng", sharedCccd, putKyc(farmer1Id), putKyc(farmer1Id), putKyc(farmer1Id)));
+
+        // Bước 3-4: Tài khoản Phi công kiểm tra trùng với cùng CCCD -> KHÔNG trùng vì khác vai trò
+        assertThat(userService.checkDuplicateCccdForSameRole(pilotId, Role.PARTNER, sharedCccd)).isEmpty();
+        var pilotSubmitted = userService.submitKyc(pilotId, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Hùng", sharedCccd, putKyc(pilotId), putKyc(pilotId), putKyc(pilotId)));
+        assertThat(pilotSubmitted.kycIdNumber()).isEqualTo(sharedCccd);
+
+        // Bước 3-4 & 7: Tài khoản Khách hàng thứ 2 dùng lại CCCD -> BỊ CHẶN cùng vai trò kèm fieldErrors.idNumber
+        UUID farmer2Id = UUID.randomUUID();
+        User farmer2 = new User(farmer2Id, Role.FARMER, "Khách 2", null, "farmer2@agridrone.vn", NOW);
+        userStore.put(farmer2Id, farmer2);
+
+        assertThat(userService.checkDuplicateCccdForSameRole(farmer2Id, Role.FARMER, sharedCccd))
+                .contains("CCCD này đã có tài khoản khách hàng. Hãy đăng nhập tài khoản đó.");
+
+        assertThatThrownBy(() -> userService.submitKyc(farmer2Id, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Hùng", sharedCccd, putKyc(farmer2Id), putKyc(farmer2Id), putKyc(farmer2Id))))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException apiEx = (ApiException) ex;
+                    assertThat(apiEx.getCode()).isEqualTo("DUPLICATE_ID_NUMBER");
+                    assertThat(apiEx.getFieldErrors()).containsEntry(
+                            "idNumber",
+                            "CCCD này đã có tài khoản khách hàng. Hãy đăng nhập tài khoản đó.");
+                });
     }
 
     private static KycAiDtos.OcrDocumentResult validCccdOcr(String idNo, String fullName, String dob) {
