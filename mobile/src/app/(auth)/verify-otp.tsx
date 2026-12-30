@@ -31,9 +31,14 @@ const ACCENT_LINK_LIGHT = '#2DD4BF';
 export default function VerifyOtpScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ email?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    email?: string | string[];
+    signupRole?: string | string[];
+  }>();
   const rawEmail = Array.isArray(params.email) ? params.email[0] : params.email;
   const email = (rawEmail ?? '').trim().toLowerCase();
+  const rawRole = Array.isArray(params.signupRole) ? params.signupRole[0] : params.signupRole;
+  const signupRole = rawRole === 'PARTNER' ? 'PARTNER' : 'FARMER';
 
   const inputRef = useRef<ComponentRef<typeof RNTextInput>>(null);
   const [otpCode, setOtpCode] = useState('');
@@ -114,7 +119,10 @@ export default function VerifyOtpScreen() {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true },
+        options: {
+          shouldCreateUser: true,
+          data: { signup_role: signupRole },
+        },
       });
 
       if (error) {

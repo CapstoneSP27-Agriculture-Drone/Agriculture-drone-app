@@ -323,6 +323,21 @@ abstract class FlowTestSupport {
                                         && u.getKycIdNumber() != null
                                         && u.getKycIdNumber().equalsIgnoreCase(idNo));
                     });
+            when(repo.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                    anyString(), any(), any(), any()))
+                    .thenAnswer(inv -> {
+                        String idNo = inv.getArgument(0);
+                        Role role = inv.getArgument(1);
+                        UUID excludedId = inv.getArgument(2);
+                        Collection<KycStatus> statuses = inv.getArgument(3);
+                        return store.users.values().stream().anyMatch(u ->
+                                u.getDeletedAt() == null
+                                        && u.getRole() == role
+                                        && !u.getId().equals(excludedId)
+                                        && statuses.contains(u.getKycStatus())
+                                        && u.getKycIdNumber() != null
+                                        && u.getKycIdNumber().equalsIgnoreCase(idNo));
+                    });
             when(repo.findAllByOrderByCreatedAtDescIdAsc(any(Pageable.class))).thenAnswer(inv -> {
                 Pageable p = inv.getArgument(0);
                 List<User> list = new ArrayList<>(store.users.values());

@@ -557,12 +557,14 @@ public class PartnerService {
         }
 
         String effectiveId = verifiedId != null ? verifiedId : incomingId;
-        if (effectiveId != null && users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
-                effectiveId, user.getId(), UserService.LOCKED_ID_NUMBER_STATUSES)) {
+        if (effectiveId != null && users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                effectiveId, user.getRole(), user.getId(), UserService.LOCKED_ID_NUMBER_STATUSES)) {
+            String dupMsg = UserService.duplicateCccdMessageForRole(user.getRole());
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "DUPLICATE_ID_NUMBER",
-                    "Số CCCD này đã được đăng ký bởi một tài khoản khác."
+                    dupMsg,
+                    Map.of("idNumber", dupMsg)
             );
         }
     }

@@ -59,7 +59,7 @@ public class JwtUserProvisioningService {
         }
 
         String fullName = extractFullName(jwt);
-        Role role = isBootstrapAdminPhone(normalizedPhone) ? Role.ADMIN : Role.FARMER;
+        Role role = isBootstrapAdminPhone(normalizedPhone) ? Role.ADMIN : extractSignupRole(jwt);
         if (role == Role.ADMIN && (fullName == null || fullName.isBlank()) && bootstrapAdmin != null) {
             String configuredName = bootstrapAdmin.fullName();
             if (configuredName != null && !configuredName.isBlank()) {
@@ -116,6 +116,20 @@ public class JwtUserProvisioningService {
         }
         String adminPhone = normalizePhoneSafe(bootstrapAdmin.phone());
         return adminPhone != null && adminPhone.equals(normalizedPhone);
+    }
+
+    private static Role extractSignupRole(Jwt jwt) {
+        Object metaObj = jwt.getClaims().get("user_metadata");
+        if (metaObj instanceof Map<?, ?> meta) {
+            Object rawRole = meta.get("signup_role");
+            if (rawRole instanceof String s && !s.isBlank()) {
+                String normalized = s.strip().toUpperCase(java.util.Locale.ROOT);
+                if ("PARTNER".equals(normalized) || "PILOT".equals(normalized)) {
+                    return Role.PARTNER;
+                }
+            }
+        }
+        return Role.FARMER;
     }
 
     private static String extractFullName(Jwt jwt) {

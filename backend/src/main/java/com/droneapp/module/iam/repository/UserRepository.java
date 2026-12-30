@@ -34,6 +34,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
             String kycIdNumber, UUID excludeUserId, Collection<KycStatus> statuses);
 
+    boolean existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+            String kycIdNumber, Role role, UUID excludeUserId, Collection<KycStatus> statuses);
+
     Page<User> findAllByOrderByCreatedAtDescIdAsc(Pageable pageable);
 
     Page<User> findByKycStatusAndDeletedAtIsNullOrderByUpdatedAtDesc(KycStatus kycStatus, Pageable pageable);

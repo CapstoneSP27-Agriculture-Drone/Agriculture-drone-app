@@ -32,11 +32,13 @@ import { toast } from '../../ui/feedback';
 const SHOW_APPLE_ON_ANDROID = true;
 const ACCENT_COLOR = '#0F766E';
 const ACCENT_LINK_LIGHT = '#2DD4BF';
+type SignupRole = 'FARMER' | 'PARTNER';
 
 export default function LoginScreen() {
     const router = useRouter();
     const showAppleButton = Platform.OS === 'ios' || SHOW_APPLE_ON_ANDROID;
     const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+    const [signupRole, setSignupRole] = useState<SignupRole>('FARMER');
 
     useEffect(() => {
         const showEvent =
@@ -84,7 +86,10 @@ export default function LoginScreen() {
         try {
             const { error } = await supabase.auth.signInWithOtp({
                 email: normalizedEmail,
-                options: { shouldCreateUser: true },
+                options: {
+                    shouldCreateUser: true,
+                    data: { signup_role: signupRole },
+                },
             });
 
             if (error) {
@@ -96,7 +101,7 @@ export default function LoginScreen() {
 
             router.push({
                 pathname: '/(auth)/verify-otp' as never,
-                params: { email: normalizedEmail },
+                params: { email: normalizedEmail, signupRole },
             } as never);
         } catch {
             toast.error('Lỗi kết nối', 'Không thể kết nối máy chủ. Thử lại sau.');
@@ -139,8 +144,58 @@ export default function LoginScreen() {
                                 Đăng nhập hoặc đăng ký
                             </Text>
                             <Text variant="bodyLarge" style={styles.subtitle}>
-                                Nhập địa chỉ email
+                                Chọn vai trò tài khoản và nhập email
                             </Text>
+
+                            <View style={styles.roleSegmentWrap}>
+                                <Pressable
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ selected: signupRole === 'FARMER' }}
+                                    onPress={() => setSignupRole('FARMER')}
+                                    style={[
+                                        styles.roleSegmentBtn,
+                                        signupRole === 'FARMER' && styles.roleSegmentBtnActive,
+                                    ]}
+                                >
+                                    <Ionicons
+                                        name="leaf-outline"
+                                        size={16}
+                                        color={signupRole === 'FARMER' ? '#FFFFFF' : 'rgba(255,255,255,0.75)'}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.roleSegmentText,
+                                            signupRole === 'FARMER' && styles.roleSegmentTextActive,
+                                        ]}
+                                    >
+                                        Khách hàng
+                                    </Text>
+                                </Pressable>
+
+                                <Pressable
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ selected: signupRole === 'PARTNER' }}
+                                    onPress={() => setSignupRole('PARTNER')}
+                                    style={[
+                                        styles.roleSegmentBtn,
+                                        signupRole === 'PARTNER' && styles.roleSegmentBtnActive,
+                                    ]}
+                                >
+                                    <Ionicons
+                                        name="airplane-outline"
+                                        size={16}
+                                        color={signupRole === 'PARTNER' ? '#FFFFFF' : 'rgba(255,255,255,0.75)'}
+                                    />
+                                    <Text
+                                        style={[
+                                            styles.roleSegmentText,
+                                            signupRole === 'PARTNER' && styles.roleSegmentTextActive,
+                                        ]}
+                                    >
+                                        Phi công
+                                    </Text>
+                                </Pressable>
+                            </View>
 
                             <View style={styles.formBlock}>
                                 <Controller
@@ -360,7 +415,38 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
     formBlock: {
-        marginTop: 28,
+        marginTop: 18,
+    },
+    roleSegmentWrap: {
+        marginTop: 18,
+        flexDirection: 'row',
+        gap: 10,
+    },
+    roleSegmentBtn: {
+        flex: 1,
+        minHeight: 44,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.28)',
+        backgroundColor: 'rgba(15, 23, 42, 0.42)',
+        paddingHorizontal: 10,
+    },
+    roleSegmentBtnActive: {
+        borderColor: ACCENT_LINK_LIGHT,
+        backgroundColor: ACCENT_COLOR,
+    },
+    roleSegmentText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: 'rgba(255, 255, 255, 0.8)',
+    },
+    roleSegmentTextActive: {
+        color: '#FFFFFF',
+        fontWeight: '700',
     },
     emailInput: {
         backgroundColor: 'rgba(157,159,168,0.62)',
