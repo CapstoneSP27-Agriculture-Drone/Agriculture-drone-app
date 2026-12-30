@@ -29,8 +29,24 @@ export interface CropCapabilityResponse {
   cropType: DroneCropType;
   swathWidthM: number;
   productivityHaPerHour: number;
+  hoursPerHa?: number | null;
   state: DroneStateLabel;
   reviewNote: string | null;
+}
+
+export interface PendingRegistrationResponse {
+  registrationNo: string | null;
+  registrationExpiryDate: string | null;
+  registrationDocKey: string | null;
+  state: DroneStateLabel;
+  reviewNote: string | null;
+}
+
+export interface DroneEligibilityResponse {
+  eligible: boolean;
+  code: string | null;
+  message: string | null;
+  reason: string | null;
 }
 
 export interface SubmitFlightProfileRequest {
@@ -68,6 +84,7 @@ export interface SubmitDroneRequest {
   productivityHaPerHour: number;
   imageUrl: string;
   crops?: CropCapabilityInput[];
+  cropTypes?: DroneCropType[];
 }
 
 export interface LicenseInfoResponse {
@@ -115,8 +132,10 @@ export interface DroneResponse {
   status: DroneStatus;
   reviewStatus: VerificationStatus;
   stateLabel: DroneStateLabel;
+  inactiveReason?: string | null;
   reviewNote: string | null;
   reviewedAt: string | null;
+  pendingRegistration?: PendingRegistrationResponse | null;
   expiringSoon: boolean;
   expired: boolean;
   daysUntilExpiry: number;
@@ -178,6 +197,11 @@ export async function updatePartnerProfile(
 
 export async function fetchMyDrones(): Promise<DroneResponse[]> {
   const { data } = await apiClient.get<DroneResponse[]>('/partner/drones');
+  return data;
+}
+
+export async function fetchDroneEligibility(): Promise<DroneEligibilityResponse> {
+  const { data } = await apiClient.get<DroneEligibilityResponse>('/partner/drones/eligibility');
   return data;
 }
 

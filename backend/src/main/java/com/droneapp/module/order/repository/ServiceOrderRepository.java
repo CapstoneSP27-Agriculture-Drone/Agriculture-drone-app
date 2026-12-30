@@ -92,6 +92,18 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                                                @Param("flightDate") LocalDate flightDate);
 
     @Query("""
+            select count(o) > 0 from ServiceOrder o
+            where o.drone.id = :droneId
+              and o.status in (
+                  com.droneapp.module.order.enums.OrderStatus.AWAITING_DEPOSIT,
+                  com.droneapp.module.order.enums.OrderStatus.SCHEDULED,
+                  com.droneapp.module.order.enums.OrderStatus.IN_PROGRESS,
+                  com.droneapp.module.order.enums.OrderStatus.PARTIALLY_DONE
+              )
+            """)
+    boolean existsActiveOrderForDrone(@Param("droneId") UUID droneId);
+
+    @Query("""
             select o from ServiceOrder o
             join fetch o.farmer
             left join fetch o.field

@@ -192,6 +192,30 @@ public class Drone {
         this.updatedAt = now;
     }
 
+    public void updateLightMetadata(String nickname, String imageUrl, String modulesJson, Instant now) {
+        this.nickname = normalize(nickname);
+        this.imageUrl = normalize(imageUrl);
+        if (modulesJson != null && !modulesJson.isBlank()) {
+            this.modules = modulesJson;
+        }
+        this.updatedAt = now;
+    }
+
+    public void applyRenewedRegistration(String registrationNo, LocalDate registrationExpiryDate,
+                                         String registrationDocKey, String modulesJson, Instant now) {
+        this.registrationNo = normalize(registrationNo);
+        this.registrationExpiryDate = registrationExpiryDate;
+        this.registrationDocKey = normalize(registrationDocKey);
+        this.registrationExpiryNotifiedAt = null;
+        if (this.reviewStatus == VerificationStatus.APPROVED && this.status == DroneStatus.INACTIVE) {
+            this.status = DroneStatus.ACTIVE;
+        }
+        if (modulesJson != null && !modulesJson.isBlank()) {
+            this.modules = modulesJson;
+        }
+        this.updatedAt = now;
+    }
+
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }
