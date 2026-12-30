@@ -103,6 +103,8 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
             """)
     boolean existsActiveOrderForDrone(@Param("droneId") UUID droneId);
 
+    List<ServiceOrder> findByStatus(OrderStatus status);
+
     @Query("""
             select o from ServiceOrder o
             join fetch o.farmer

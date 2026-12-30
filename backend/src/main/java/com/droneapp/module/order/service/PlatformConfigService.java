@@ -36,7 +36,12 @@ public class PlatformConfigService {
             Map.entry("PRICE_PER_HA.OTHER", BigDecimal.valueOf(300000)),
             Map.entry("PRODUCTIVITY_FACTOR.RICE", new BigDecimal("1.00")),
             Map.entry("PRODUCTIVITY_FACTOR.DURIAN", new BigDecimal("0.10")),
-            Map.entry("PRODUCTIVITY_FACTOR.MANGO", new BigDecimal("0.15"))
+            Map.entry("PRODUCTIVITY_FACTOR.MANGO", new BigDecimal("0.15")),
+            Map.entry("RESUME_MAX_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNFINISHED_REPLY_HOURS", BigDecimal.valueOf(24)),
+            Map.entry("MAX_SPRAY_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNPAID_LOCK_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNPAID_RELEASE_DAYS", BigDecimal.valueOf(7))
     );
 
     private final SystemSettingRepository settings;
