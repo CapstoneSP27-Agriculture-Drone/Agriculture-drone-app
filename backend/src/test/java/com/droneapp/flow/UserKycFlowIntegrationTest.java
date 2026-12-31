@@ -113,7 +113,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
                         .content("""
                                 {
                                   "fullName": "Nguyễn Văn KYC",
-                                  "idNumber": "092098001234",
+                                  "idNumber": "092098001234", "phone": "0998001234",
                                   "idFrontKey": "%s",
                                   "idBackKey": "%s",
                                   "selfieKey": "%s"
@@ -139,7 +139,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName":"Trần Minh","idNumber":"092098001235","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                                {"fullName":"Trần Minh","idNumber":"092098001235", "phone": "0998001235","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
                                 """.formatted(k1, k2, k3)))
                 .andExpect(status().isOk());
 
@@ -173,7 +173,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
         String k2 = uploadKycBase64(userBearer);
         String k3 = uploadKycBase64(userBearer);
         String payload = """
-                {"fullName":"Lê Thị C","idNumber":"092098001236","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                {"fullName":"Lê Thị C","idNumber":"092098001236", "phone": "0998001236","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
                 """.formatted(k1, k2, k3);
 
         mvc.perform(put("/api/v1/users/me/kyc").header("Authorization", userBearer)
@@ -243,7 +243,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
         mvc.perform(put("/api/v1/users/me/kyc").header("Authorization", bearerA)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName":"User A","idNumber":"092099999999","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                                {"fullName":"User A","idNumber":"092099999999", "phone": "0999999999","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
                                 """.formatted(a1, a2, a3)))
                 .andExpect(status().isOk());
 
@@ -254,7 +254,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
         mvc.perform(put("/api/v1/users/me/kyc").header("Authorization", bearerB)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName":"User B","idNumber":"092099999999","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                                {"fullName":"User B","idNumber":"092099999999", "phone": "0999999999","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
                                 """.formatted(b1, b2, b3)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_ID_NUMBER"));
@@ -263,7 +263,7 @@ class UserKycFlowIntegrationTest extends FlowTestSupport {
         mvc.perform(put("/api/v1/users/me/kyc").header("Authorization", bearerB)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName":"User B","idNumber":"092088888888","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                                {"fullName":"User B","idNumber":"092088888888", "phone": "0988888888","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
                                 """.formatted(a1, b2, b3)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_KYC_DOCUMENT"));

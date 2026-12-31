@@ -95,6 +95,11 @@ public class AdminAccountService {
             throw ex;
         });
 
+        if (target.getPhone() != null && users.existsByPhoneAndRoleAndIdNotAndDeletedAtIsNull(
+                target.getPhone(), newRole, target.getId())) {
+            throw UserService.duplicatePhone(newRole);
+        }
+
         target.changeRole(newRole);
         target.assignPartner(null); // only PILOT accounts may belong to a partner
         auditLogs.save(new AuditLog(

@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Calls Supabase Auth Admin API (/auth/v1/admin/users) using SUPABASE_SERVICE_ROLE_KEY
@@ -47,11 +48,16 @@ public class SupabaseAdminAuthClient {
         this.http = http;
     }
 
-    public UUID createConfirmedEmailUser(String email, Role role) {
-        return createConfirmedEmailUser(email, role, true);
+    /**
+     * @param hasActiveAccount tells whether a Supabase user id still belongs to an account in app_users;
+     *                         such a user is never deleted, even when its stored email is wrong or missing
+     */
+    public UUID createConfirmedEmailUser(String email, Role role, Predicate<UUID> hasActiveAccount) {
+        return createConfirmedEmailUser(email, role, hasActiveAccount, true);
     }
 
-    private UUID createConfirmedEmailUser(String email, Role role, boolean allowOrphanCleanup) {
+    private UUID createConfirmedEmailUser(String email, Role role, Predicate<UUID> hasActiveAccount,
+                                          boolean allowOrphanCleanup) {
         if (!supabase.hasUrl() || supabase.serviceRoleKey().isEmpty()) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -119,9 +125,9 @@ public class SupabaseAdminAuthClient {
                 || lower.contains("email_exists")) {
             // Caller already confirmed email does not exist in app_users;
             // if an orphan user remains in Supabase auth.users, delete it and recreate cleanly.
-            if (allowOrphanCleanup && deleteOrphanSupabaseUserByEmail(email)) {
+            if (allowOrphanCleanup && deleteOrphanSupabaseUserByEmail(email, hasActiveAccount)) {
                 log.info("supabase.admin cleaned orphan auth user and retrying create email={}", email);
-                return createConfirmedEmailUser(email, role, false);
+                return createConfirmedEmailUser(email, role, hasActiveAccount, false);
             }
             throw new ApiException(
                     HttpStatus.CONFLICT,
@@ -136,7 +142,7 @@ public class SupabaseAdminAuthClient {
                 "Không thể tạo tài khoản mới lúc này. Vui lòng thử lại sau.");
     }
 
-    private boolean deleteOrphanSupabaseUserByEmail(String email) {
+    private boolean deleteOrphanSupabaseUserByEmail(String email, Predicate<UUID> hasActiveAccount) {
         try {
             String encoded = URLEncoder.encode(email, StandardCharsets.UTF_8);
             URI listUri = URI.create(supabase.url() + "/auth/v1/admin/users?page=1&per_page=50&filter=" + encoded);
@@ -164,6 +170,10 @@ public class SupabaseAdminAuthClient {
                 }
             }
             if (orphanId == null || orphanId.isBlank()) {
+                return false;
+            }
+            if (hasActiveAccount.test(UUID.fromString(orphanId))) {
+                log.warn("supabase.admin auth user {} still has an active account, not deleting it", orphanId);
                 return false;
             }
 

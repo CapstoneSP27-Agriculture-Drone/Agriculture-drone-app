@@ -40,12 +40,9 @@ class AdminBootstrapTest {
     void setUp() {
         users = mock(UserRepository.class);
         when(users.findById(any())).thenAnswer(inv -> Optional.ofNullable(store.get(inv.<UUID>getArgument(0))));
-        when(users.findByPhoneAndDeletedAtIsNull(any())).thenAnswer(inv -> {
-            String phone = inv.getArgument(0);
-            return store.values().stream()
-                    .filter(u -> phone != null && phone.equals(u.getPhone()))
-                    .findFirst();
-        });
+        when(users.findByPhoneAndRoleAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> store.values().stream()
+                .filter(u -> inv.getArgument(0).equals(u.getPhone()) && u.getRole() == inv.getArgument(1))
+                .findFirst());
         when(users.saveAndFlush(any())).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             store.put(u.getId(), u);
@@ -54,23 +51,32 @@ class AdminBootstrapTest {
     }
 
     @Test
-    void promotesExistingPhoneAccountAndAssignsBootstrapAdminName() {
+    void farmerOrPilotWhoTypedTheAdminPhoneIsNotPromoted() {
+        UUID farmer = UUID.randomUUID();
+        UUID pilot = UUID.randomUUID();
+        store.put(farmer, new User(farmer, Role.FARMER, "Kẻ mạo danh", "+84912345678", "a@example.com", NOW));
+        store.put(pilot, new User(pilot, Role.PARTNER, "Kẻ mạo danh", "+84912345678", "b@example.com", NOW));
+
+        bootstrapWithoutSupabase().run(new DefaultApplicationArguments());
+
+        assertThat(store.get(farmer).getRole()).isEqualTo(Role.FARMER);
+        assertThat(store.get(pilot).getRole()).isEqualTo(Role.PARTNER);
+    }
+
+    @Test
+    void existingAdminGetsBootstrapNameAndApproval() {
         UUID id = UUID.randomUUID();
-        store.put(id, new User(id, Role.FARMER, null, "+84912345678", null, NOW));
+        store.put(id, new User(id, Role.ADMIN, null, "+84912345678", null, NOW));
 
-        var bootstrap = new AdminBootstrap(
-                new BootstrapAdminProperties("0912345678", "Quản lý Hệ thống"),
-                new SupabaseProperties("", "", "", ""),
-                users,
-                json,
-                clock);
+        bootstrapWithoutSupabase().run(new DefaultApplicationArguments());
 
-        bootstrap.run(new DefaultApplicationArguments());
+        assertThat(store.get(id).getFullName()).isEqualTo("Quản lý Hệ thống");
+        assertThat(store.get(id).isKycApproved()).isTrue();
+    }
 
-        User promoted = store.get(id);
-        assertThat(promoted.getRole()).isEqualTo(Role.ADMIN);
-        assertThat(promoted.getFullName()).isEqualTo("Quản lý Hệ thống");
-        assertThat(promoted.isKycApproved()).isTrue();
+    private AdminBootstrap bootstrapWithoutSupabase() {
+        return new AdminBootstrap(new BootstrapAdminProperties("0912345678", "Quản lý Hệ thống"),
+                new SupabaseProperties("", "", "", ""), users, json, clock);
     }
 
     @Test

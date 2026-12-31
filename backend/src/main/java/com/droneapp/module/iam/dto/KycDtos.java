@@ -13,6 +13,9 @@ public final class KycDtos {
             @NotBlank @Size(max = 100) String fullName,
             @NotBlank @Pattern(regexp = "^[0-9]{9,12}$", message = "Số CCCD/CMND phải gồm 9 đến 12 chữ số.")
             String idNumber,
+            @Pattern(regexp = PublicRegistrationDtos.VN_PHONE,
+                    message = "Số điện thoại không hợp lệ (ví dụ 0901234567).")
+            String phone,
             @NotBlank @Size(max = 500) String idFrontKey,
             @NotBlank @Size(max = 500) String idBackKey,
             @NotBlank @Size(max = 500) String selfieKey

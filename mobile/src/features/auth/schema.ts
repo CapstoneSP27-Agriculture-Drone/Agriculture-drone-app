@@ -16,6 +16,11 @@ export function normalizeVnPhoneE164(raw: string): string {
   return digits;
 }
 
+/** Same rule as the backend: 0, 84 or +84 followed by 9 digits. */
+export function isVnPhone(raw: string): boolean {
+  return /^(0|84|\+84)[0-9]{9}$/.test(raw.replace(/[\s.-]/g, ''));
+}
+
 export const loginEmailSchema = z.object({
   email: z
     .string()
@@ -80,9 +85,14 @@ export const kycFormSchema = z.object({
     .string()
     .trim()
     .regex(/^[0-9]{9,12}$/, 'Số CCCD/CMND phải gồm 9 đến 12 chữ số.'),
+  phone: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập số điện thoại.')
+    .refine(isVnPhone, 'Số điện thoại không hợp lệ (ví dụ 0901234567).'),
   idFrontKey: z.string().trim().min(1, 'Vui lòng tải ảnh mặt trước CCCD.'),
   idBackKey: z.string().trim().min(1, 'Vui lòng tải ảnh mặt sau CCCD.'),
-  selfieKey: z.string().trim().min(1, 'Vui lòng chụp/tải ảnh chân dung xác thực.'),
+  selfieKey: z.string().trim().min(1, 'Vui lòng chụp ảnh chân dung xác thực.'),
 });
 
 export type KycFormValues = z.infer<typeof kycFormSchema>;

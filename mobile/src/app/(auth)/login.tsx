@@ -1,9 +1,9 @@
 import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import { extractApiErrorMessage } from '../../api/partner';
 import {
   ocrRegistrationCccd,
   registerWithKycApi,
+  verifyRegistrationFace,
   type RegistrationRole,
 } from '../../api/registration';
 import { AuthBackgroundVideo } from '../../features/auth/components/AuthBackgroundVideo';
@@ -31,13 +32,15 @@ import {
   GoogleLogoIcon,
 } from '../../features/auth/components/SocialBrandIcons';
 import {
+  isVnPhone,
   loginEmailSchema,
   mapSupabaseAuthError,
+  normalizeVnPhoneE164,
   type LoginEmailFormValues,
 } from '../../features/auth/schema';
 import { pickBase64Image, type PickSource } from '../../features/partner/imagePickerUpload';
 import { supabase, supabaseConfigured } from '../../lib/supabase';
-import { toast } from '../../ui/feedback';
+import { confirm, toast } from '../../ui/feedback';
 
 const SHOW_APPLE_ON_ANDROID = true;
 const ACCENT_COLOR = '#0F766E';
@@ -49,26 +52,56 @@ interface PickedPhoto {
   base64: string;
 }
 
+/** Result of comparing the selfie with the CCCD photo. */
+type FaceState =
+  | { status: 'idle' | 'checking' }
+  | { status: 'passed' | 'retry' | 'manual' | 'error'; message: string };
+
+const FACE_IDLE: FaceState = { status: 'idle' };
+
+interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  fieldErrors?: Record<string, string>;
+}
+
+function apiErrorBody(err: unknown): ApiErrorBody | undefined {
+  return axios.isAxiosError(err) ? (err.response?.data as ApiErrorBody | undefined) : undefined;
+}
+
+/** Phiên bản 0.2 (31/12/2026) · M_Đăng kí khách hàng v0.8, M_Đăng kí phi công v0.10. */
 export default function LoginScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ mode?: string; role?: string }>();
   const showAppleButton = Platform.OS === 'ios' || SHOW_APPLE_ON_ANDROID;
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [signupRole, setSignupRole] = useState<RegistrationRole>('FARMER');
 
+  // A customer who wants to become a pilot arrives here with the sign-up tab and role preselected
+  useEffect(() => {
+    if (params.mode === 'register') {
+      setAuthMode('register');
+      if (params.role === 'PARTNER') setSignupRole('PARTNER');
+    }
+  }, [params.mode, params.role]);
+
   // Inline KYC state for the Register tab (no OTP needed at registration)
   const [fullName, setFullName] = useState('');
   const [idNumber, setIdNumber] = useState('');
+  const [phone, setPhone] = useState('');
   const [frontPhoto, setFrontPhoto] = useState<PickedPhoto | null>(null);
   const [backPhoto, setBackPhoto] = useState<PickedPhoto | null>(null);
   const [selfiePhoto, setSelfiePhoto] = useState<PickedPhoto | null>(null);
-  const [faceAttemptCount, setFaceAttemptCount] = useState(0);
+  const [frontRead, setFrontRead] = useState(false);
+  const [face, setFace] = useState<FaceState>(FACE_IDLE);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [registerBusy, setRegisterBusy] = useState(false);
   const [duplicateIdError, setDuplicateIdError] = useState<string | null>(null);
   const [registerFieldErrors, setRegisterFieldErrors] = useState<{
     fullName?: string;
     idNumber?: string;
+    phone?: string;
     front?: string;
     back?: string;
     selfie?: string;
@@ -102,17 +135,148 @@ export default function LoginScreen() {
 
   const acceptedTerms = watch('acceptedTerms');
   const isLoginSubmitDisabled = !acceptedTerms || isSubmitting;
-  const isRegisterSubmitDisabled = !acceptedTerms || registerBusy || ocrBusy;
+  const isRegisterBusy = registerBusy || ocrBusy || face.status === 'checking';
+  const isRegisterSubmitDisabled = !acceptedTerms || isRegisterBusy;
+  const isFaceDone = face.status === 'passed' || face.status === 'manual';
+  const canTakeSelfie = frontRead && !duplicateIdError;
 
   const resetRegisterKycFields = () => {
     setFullName('');
     setIdNumber('');
+    setPhone('');
     setFrontPhoto(null);
+    setFrontRead(false);
     setBackPhoto(null);
     setSelfiePhoto(null);
-    setFaceAttemptCount(0);
+    setFace(FACE_IDLE);
     setDuplicateIdError(null);
     setRegisterFieldErrors({});
+  };
+
+  const clearSelfie = () => {
+    setSelfiePhoto(null);
+    setFace(FACE_IDLE);
+    setRegisterFieldErrors((prev) => ({ ...prev, selfie: undefined }));
+  };
+
+  const showDuplicateId = (data: ApiErrorBody) => {
+    const msg =
+      data.fieldErrors?.idNumber ||
+      data.message ||
+      'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
+    setDuplicateIdError(msg);
+    setRegisterFieldErrors((prev) => ({ ...prev, idNumber: msg }));
+    toast.error('CCCD đã được đăng ký', msg);
+  };
+
+  const readFrontPhoto = async (photo: PickedPhoto, role: RegistrationRole) => {
+    // A new CCCD photo or role makes the previous face result useless
+    clearSelfie();
+    setFrontRead(false);
+    setDuplicateIdError(null);
+    setRegisterFieldErrors((prev) => ({ ...prev, front: undefined, idNumber: undefined }));
+    setOcrBusy(true);
+    try {
+      const ocr = await ocrRegistrationCccd({
+        base64: photo.base64,
+        role,
+        docType: 'CCCD_FRONT',
+      });
+      if (!ocr.is_valid_format) {
+        setRegisterFieldErrors((prev) => ({
+          ...prev,
+          front: ocr.validation_error || 'Ảnh mờ, lóa hoặc sai loại giấy tờ. Vui lòng chụp lại.',
+        }));
+        return;
+      }
+      if (ocr.full_name) {
+        setFullName(ocr.full_name);
+        setRegisterFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+      }
+      const digits = ocr.document_number?.replace(/\D/g, '') ?? '';
+      if (/^[0-9]{9,12}$/.test(digits)) {
+        setIdNumber(digits);
+      }
+      setFrontRead(true);
+      toast.success(
+        `Đã đọc CCCD (${Math.round(ocr.ocr_confidence)}%)`,
+        'Kiểm tra lại Họ tên và Số CCCD.',
+      );
+    } catch (err) {
+      const data = apiErrorBody(err);
+      if (data?.code === 'DUPLICATE_ID_NUMBER') {
+        showDuplicateId(data);
+      } else if (data?.code === 'KYC_AI_NOT_CONFIGURED') {
+        setFrontRead(true); // no automatic reading on this server: type the fields, an admin reviews
+      } else {
+        setRegisterFieldErrors((prev) => ({
+          ...prev,
+          front: `Chưa đọc được CCCD: ${extractApiErrorMessage(err)} Vui lòng chụp lại.`,
+        }));
+      }
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
+  const verifyFace = async (selfie: PickedPhoto) => {
+    const trimmedName = fullName.trim();
+    const identityErrors = {
+      fullName:
+        trimmedName.length < 2 ? 'Vui lòng nhập họ và tên đầy đủ theo CCCD.' : undefined,
+      idNumber: /^[0-9]{9,12}$/.test(idNumber)
+        ? undefined
+        : 'Số CCCD/CMND phải gồm 9 đến 12 chữ số.',
+    };
+    setRegisterFieldErrors((prev) => ({ ...prev, ...identityErrors, selfie: undefined }));
+    if (identityErrors.fullName || identityErrors.idNumber) {
+      setFace({
+        status: 'error',
+        message: 'Bổ sung Họ tên và Số CCCD ở mục 1 rồi bấm Đối chiếu lại.',
+      });
+      return;
+    }
+
+    setFace({ status: 'checking' });
+    try {
+      const result = await verifyRegistrationFace({
+        role: signupRole,
+        fullName: trimmedName,
+        idNumber,
+        idFrontBase64: frontPhoto!.base64,
+        selfieBase64: selfie.base64,
+      });
+      if (result.status === 'PASSED') {
+        setFace({ status: 'passed', message: result.message });
+      } else if (result.status === 'MANUAL_REVIEW') {
+        setFace({ status: 'manual', message: result.message });
+      } else {
+        setFace({
+          status: 'retry',
+          message: `${result.message} Còn ${result.remainingAttempts} lần thử, vui lòng chụp lại.`,
+        });
+      }
+    } catch (err) {
+      const data = apiErrorBody(err);
+      if (data?.code === 'DUPLICATE_ID_NUMBER') {
+        clearSelfie();
+        showDuplicateId(data);
+        return;
+      }
+      if (data?.code === 'NEW_SELFIE_REQUIRED') {
+        setFace({ status: 'retry', message: data.message ?? 'Vui lòng chụp ảnh chân dung mới.' });
+        return;
+      }
+      if (data?.code === 'KYC_FIELD_MISMATCH' || data?.code === 'KYC_DOCUMENT_UNREADABLE') {
+        setRegisterFieldErrors((prev) => ({
+          ...prev,
+          fullName: data.fieldErrors?.fullName,
+          idNumber: data.fieldErrors?.idNumber,
+          front: data.fieldErrors?.idFrontBase64,
+        }));
+      }
+      setFace({ status: 'error', message: extractApiErrorMessage(err) });
+    }
   };
 
   const handlePickPhoto = async (
@@ -120,71 +284,31 @@ export default function LoginScreen() {
     source: PickSource,
   ) => {
     try {
-      const picked = await pickBase64Image(source);
+      const picked = await pickBase64Image(source, { frontCamera: slot === 'selfie' });
       if (!picked) return;
 
       if (slot === 'front') {
         setFrontPhoto(picked);
-        setDuplicateIdError(null);
-        setRegisterFieldErrors((prev) => ({ ...prev, front: undefined, idNumber: undefined }));
-        setOcrBusy(true);
-        try {
-          const ocr = await ocrRegistrationCccd({
-            base64: picked.base64,
-            role: signupRole,
-            docType: 'CCCD_FRONT',
-          });
-          if (!ocr.is_valid_format) {
-            toast.error(
-              'Ảnh CCCD chưa đạt chuẩn',
-              ocr.validation_error || 'Ảnh mờ, lóa hoặc sai loại giấy tờ.',
-            );
-          } else {
-            if (ocr.full_name) {
-              setFullName(ocr.full_name);
-            }
-            if (ocr.document_number) {
-              const digits = ocr.document_number.replace(/\D/g, '');
-              if (digits.length >= 9 && digits.length <= 12) {
-                setIdNumber(digits);
-              }
-            }
-            toast.success(
-              `Đã đọc CCCD (${Math.round(ocr.ocr_confidence)}%)`,
-              'Kiểm tra lại Họ tên và Số CCCD bên dưới.',
-            );
-          }
-        } catch (err) {
-          if (axios.isAxiosError(err)) {
-            const data = err.response?.data as {
-              code?: string;
-              message?: string;
-              fieldErrors?: Record<string, string>;
-            } | undefined;
-            if (data?.code === 'DUPLICATE_ID_NUMBER') {
-              const msg =
-                data.fieldErrors?.idNumber ||
-                data.message ||
-                'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
-              setDuplicateIdError(msg);
-              setRegisterFieldErrors((prev) => ({ ...prev, idNumber: msg }));
-              toast.error('CCCD đã được đăng ký', msg);
-            }
-          }
-          // Cho phép tự nhập tay nếu OCR không khả dụng
-        } finally {
-          setOcrBusy(false);
-        }
+        await readFrontPhoto(picked, signupRole);
       } else if (slot === 'back') {
         setBackPhoto(picked);
         setRegisterFieldErrors((prev) => ({ ...prev, back: undefined }));
       } else {
         setSelfiePhoto(picked);
-        setRegisterFieldErrors((prev) => ({ ...prev, selfie: undefined }));
+        await verifyFace(picked);
       }
     } catch (err) {
       toast.error('Không thể chọn ảnh', extractApiErrorMessage(err));
     }
+  };
+
+  const handleSelectRole = (role: RegistrationRole) => {
+    if (role === signupRole) return;
+    setSignupRole(role);
+    setDuplicateIdError(null);
+    setRegisterFieldErrors((prev) => ({ ...prev, idNumber: undefined, phone: undefined }));
+    // CCCD duplicates and face results are kept per role
+    if (frontPhoto) void readFrontPhoto(frontPhoto, role);
   };
 
   // Tab Đăng nhập: chỉ cần nhập email -> gửi OTP
@@ -230,23 +354,30 @@ export default function LoginScreen() {
   const onSubmitRegister = async (values: LoginEmailFormValues) => {
     const normalizedEmail = values.email.trim().toLowerCase();
     const trimmedName = fullName.trim();
-    const cleanId = idNumber.replace(/\D/g, '');
 
     const nextErrors: typeof registerFieldErrors = {};
     if (trimmedName.length < 2) {
       nextErrors.fullName = 'Vui lòng nhập họ và tên đầy đủ theo CCCD.';
     }
-    if (!/^[0-9]{9,12}$/.test(cleanId)) {
+    if (!/^[0-9]{9,12}$/.test(idNumber)) {
       nextErrors.idNumber = 'Số CCCD/CMND phải gồm 9 đến 12 chữ số.';
     }
-    if (!frontPhoto) {
-      nextErrors.front = 'Vui lòng chụp hoặc chọn ảnh mặt trước CCCD.';
+    if (!isVnPhone(phone)) {
+      nextErrors.phone = phone.trim()
+        ? 'Số điện thoại không hợp lệ (ví dụ 0901234567).'
+        : 'Vui lòng nhập số điện thoại.';
+    }
+    if (!frontPhoto || !frontRead) {
+      nextErrors.front = registerFieldErrors.front || 'Vui lòng chụp hoặc chọn ảnh mặt trước CCCD.';
     }
     if (!backPhoto) {
       nextErrors.back = 'Vui lòng chụp hoặc chọn ảnh mặt sau CCCD.';
     }
     if (!selfiePhoto) {
       nextErrors.selfie = 'Vui lòng chụp ảnh chân dung để đối chiếu khuôn mặt.';
+    } else if (!isFaceDone) {
+      nextErrors.selfie =
+        'message' in face ? face.message : 'Vui lòng chụp lại ảnh chân dung để đối chiếu.';
     }
     setRegisterFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -254,18 +385,29 @@ export default function LoginScreen() {
       return;
     }
 
+    // OTP goes to this address at first login, so a typo here locks the person out
+    const emailConfirmed = await confirm({
+      variant: 'info',
+      icon: 'mail-outline',
+      title: 'Kiểm tra lại email',
+      message: `Mã OTP đăng nhập sẽ được gửi về ${normalizedEmail}. Email này đã đúng chưa?`,
+      confirmText: 'Đúng, đăng ký',
+      cancelText: 'Sửa email',
+    });
+    if (!emailConfirmed) return;
+
     setRegisterBusy(true);
     setDuplicateIdError(null);
     try {
       const resp = await registerWithKycApi({
         email: normalizedEmail,
         role: signupRole,
+        phone: normalizeVnPhoneE164(phone),
         fullName: trimmedName,
-        idNumber: cleanId,
+        idNumber,
         idFrontBase64: frontPhoto!.base64,
         idBackBase64: backPhoto!.base64,
         selfieBase64: selfiePhoto!.base64,
-        faceAttemptCount,
       });
 
       toast.success('Đăng ký thành công', resp.message);
@@ -273,59 +415,35 @@ export default function LoginScreen() {
       setValue('email', normalizedEmail);
       setAuthMode('login');
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const data = err.response?.data as {
-          code?: string;
-          message?: string;
-          fieldErrors?: Record<string, string>;
-        } | undefined;
-
-        if (data?.code === 'DUPLICATE_ID_NUMBER') {
-          const msg =
-            data.fieldErrors?.idNumber ||
-            data.message ||
-            'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
-          setDuplicateIdError(msg);
-          setRegisterFieldErrors((prev) => ({ ...prev, idNumber: msg }));
-          toast.error('CCCD đã được đăng ký', msg);
-          return;
-        }
-        if (data?.code === 'EMAIL_ALREADY_EXISTS') {
-          toast.error(
-            'Email đã có tài khoản',
-            data.message || 'Vui lòng chuyển sang mục Đăng nhập để lấy mã OTP.',
-          );
-          return;
-        }
-        if (data?.code === 'KYC_FACE_MISMATCH') {
-          const remaining = data.fieldErrors?.remainingAttempts ?? '1';
-          setFaceAttemptCount((c) => c + 1);
-          setSelfiePhoto(null);
-          setRegisterFieldErrors((prev) => ({
-            ...prev,
-            selfie: data.message || 'Khuôn mặt chưa khớp CCCD. Vui lòng chụp lại.',
-          }));
-          toast.warning(
-            `Khuôn mặt chưa khớp (còn ${remaining} lần thử)`,
-            data.message || 'Chụp lại ảnh chân dung rõ mặt, đủ sáng rồi bấm Đăng ký lại.',
-          );
-          return;
-        }
-        if (data?.code === 'KYC_FIELD_MISMATCH' || data?.code === 'KYC_DOCUMENT_UNREADABLE') {
-          setRegisterFieldErrors((prev) => ({
-            ...prev,
-            fullName: data.fieldErrors?.fullName,
-            idNumber: data.fieldErrors?.idNumber,
-            front: data.fieldErrors?.idFrontBase64,
-          }));
-          toast.error(
-            data.code === 'KYC_DOCUMENT_UNREADABLE'
-              ? 'Ảnh CCCD chưa rõ nét'
-              : 'Thông tin chưa khớp CCCD',
-            data.message || 'Vui lòng kiểm tra lại ảnh CCCD mặt trước và thông tin đã nhập.',
-          );
-          return;
-        }
+      const data = apiErrorBody(err);
+      if (data?.code === 'DUPLICATE_ID_NUMBER') {
+        showDuplicateId(data);
+        return;
+      }
+      if (data?.code === 'EMAIL_ALREADY_EXISTS') {
+        toast.error(
+          'Email đã có tài khoản',
+          data.message || 'Vui lòng chuyển sang mục Đăng nhập để lấy mã OTP.',
+        );
+        return;
+      }
+      if (data?.code === 'DUPLICATE_PHONE') {
+        const msg = data.fieldErrors?.phone || data.message;
+        setRegisterFieldErrors((prev) => ({ ...prev, phone: msg }));
+        toast.error('Số điện thoại đã được dùng', msg);
+        return;
+      }
+      if (data?.code === 'FACE_CHECK_REQUIRED') {
+        const msg = data.message || 'Vui lòng chụp lại ảnh chân dung.';
+        clearSelfie();
+        setRegisterFieldErrors((prev) => ({ ...prev, selfie: msg }));
+        toast.warning('Cần đối chiếu lại khuôn mặt', msg);
+        return;
+      }
+      if (data?.code === 'KYC_FIELD_MISMATCH') {
+        setRegisterFieldErrors((prev) => ({ ...prev, fullName: data.fieldErrors?.fullName }));
+        toast.error('Thông tin chưa khớp CCCD', data.message || 'Vui lòng kiểm tra lại Họ tên.');
+        return;
       }
       toast.error('Đăng ký thất bại', extractApiErrorMessage(err));
     } finally {
@@ -340,6 +458,51 @@ export default function LoginScreen() {
   const handleOpenLegal = (title: string) => {
     toast.info(title, 'Nội dung pháp lý sẽ sớm được cập nhật.');
   };
+
+  const consent = (
+    <Controller
+      control={control}
+      name="acceptedTerms"
+      render={({ field: { value, onChange } }) => (
+        <View style={styles.consentRow}>
+          <Pressable
+            onPress={() => onChange(!value)}
+            hitSlop={10}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: value }}
+            accessibilityLabel="Đồng ý điều khoản sử dụng và chính sách quyền riêng tư của AgriDrone"
+            style={styles.checkboxHitTarget}
+          >
+            <View
+              style={[
+                styles.checkboxBox,
+                value ? styles.checkboxBoxChecked : null,
+              ]}
+            >
+              {value ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
+            </View>
+          </Pressable>
+
+          <Text style={styles.consentText}>
+            Tôi đồng ý với những nội dung sau của AgriDrone:{' '}
+            <Text
+              style={styles.consentLink}
+              onPress={() => handleOpenLegal('Điều khoản sử dụng')}
+            >
+              Điều khoản sử dụng
+            </Text>{' '}
+            và{' '}
+            <Text
+              style={styles.consentLink}
+              onPress={() => handleOpenLegal('Chính sách quyền riêng tư')}
+            >
+              Chính sách quyền riêng tư
+            </Text>
+          </Text>
+        </View>
+      )}
+    />
+  );
 
   return (
     <View style={styles.root}>
@@ -418,10 +581,8 @@ export default function LoginScreen() {
                     <Pressable
                       accessibilityRole="radio"
                       accessibilityState={{ selected: signupRole === 'FARMER' }}
-                      onPress={() => {
-                        setSignupRole('FARMER');
-                        setDuplicateIdError(null);
-                      }}
+                      disabled={isRegisterBusy}
+                      onPress={() => handleSelectRole('FARMER')}
                       style={[
                         styles.roleCard,
                         signupRole === 'FARMER' && styles.roleCardActive,
@@ -446,10 +607,8 @@ export default function LoginScreen() {
                     <Pressable
                       accessibilityRole="radio"
                       accessibilityState={{ selected: signupRole === 'PARTNER' }}
-                      onPress={() => {
-                        setSignupRole('PARTNER');
-                        setDuplicateIdError(null);
-                      }}
+                      disabled={isRegisterBusy}
+                      onPress={() => handleSelectRole('PARTNER')}
                       style={[
                         styles.roleCard,
                         signupRole === 'PARTNER' && styles.roleCardActive,
@@ -529,13 +688,16 @@ export default function LoginScreen() {
 
                 {authMode === 'register' ? (
                   <View style={styles.kycInlineSection}>
+                    {/* Ảnh được gửi đi đối chiếu ngay khi chụp nên phải đồng ý trước */}
+                    {consent}
+
                     {/* Khối 1: Thông tin cá nhân theo CCCD */}
                     <View style={styles.registerGroupCard}>
                       <Text style={styles.kycSectionHeading}>
                         1. Thông tin theo CCCD
                       </Text>
                       <Text style={styles.kycSectionSub}>
-                        Nhập thông tin hoặc chụp ảnh CCCD mặt trước bên dưới để hệ thống tự điền.
+                        Họ tên và số CCCD tự điền khi bạn chụp mặt trước CCCD bên dưới.
                       </Text>
 
                       <TextInput
@@ -545,6 +707,8 @@ export default function LoginScreen() {
                           setRegisterFieldErrors((prev) => ({ ...prev, fullName: undefined }));
                         }}
                         placeholder="Họ và tên (theo CCCD)"
+                        accessibilityLabel="Họ và tên theo CCCD"
+                        editable={!isRegisterBusy}
                         placeholderTextColor="rgba(255, 255, 255, 0.68)"
                         textColor="#FFFFFF"
                         cursorColor="#FFFFFF"
@@ -574,10 +738,13 @@ export default function LoginScreen() {
                         value={idNumber}
                         onChangeText={(t) => {
                           setIdNumber(t.replace(/\D/g, '').slice(0, 12));
+                          if (isFaceDone) clearSelfie();
                           setDuplicateIdError(null);
                           setRegisterFieldErrors((prev) => ({ ...prev, idNumber: undefined }));
                         }}
                         placeholder="Số CCCD / CMND (9–12 chữ số)"
+                        accessibilityLabel="Số CCCD hoặc CMND"
+                        editable={!isRegisterBusy}
                         placeholderTextColor="rgba(255, 255, 255, 0.68)"
                         textColor="#FFFFFF"
                         cursorColor="#FFFFFF"
@@ -617,6 +784,44 @@ export default function LoginScreen() {
                           </Text>
                         </Pressable>
                       ) : null}
+
+                      <TextInput
+                        value={phone}
+                        onChangeText={(t) => {
+                          setPhone(t);
+                          setRegisterFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                        }}
+                        placeholder="Số điện thoại"
+                        accessibilityLabel="Số điện thoại"
+                        editable={!registerBusy}
+                        placeholderTextColor="rgba(255, 255, 255, 0.68)"
+                        textColor="#FFFFFF"
+                        cursorColor="#FFFFFF"
+                        selectionColor={ACCENT_LINK_LIGHT}
+                        mode="flat"
+                        underlineColor="transparent"
+                        activeUnderlineColor="transparent"
+                        keyboardType="phone-pad"
+                        autoComplete="tel"
+                        textContentType="telephoneNumber"
+                        maxLength={16}
+                        style={[
+                          styles.emailInput,
+                          registerFieldErrors.phone ? styles.emailInputError : null,
+                        ]}
+                        contentStyle={styles.emailInputContent}
+                        theme={{
+                          colors: {
+                            primary: ACCENT_LINK_LIGHT,
+                            onSurfaceVariant: 'rgba(255, 255, 255, 0.68)',
+                          },
+                        }}
+                      />
+                      {registerFieldErrors.phone ? (
+                        <HelperText type="error" visible style={styles.errorText}>
+                          {registerFieldErrors.phone}
+                        </HelperText>
+                      ) : null}
                     </View>
 
                     {/* Khối 2: 3 ảnh xác thực đi liền nhau */}
@@ -625,31 +830,76 @@ export default function LoginScreen() {
                         2. Ảnh giấy tờ & Chân dung
                       </Text>
                       <Text style={styles.kycSectionSub}>
-                        Chụp rõ nét CCCD 2 mặt và ảnh chân dung để hệ thống xác thực tự động.
+                        {acceptedTerms
+                          ? 'Chụp rõ nét 2 mặt CCCD, sau đó chụp chân dung. Hệ thống đối chiếu khuôn mặt ngay.'
+                          : 'Vui lòng đồng ý điều khoản ở trên trước khi chụp ảnh.'}
                       </Text>
 
                       <PhotoCaptureSlot
                         title="Ảnh CCCD mặt trước *"
                         photo={frontPhoto}
-                        busy={ocrBusy}
-                        busyLabel="Đang đọc thông tin CCCD..."
+                        done={frontRead}
+                        busyLabel={ocrBusy ? 'Đang đọc thông tin CCCD…' : undefined}
+                        disabled={!acceptedTerms || isRegisterBusy}
                         error={registerFieldErrors.front}
-                        onPick={(src) => void handlePickPhoto('front', src)}
+                        onCamera={() => void handlePickPhoto('front', 'camera')}
+                        onLibrary={() => void handlePickPhoto('front', 'library')}
                       />
 
                       <PhotoCaptureSlot
                         title="Ảnh CCCD mặt sau *"
                         photo={backPhoto}
+                        done={Boolean(backPhoto)}
+                        disabled={!acceptedTerms || isRegisterBusy}
                         error={registerFieldErrors.back}
-                        onPick={(src) => void handlePickPhoto('back', src)}
+                        onCamera={() => void handlePickPhoto('back', 'camera')}
+                        onLibrary={() => void handlePickPhoto('back', 'library')}
                       />
 
                       <PhotoCaptureSlot
-                        title="Ảnh chân dung (Selfie) *"
+                        title="Ảnh chân dung chụp trực tiếp *"
                         photo={selfiePhoto}
-                        error={registerFieldErrors.selfie}
-                        onPick={(src) => void handlePickPhoto('selfie', src)}
-                      />
+                        done={face.status === 'passed'}
+                        busyLabel={
+                          face.status === 'checking' ? 'Đang đối chiếu khuôn mặt…' : undefined
+                        }
+                        disabled={!acceptedTerms || isRegisterBusy || !canTakeSelfie}
+                        error={
+                          registerFieldErrors.selfie ??
+                          (face.status === 'retry' || face.status === 'error'
+                            ? face.message
+                            : undefined)
+                        }
+                        onCamera={() => void handlePickPhoto('selfie', 'camera')}
+                        onRetryCheck={
+                          face.status === 'error' && selfiePhoto && canTakeSelfie
+                            ? () => void verifyFace(selfiePhoto)
+                            : undefined
+                        }
+                      >
+                        {!canTakeSelfie ? (
+                          <Text style={styles.photoHintText}>
+                            Mở sau khi đọc được mặt trước CCCD.
+                          </Text>
+                        ) : null}
+                        {face.status === 'passed' || face.status === 'manual' ? (
+                          <View style={styles.photoResultRow} accessibilityLiveRegion="polite">
+                            <Ionicons
+                              name={face.status === 'passed' ? 'checkmark-circle' : 'time-outline'}
+                              size={16}
+                              color={face.status === 'passed' ? ACCENT_LINK_LIGHT : '#FCD34D'}
+                            />
+                            <Text
+                              style={[
+                                styles.photoResultText,
+                                face.status === 'manual' ? styles.photoResultTextManual : null,
+                              ]}
+                            >
+                              {face.message}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </PhotoCaptureSlot>
                     </View>
                   </View>
                 ) : null}
@@ -686,7 +936,7 @@ export default function LoginScreen() {
                   contentStyle={styles.submitButtonContent}
                   labelStyle={styles.submitButtonLabel}
                 >
-                  {authMode === 'login' ? 'Gửi mã OTP đăng nhập' : 'Đăng ký & Xác thực'}
+                  {authMode === 'login' ? 'Gửi mã OTP đăng nhập' : 'Đăng ký'}
                 </Button>
               </View>
             </View>
@@ -732,48 +982,7 @@ export default function LoginScreen() {
                 </>
               ) : null}
 
-              <Controller
-                control={control}
-                name="acceptedTerms"
-                render={({ field: { value, onChange } }) => (
-                  <View style={styles.consentRow}>
-                    <Pressable
-                      onPress={() => onChange(!value)}
-                      hitSlop={10}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: value }}
-                      accessibilityLabel="Đồng ý điều khoản sử dụng và chính sách quyền riêng tư của AgriDrone"
-                      style={styles.checkboxHitTarget}
-                    >
-                      <View
-                        style={[
-                          styles.checkboxBox,
-                          value ? styles.checkboxBoxChecked : null,
-                        ]}
-                      >
-                        {value ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
-                      </View>
-                    </Pressable>
-
-                    <Text style={styles.consentText}>
-                      Tôi đồng ý với những nội dung sau của AgriDrone:{' '}
-                      <Text
-                        style={styles.consentLink}
-                        onPress={() => handleOpenLegal('Điều khoản sử dụng')}
-                      >
-                        Điều khoản sử dụng
-                      </Text>{' '}
-                      và{' '}
-                      <Text
-                        style={styles.consentLink}
-                        onPress={() => handleOpenLegal('Chính sách quyền riêng tư')}
-                      >
-                        Chính sách quyền riêng tư
-                      </Text>
-                    </Text>
-                  </View>
-                )}
-              />
+              {authMode === 'login' ? consent : null}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -785,58 +994,101 @@ export default function LoginScreen() {
 function PhotoCaptureSlot({
   title,
   photo,
-  busy,
+  done,
   busyLabel,
+  disabled,
   error,
-  onPick,
+  onCamera,
+  onLibrary,
+  onRetryCheck,
+  children,
 }: {
   title: string;
   photo: PickedPhoto | null;
-  busy?: boolean;
+  /** The photo was accepted, not just taken. */
+  done: boolean;
   busyLabel?: string;
+  disabled: boolean;
   error?: string;
-  onPick: (source: PickSource) => void;
+  onCamera: () => void;
+  /** Left out for the selfie, which must be taken live. */
+  onLibrary?: () => void;
+  /** Checks the same photo again after a connection or typing problem. */
+  onRetryCheck?: () => void;
+  children?: ReactNode;
 }) {
+  const buttonStyle = ({ pressed }: { pressed: boolean }) => [
+    styles.photoBtn,
+    disabled ? styles.photoBtnDisabled : null,
+    pressed ? styles.photoBtnPressed : null,
+  ];
   return (
     <View style={[styles.photoCard, error ? styles.photoCardError : null]}>
       <View style={styles.photoCardHeader}>
         <Text style={styles.photoCardTitle}>{title}</Text>
-        {photo ? (
+        {done ? (
           <Ionicons name="checkmark-circle" size={18} color={ACCENT_LINK_LIGHT} />
         ) : null}
       </View>
 
       {photo ? (
-        <Image source={{ uri: photo.uri }} style={styles.photoPreview} resizeMode="cover" />
+        <Image
+          source={{ uri: photo.uri }}
+          style={styles.photoPreview}
+          resizeMode={onLibrary ? 'cover' : 'contain'}
+        />
       ) : null}
 
-      {busy ? (
-        <View style={styles.photoBusyRow}>
+      {busyLabel ? (
+        <View style={styles.photoBusyRow} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={ACCENT_LINK_LIGHT} />
-          <Text style={styles.photoBusyText}>{busyLabel || 'Đang xử lý...'}</Text>
+          <Text style={styles.photoBusyText}>{busyLabel}</Text>
         </View>
+      ) : null}
+
+      {children}
+
+      {error ? (
+        <Text style={styles.photoErrorText} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
       ) : null}
 
       <View style={styles.photoActionRow}>
         <Pressable
-          disabled={busy}
-          onPress={() => onPick('camera')}
-          style={styles.photoBtn}
+          accessibilityRole="button"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={onCamera}
+          style={buttonStyle}
         >
           <Ionicons name="camera-outline" size={16} color="#FFFFFF" />
-          <Text style={styles.photoBtnText}>Chụp ảnh</Text>
+          <Text style={styles.photoBtnText}>{photo ? 'Chụp lại' : 'Chụp ảnh'}</Text>
         </Pressable>
-        <Pressable
-          disabled={busy}
-          onPress={() => onPick('library')}
-          style={styles.photoBtn}
-        >
-          <Ionicons name="images-outline" size={16} color="#FFFFFF" />
-          <Text style={styles.photoBtnText}>Thư viện</Text>
-        </Pressable>
+        {onLibrary ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={onLibrary}
+            style={buttonStyle}
+          >
+            <Ionicons name="images-outline" size={16} color="#FFFFFF" />
+            <Text style={styles.photoBtnText}>Thư viện</Text>
+          </Pressable>
+        ) : null}
+        {onRetryCheck ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={onRetryCheck}
+            style={buttonStyle}
+          >
+            <Ionicons name="refresh-outline" size={16} color="#FFFFFF" />
+            <Text style={styles.photoBtnText}>Đối chiếu lại</Text>
+          </Pressable>
+        ) : null}
       </View>
-
-      {error ? <Text style={styles.photoErrorText}>{error}</Text> : null}
     </View>
   );
 }
@@ -1025,7 +1277,7 @@ const styles = StyleSheet.create({
   },
   photoBtn: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1034,6 +1286,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.32)',
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  photoBtnDisabled: {
+    opacity: 0.45,
+  },
+  photoBtnPressed: {
+    transform: [{ scale: 0.97 }],
+  },
+  photoHintText: {
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  photoResultRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  photoResultText: {
+    flex: 1,
+    color: ACCENT_LINK_LIGHT,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  photoResultTextManual: {
+    color: '#FCD34D',
   },
   photoBtnText: {
     color: '#FFFFFF',

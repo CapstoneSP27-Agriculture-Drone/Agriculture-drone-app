@@ -71,7 +71,9 @@ public class AdminBootstrap implements ApplicationRunner {
                 continue;
             }
             String phone = PhoneNumbers.toE164(rawPhone.strip());
-            Optional<User> existing = users.findByPhoneAndDeletedAtIsNull(phone);
+            // Only accounts that are already ADMIN are matched by phone: farmers and pilots type their own
+            // unverified number, so a matching phone must never promote them. Others go through Supabase below.
+            Optional<User> existing = users.findByPhoneAndRoleAndDeletedAtIsNull(phone, Role.ADMIN);
             if (existing.isPresent()) {
                 promoteExistingUser(existing.get(), adminName, phone, now);
                 continue;
