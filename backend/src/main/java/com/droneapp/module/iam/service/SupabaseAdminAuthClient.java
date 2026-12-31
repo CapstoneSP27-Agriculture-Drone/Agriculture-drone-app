@@ -13,9 +13,11 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -46,6 +48,10 @@ public class SupabaseAdminAuthClient {
     }
 
     public UUID createConfirmedEmailUser(String email, Role role) {
+        return createConfirmedEmailUser(email, role, true);
+    }
+
+    private UUID createConfirmedEmailUser(String email, Role role, boolean allowOrphanCleanup) {
         if (!supabase.hasUrl() || supabase.serviceRoleKey().isEmpty()) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -111,6 +117,12 @@ public class SupabaseAdminAuthClient {
                 || lower.contains("already been registered")
                 || lower.contains("already exists")
                 || lower.contains("email_exists")) {
+            // Caller already confirmed email does not exist in app_users;
+            // if an orphan user remains in Supabase auth.users, delete it and recreate cleanly.
+            if (allowOrphanCleanup && deleteOrphanSupabaseUserByEmail(email)) {
+                log.info("supabase.admin cleaned orphan auth user and retrying create email={}", email);
+                return createConfirmedEmailUser(email, role, false);
+            }
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "EMAIL_ALREADY_EXISTS",
@@ -122,5 +134,54 @@ public class SupabaseAdminAuthClient {
                 HttpStatus.BAD_GATEWAY,
                 "AUTH_CREATE_FAILED",
                 "Không thể tạo tài khoản mới lúc này. Vui lòng thử lại sau.");
+    }
+
+    private boolean deleteOrphanSupabaseUserByEmail(String email) {
+        try {
+            String encoded = URLEncoder.encode(email, StandardCharsets.UTF_8);
+            URI listUri = URI.create(supabase.url() + "/auth/v1/admin/users?page=1&per_page=50&filter=" + encoded);
+            HttpRequest listReq = HttpRequest.newBuilder(listUri)
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + supabase.serviceRoleKey())
+                    .header("apikey", supabase.serviceRoleKey())
+                    .GET()
+                    .build();
+            HttpResponse<String> listResp = http.send(listReq, HttpResponse.BodyHandlers.ofString());
+            if (listResp.statusCode() < 200 || listResp.statusCode() >= 300 || listResp.body() == null) {
+                return false;
+            }
+            JsonNode root = json.readTree(listResp.body());
+            JsonNode usersNode = root.isArray() ? root : root.path("users");
+            if (!usersNode.isArray()) {
+                return false;
+            }
+            String orphanId = null;
+            for (JsonNode u : usersNode) {
+                String uEmail = u.path("email").asText("");
+                if (email.equalsIgnoreCase(uEmail.strip())) {
+                    orphanId = u.path("id").asText("");
+                    break;
+                }
+            }
+            if (orphanId == null || orphanId.isBlank()) {
+                return false;
+            }
+
+            URI delUri = URI.create(supabase.url() + "/auth/v1/admin/users/" + orphanId);
+            HttpRequest delReq = HttpRequest.newBuilder(delUri)
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + supabase.serviceRoleKey())
+                    .header("apikey", supabase.serviceRoleKey())
+                    .DELETE()
+                    .build();
+            HttpResponse<String> delResp = http.send(delReq, HttpResponse.BodyHandlers.ofString());
+            return delResp.statusCode() >= 200 && delResp.statusCode() < 300;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (IOException ex) {
+            log.warn("supabase.admin orphan-cleanup failed email={} msg={}", email, ex.getMessage());
+            return false;
+        }
     }
 }
