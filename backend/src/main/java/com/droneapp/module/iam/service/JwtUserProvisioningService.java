@@ -46,8 +46,13 @@ public class JwtUserProvisioningService {
         String rawPhone = trimToNull(jwt.getClaimAsString("phone"));
         String normalizedPhone = normalizePhoneSafe(rawPhone);
 
-        // Tránh trùng unique index nếu SĐT hoặc email đã thuộc user khác (ví dụ admin bootstrap cũ)
-        if (normalizedPhone != null && users.findByPhoneAndDeletedAtIsNull(normalizedPhone).isPresent()) {
+        // The phone claim comes from Supabase, so it is verified; phones typed into forms never grant ADMIN
+        Role role = isBootstrapAdminPhone(normalizedPhone)
+                && !users.existsByPhoneAndRoleAndDeletedAtIsNull(normalizedPhone, Role.ADMIN)
+                ? Role.ADMIN : extractSignupRole(jwt);
+
+        // Tránh trùng unique index nếu SĐT (theo vai trò) hoặc email đã thuộc user khác
+        if (normalizedPhone != null && users.existsByPhoneAndRoleAndDeletedAtIsNull(normalizedPhone, role)) {
             normalizedPhone = null;
         }
         if (email != null && users.findByEmailIgnoreCaseAndDeletedAtIsNull(email).isPresent()) {
@@ -59,7 +64,6 @@ public class JwtUserProvisioningService {
         }
 
         String fullName = extractFullName(jwt);
-        Role role = isBootstrapAdminPhone(normalizedPhone) ? Role.ADMIN : extractSignupRole(jwt);
         if (role == Role.ADMIN && (fullName == null || fullName.isBlank()) && bootstrapAdmin != null) {
             String configuredName = bootstrapAdmin.fullName();
             if (configuredName != null && !configuredName.isBlank()) {

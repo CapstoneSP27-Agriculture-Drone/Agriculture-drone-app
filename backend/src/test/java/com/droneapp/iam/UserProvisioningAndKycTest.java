@@ -112,7 +112,7 @@ class UserProvisioningAndKycTest {
                         boolean duplicateEmail = email != null && userStore.values().stream()
                                 .anyMatch(u -> email.equalsIgnoreCase(u.getEmail()));
                         boolean duplicatePhone = phone != null && userStore.values().stream()
-                                .anyMatch(u -> phone.equals(u.getPhone()));
+                                .anyMatch(u -> phone.equals(u.getPhone()) && u.getRole() == role);
                         if (duplicateEmail || duplicatePhone) {
                             return 0;
                         }
@@ -125,14 +125,15 @@ class UserProvisioningAndKycTest {
                         return 1;
                     }
                 });
-        when(users.findByPhoneAndDeletedAtIsNull(any())).thenAnswer(inv -> {
-            String phone = inv.getArgument(0);
+        when(users.existsByPhoneAndRoleAndDeletedAtIsNull(any(), any())).thenAnswer(inv -> {
             synchronized (userStore) {
-                return userStore.values().stream()
-                        .filter(u -> phone != null && phone.equals(u.getPhone()))
-                        .findFirst();
+                return userStore.values().stream().anyMatch(u ->
+                        inv.getArgument(0).equals(u.getPhone()) && u.getRole() == inv.getArgument(1));
             }
         });
+        when(users.existsByPhoneAndRoleAndIdNotAndDeletedAtIsNull(any(), any(), any())).thenAnswer(inv ->
+                userStore.values().stream().anyMatch(u -> inv.getArgument(0).equals(u.getPhone())
+                        && u.getRole() == inv.getArgument(1) && !u.getId().equals(inv.getArgument(2))));
         when(users.findByEmailIgnoreCaseAndDeletedAtIsNull(any())).thenAnswer(inv -> {
             String email = inv.getArgument(0);
             synchronized (userStore) {
@@ -271,7 +272,7 @@ class UserProvisioningAndKycTest {
         String selfie = putKyc(userId);
 
         var submitted = userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Lê Văn B", "092098001234", front, back, selfie));
+                "Lê Văn B", "092098001234", null, front, back, selfie));
         assertThat(submitted.kycStatus()).isEqualTo(KycStatus.PENDING);
         assertThat(submitted.fullName()).isEqualTo("Lê Văn B");
 
@@ -291,7 +292,7 @@ class UserProvisioningAndKycTest {
 
         // Gửi lại và Admin duyệt -> APPROVED
         userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Lê Văn B", "092098001234", front, putKyc(userId), selfie));
+                "Lê Văn B", "092098001234", null, front, putKyc(userId), selfie));
         var approved = adminUserService.reviewKyc(
                 adminId, userId,
                 new KycDtos.AdminKycReviewRequest(ReviewDecision.APPROVED, "Đối chiếu khớp"),
@@ -301,7 +302,7 @@ class UserProvisioningAndKycTest {
 
         // Cùng user đã APPROVED gửi lại với số CCCD khác -> 400 KYC_ID_NUMBER_MISMATCH
         assertThatThrownBy(() -> userService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Lê Văn B", "092098009999", front, putKyc(userId), selfie)))
+                "Lê Văn B", "092098009999", null, front, putKyc(userId), selfie)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("KYC_ID_NUMBER_MISMATCH");
 
@@ -309,7 +310,7 @@ class UserProvisioningAndKycTest {
         UUID otherUserId = UUID.randomUUID();
         userStore.put(otherUserId, new User(otherUserId, Role.FARMER, "Người Khác", "+84903334444", null, NOW));
         assertThatThrownBy(() -> userService.submitKyc(otherUserId, new KycDtos.SubmitKycRequest(
-                "Người Khác", "092098001234", putKyc(otherUserId), putKyc(otherUserId), putKyc(otherUserId))))
+                "Người Khác", "092098001234", null, putKyc(otherUserId), putKyc(otherUserId), putKyc(otherUserId))))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("DUPLICATE_ID_NUMBER");
     }
@@ -371,7 +372,7 @@ class UserProvisioningAndKycTest {
         when(mockGemini.compareFacesFromStorage(any(), any(), any()))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 80.0, false, "Hơi tối"));
         var retryRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098001111", front, back, selfie1));
+                "Nguyễn Văn A", "092098001111", null, front, back, selfie1));
         assertThat(retryRes.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
         assertThat(retryRes.kycFaceAttempts()).isEqualTo(1);
         assertThat(retryRes.kycRemainingFaceAttempts()).isEqualTo(2);
@@ -381,7 +382,7 @@ class UserProvisioningAndKycTest {
         when(mockGemini.compareFacesFromStorage(any(), any(), any()))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 91.5, false, "Khuôn mặt trùng khớp rõ nét"));
         var approvedRes = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098001111", front, back, selfie2));
+                "Nguyễn Văn A", "092098001111", null, front, back, selfie2));
         assertThat(approvedRes.kycStatus()).isEqualTo(KycStatus.APPROVED);
         assertThat(approvedRes.kycFaceAttempts()).isEqualTo(0);
         assertThat(approvedRes.kycRemainingFaceAttempts()).isEqualTo(3);
@@ -413,28 +414,28 @@ class UserProvisioningAndKycTest {
 
         // Lần thất bại 1 -> RETRY_REQUIRED, còn 2 lần
         var r1 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "nguyễn văn đức", "092098005555", front, back, selfie1));
+                "nguyễn văn đức", "092098005555", null, front, back, selfie1));
         assertThat(r1.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
         assertThat(r1.kycFaceAttempts()).isEqualTo(1);
         assertThat(r1.kycRemainingFaceAttempts()).isEqualTo(2);
 
         // Chống double-submit cùng ảnh selfie1 -> 400 NEW_SELFIE_REQUIRED và KHÔNG tăng bộ đếm
         assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Đức", "092098005555", front, back, selfie1)))
+                "Nguyễn Văn Đức", "092098005555", null, front, back, selfie1)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("NEW_SELFIE_REQUIRED");
         assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(1);
 
         // Lần thất bại 2 (ảnh selfie2) -> RETRY_REQUIRED, còn 1 lần
         var r2 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Đức", "092098005555", front, back, selfie2));
+                "Nguyễn Văn Đức", "092098005555", null, front, back, selfie2));
         assertThat(r2.kycStatus()).isEqualTo(KycStatus.RETRY_REQUIRED);
         assertThat(r2.kycFaceAttempts()).isEqualTo(2);
         assertThat(r2.kycRemainingFaceAttempts()).isEqualTo(1);
 
         // Lần thất bại 3 (ảnh selfie3) -> tự động chuyển PENDING (duyệt thủ công) + ghi AuditLog
         var r3 = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Đức", "092098005555", front, back, selfie3));
+                "Nguyễn Văn Đức", "092098005555", null, front, back, selfie3));
         assertThat(r3.kycStatus()).isEqualTo(KycStatus.PENDING);
         assertThat(r3.kycFaceAttempts()).isEqualTo(3);
         assertThat(r3.kycRemainingFaceAttempts()).isEqualTo(0);
@@ -442,7 +443,7 @@ class UserProvisioningAndKycTest {
 
         // Đang PENDING không thể gửi đè tiếp -> 409 KYC_PENDING_MANUAL_REVIEW
         assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Đức", "092098005555", front, back, putKyc(userId))))
+                "Nguyễn Văn Đức", "092098005555", null, front, back, putKyc(userId))))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("KYC_PENDING_MANUAL_REVIEW");
 
@@ -457,7 +458,7 @@ class UserProvisioningAndKycTest {
         when(mockGemini.compareFacesFromStorage(any(), any(), any()))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 93.0, false, "Khớp tốt"));
         var approved = aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Đức", "092098005555", front, back, putKyc(userId)));
+                "Nguyễn Văn Đức", "092098005555", null, front, back, putKyc(userId)));
         assertThat(approved.kycStatus()).isEqualTo(KycStatus.APPROVED);
         assertThat(approved.kycFaceAttempts()).isEqualTo(0);
     }
@@ -479,7 +480,7 @@ class UserProvisioningAndKycTest {
         when(mockGemini.extractDocumentFromStorage(any(), any(), any()))
                 .thenReturn(validCccdOcr("092098007777", "NGUYỄN VĂN A", "1990-01-01"));
         assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Trần Thị Khác", "092098007777", front, back, selfie)))
+                "Trần Thị Khác", "092098007777", null, front, back, selfie)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> {
                     var apiEx = (ApiException) ex;
@@ -493,7 +494,7 @@ class UserProvisioningAndKycTest {
                 .thenReturn(new KycAiDtos.OcrDocumentResult(
                         false, "Ảnh bị lóa sáng", 30.0, null, null, null, null, null, null, null, null));
         assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098007777", front, back, selfie)))
+                "Nguyễn Văn A", "092098007777", null, front, back, selfie)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("KYC_DOCUMENT_UNREADABLE");
         assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
@@ -505,7 +506,7 @@ class UserProvisioningAndKycTest {
                 .thenThrow(new ApiException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
                         "AI_RATE_LIMITED", "Hệ thống đang quá tải"));
         assertThatThrownBy(() -> aiUserService.submitKyc(userId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn A", "092098007777", front, back, selfie)))
+                "Nguyễn Văn A", "092098007777", null, front, back, selfie)))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("AI_RATE_LIMITED");
         assertThat(userStore.get(userId).getKycFaceAttempts()).isEqualTo(0);
@@ -537,13 +538,16 @@ class UserProvisioningAndKycTest {
 
         String sharedCccd = "079098001234";
         userService.submitKyc(farmer1Id, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Hùng", sharedCccd, putKyc(farmer1Id), putKyc(farmer1Id), putKyc(farmer1Id)));
+                "Nguyễn Văn Hùng", sharedCccd, "0905556666", putKyc(farmer1Id), putKyc(farmer1Id), putKyc(farmer1Id)));
 
         // Bước 3-4: Tài khoản Phi công kiểm tra trùng với cùng CCCD -> KHÔNG trùng vì khác vai trò
         assertThat(userService.checkDuplicateCccdForSameRole(pilotId, Role.PARTNER, sharedCccd)).isEmpty();
         var pilotSubmitted = userService.submitKyc(pilotId, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Hùng", sharedCccd, putKyc(pilotId), putKyc(pilotId), putKyc(pilotId)));
+                "Nguyễn Văn Hùng", sharedCccd, "0905556666", putKyc(pilotId), putKyc(pilotId), putKyc(pilotId)));
         assertThat(pilotSubmitted.kycIdNumber()).isEqualTo(sharedCccd);
+        // Hai tài khoản khác vai trò của cùng một người được dùng chung số điện thoại
+        assertThat(pilotSubmitted.phone()).isEqualTo("+84905556666");
+        assertThat(farmer1.getPhone()).isEqualTo("+84905556666");
 
         // Bước 3-4 & 7: Tài khoản Khách hàng thứ 2 dùng lại CCCD -> BỊ CHẶN cùng vai trò kèm fieldErrors.idNumber
         UUID farmer2Id = UUID.randomUUID();
@@ -553,8 +557,22 @@ class UserProvisioningAndKycTest {
         assertThat(userService.checkDuplicateCccdForSameRole(farmer2Id, Role.FARMER, sharedCccd))
                 .contains("CCCD này đã có tài khoản khách hàng. Hãy đăng nhập tài khoản đó.");
 
+        // Khách hàng thứ 2 dùng CCCD khác nhưng thiếu hoặc trùng số điện thoại cùng vai trò -> BỊ CHẶN
         assertThatThrownBy(() -> userService.submitKyc(farmer2Id, new KycDtos.SubmitKycRequest(
-                "Nguyễn Văn Hùng", sharedCccd, putKyc(farmer2Id), putKyc(farmer2Id), putKyc(farmer2Id))))
+                "Khách Hai", "079098009999", null, putKyc(farmer2Id), putKyc(farmer2Id), putKyc(farmer2Id))))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("PHONE_REQUIRED");
+        assertThatThrownBy(() -> userService.submitKyc(farmer2Id, new KycDtos.SubmitKycRequest(
+                "Khách Hai", "079098009999", "+84905556666",
+                putKyc(farmer2Id), putKyc(farmer2Id), putKyc(farmer2Id))))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    assertThat(((ApiException) ex).getCode()).isEqualTo("DUPLICATE_PHONE");
+                    assertThat(((ApiException) ex).getFieldErrors()).containsKey("phone");
+                });
+
+        assertThatThrownBy(() -> userService.submitKyc(farmer2Id, new KycDtos.SubmitKycRequest(
+                "Nguyễn Văn Hùng", sharedCccd, null, putKyc(farmer2Id), putKyc(farmer2Id), putKyc(farmer2Id))))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> {
                     ApiException apiEx = (ApiException) ex;

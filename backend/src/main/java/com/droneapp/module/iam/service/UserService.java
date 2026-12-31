@@ -100,14 +100,7 @@ public class UserService {
             nextPhone = null;
         } else {
             nextPhone = PhoneNumbers.toE164(request.phone().strip());
-            users.findByPhoneAndDeletedAtIsNull(nextPhone).ifPresent(existing -> {
-                if (!existing.getId().equals(userId)) {
-                    throw new ApiException(
-                            HttpStatus.CONFLICT,
-                            "DUPLICATE_PHONE",
-                            "Số điện thoại này đã được liên kết với một tài khoản khác.");
-                }
-            });
+            ensurePhoneNotUsed(nextPhone, user);
         }
 
         String nextEmail;
@@ -199,6 +192,13 @@ public class UserService {
             );
         }
 
+        String phone = request.phone() == null ? user.getPhone() : PhoneNumbers.toE164(request.phone());
+        if (phone == null) {
+            String message = "Vui lòng nhập số điện thoại.";
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PHONE_REQUIRED", message, Map.of("phone", message));
+        }
+        ensurePhoneNotUsed(phone, user);
+
         validateKycKey(userId, frontKey, "Ảnh mặt trước CCCD không hợp lệ.");
         validateKycKey(userId, backKey, "Ảnh mặt sau CCCD không hợp lệ.");
         validateKycKey(userId, selfieKey, "Ảnh chân dung xác thực không hợp lệ.");
@@ -215,6 +215,8 @@ public class UserService {
         }
 
         Instant now = clock.instant();
+
+        user.updatePhone(phone, now);
 
         // Fallback khi môi trường dev/test chưa cấu hình GEMINI_API_KEY: chuyển thẳng PENDING chờ Admin duyệt
         if (geminiKyc == null || !geminiKyc.isConfigured()) {
@@ -293,6 +295,22 @@ public class UserService {
         }
 
         return toResponse(user);
+    }
+
+    private void ensurePhoneNotUsed(String phone, User user) {
+        if (users.existsByPhoneAndRoleAndIdNotAndDeletedAtIsNull(phone, user.getRole(), user.getId())) {
+            throw duplicatePhone(user.getRole());
+        }
+    }
+
+    /** One phone number may have one customer account and one pilot account, like the CCCD. */
+    public static ApiException duplicatePhone(Role role) {
+        String message = switch (role) {
+            case FARMER -> "Số điện thoại này đã có tài khoản Khách hàng. Vui lòng dùng số khác.";
+            case PARTNER -> "Số điện thoại này đã có tài khoản Phi công. Vui lòng dùng số khác.";
+            default -> "Số điện thoại này đã được liên kết với một tài khoản khác.";
+        };
+        return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_PHONE", message, Map.of("phone", message));
     }
 
     private LocalDate verifyCccdFrontFields(Actor actor, String frontKey, String fullName, String idNo) {

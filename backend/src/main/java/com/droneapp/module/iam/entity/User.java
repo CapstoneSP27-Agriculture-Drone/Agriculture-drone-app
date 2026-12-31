@@ -155,6 +155,10 @@ public class User {
         this.addressText = normalize(addressText);
         this.updatedAt = now;
     }
+    public void updatePhone(String phone, Instant now) {
+        this.phone = normalize(phone);
+        this.updatedAt = now;
+    }
     public void submitKyc(String fullName, String idNumber, String frontKey, String backKey, String selfieKey, Instant now) {
         recordKycSubmissionDraft(fullName, idNumber, frontKey, backKey, selfieKey, null, now);
         this.kycStatus = KycStatus.PENDING;

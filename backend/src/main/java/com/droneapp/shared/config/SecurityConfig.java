@@ -116,7 +116,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/uploads/kyc/signed-url").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/uploads", "/api/v1/uploads/kyc").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/auth/otp", "/api/v1/admin/auth/verify").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/ocr-cccd").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/register/ocr-cccd",
+                                "/api/v1/auth/register/verify-face").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/partner/me").authenticated()
                         .requestMatchers("/api/v1/partner/drones", "/api/v1/partner/drones/**").authenticated()

@@ -30,6 +30,13 @@ public class PublicRegistrationController {
         return registrationService.ocrCccdForRegistration(request);
     }
 
+    /** Called as soon as the selfie is taken, before the person submits the form. */
+    @PostMapping("/verify-face")
+    public PublicRegistrationDtos.VerifyFaceResponse verifyFace(
+            @Valid @RequestBody PublicRegistrationDtos.VerifyFaceRequest request) {
+        return registrationService.verifyFace(request);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PublicRegistrationDtos.RegisterWithKycResponse register(
