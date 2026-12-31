@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): thêm giấy phép mới gửi.
 import axios from 'axios';
 
 import { apiClient } from './client';
@@ -163,6 +164,9 @@ export interface PartnerMeResponse {
   eligibleForOrders: boolean;
   license: LicenseInfoResponse | null;
   flightPermit: FlightPermitInfoResponse | null;
+  /** Giấy mới gửi thay giấy đang dùng: chờ duyệt hoặc vừa bị từ chối; null khi không có. */
+  licenseUpdate?: LicenseInfoResponse | null;
+  flightPermitUpdate?: FlightPermitInfoResponse | null;
   drones: DroneResponse[];
   expiryWarnings: string[];
 }

@@ -25,13 +25,16 @@ import {
   fetchMyPartnerProfile,
   registerPartnerProfile,
   updatePartnerProfile,
+  type FlightPermitInfoResponse,
   type LicenseClass,
+  type LicenseInfoResponse,
 } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
 import { DatePickerField } from '../../components/DatePickerField';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
 import { getBestCurrentLocation } from '../../features/garden/locationHelper';
+import { formatIsoDateVN } from '../../features/orders/orderHelpers';
 import {
   buildCirclePolygonGeoJson,
   isGeneratedCircleGeoJson,
@@ -47,6 +50,7 @@ import { useAuth } from '../../features/auth/AuthProvider';
 import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
+/** Phiên bản 0.1 (31/12/2026) · M_Đăng kí phi công v0.10: ngày sinh theo CCCD, giấy phép mới chờ duyệt riêng. */
 export default function FlightProfileScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -87,6 +91,7 @@ export default function FlightProfileScreen() {
   });
 
   const existing = profileQuery.data;
+  const idCardBirthDate = meQuery.data?.kycDateOfBirth ?? '';
   const isRegistered = Boolean(existing?.registered);
 
   const {
@@ -179,7 +184,7 @@ export default function FlightProfileScreen() {
       reset({
         displayName: existing.displayName ?? meQuery.data?.fullName ?? '',
         contactPhone: existing.contactPhone ?? meQuery.data?.phone ?? '',
-        dateOfBirth: '',
+        dateOfBirth: idCardBirthDate,
         licenseNo: '',
         licenseClass: 'EQUIPMENT_CONTROL',
         licenseIssuedDate: '',
@@ -210,29 +215,33 @@ export default function FlightProfileScreen() {
         ? existing.serviceAreaGeojson
         : '';
 
+    // Giấy mới đang chờ duyệt thì sửa tiếp trên giấy đó; bị từ chối thì quay về giấy đang dùng.
+    const license = pendingOr(existing.licenseUpdate, existing.license);
+    const flightPermit = pendingOr(existing.flightPermitUpdate, existing.flightPermit);
+
     reset({
       displayName: existing.displayName ?? '',
       contactPhone: existing.contactPhone ?? '',
-      dateOfBirth: existing.dateOfBirth ?? '',
-      licenseNo: existing.license?.documentNo ?? '',
-      licenseClass: existing.license?.licenseClass ?? 'EQUIPMENT_CONTROL',
-      licenseIssuedDate: existing.license?.issuedDate ?? '',
-      licenseExpiryDate: existing.license?.expiryDate ?? '',
-      licenseStorageKey: existing.license?.storageKey ?? '',
-      issuingAuthority: existing.license?.issuingAuthority ?? '',
+      dateOfBirth: idCardBirthDate || (existing.dateOfBirth ?? ''),
+      licenseNo: license?.documentNo ?? '',
+      licenseClass: license?.licenseClass ?? 'EQUIPMENT_CONTROL',
+      licenseIssuedDate: license?.issuedDate ?? '',
+      licenseExpiryDate: license?.expiryDate ?? '',
+      licenseStorageKey: license?.storageKey ?? '',
+      issuingAuthority: license?.issuingAuthority ?? '',
       baseLat: existing.baseLat != null ? String(existing.baseLat) : '',
       baseLng: existing.baseLng != null ? String(existing.baseLng) : '',
       serviceRadiusKm: existing.serviceRadiusKm != null ? String(existing.serviceRadiusKm) : '',
       serviceAreaGeojson: savedCustomGeo,
       province: existing.province ?? '',
       addressText: existing.addressText ?? '',
-      flightPermitNo: existing.flightPermit?.documentNo ?? '',
-      flightPermitExpiryDate: existing.flightPermit?.expiryDate ?? '',
-      flightPermitStorageKey: existing.flightPermit?.storageKey ?? '',
+      flightPermitNo: flightPermit?.documentNo ?? '',
+      flightPermitExpiryDate: flightPermit?.expiryDate ?? '',
+      flightPermitStorageKey: flightPermit?.storageKey ?? '',
     });
 
     let active = true;
-    void resolveKycPreviewUri(existing.license?.storageKey).then((uri) => {
+    void resolveKycPreviewUri(license?.storageKey).then((uri) => {
       if (active && uri) {
         setLicensePreviewUri(uri);
       }
@@ -240,7 +249,7 @@ export default function FlightProfileScreen() {
     return () => {
       active = false;
     };
-  }, [existing, reset]);
+  }, [existing, idCardBirthDate, reset]);
 
   const submitMutation = useMutation({
     mutationFn: async (values: FlightProfileFormValues) => {
@@ -276,12 +285,23 @@ export default function FlightProfileScreen() {
       const isApprovedPartner = isRegistered && existing?.verificationStatus === 'APPROVED';
       return isApprovedPartner ? updatePartnerProfile(payload) : registerPartnerProfile(payload);
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['partner-me'] }),
         queryClient.invalidateQueries({ queryKey: ['user-me'] }),
       ]);
-      toast.success('Đã gửi hồ sơ bay', 'Hồ sơ đang chờ quản trị viên phê duyệt.');
+      if (saved.verificationStatus !== 'APPROVED') {
+        toast.success('Đã gửi hồ sơ bay', 'Hồ sơ đang chờ quản trị viên phê duyệt.');
+      } else if (saved.licenseUpdate?.reviewStatus === 'PENDING') {
+        toast.success('Đã gửi giấy phép mới', 'Giấy phép cũ vẫn được dùng đến khi giấy mới được duyệt.');
+      } else if (
+        saved.flightPermitUpdate?.reviewStatus === 'PENDING' ||
+        saved.flightPermit?.reviewStatus === 'PENDING'
+      ) {
+        toast.success('Đã gửi giấy phép bay', 'Giấy phép bay đang chờ quản trị viên phê duyệt.');
+      } else {
+        toast.success('Đã lưu hồ sơ bay');
+      }
       router.back();
     },
     onError: (err) => {
@@ -533,9 +553,17 @@ export default function FlightProfileScreen() {
               </FormField>
 
               <FormField
-                label="Ngày sinh (đủ 18 tuổi) *"
+                label={idCardBirthDate ? 'Ngày sinh theo CCCD' : 'Ngày sinh (đủ 18 tuổi) *'}
                 error={errors.dateOfBirth?.message}
               >
+                {idCardBirthDate ? (
+                  <TextInput
+                    style={[styles.input, { backgroundColor: '#F3F4F6', color: '#4B5563' }]}
+                    value={formatIsoDateVN(idCardBirthDate)}
+                    editable={false}
+                    selectTextOnFocus={false}
+                  />
+                ) : (
                 <Controller
                   control={control}
                   name="dateOfBirth"
@@ -549,12 +577,24 @@ export default function FlightProfileScreen() {
                     />
                   )}
                 />
+                )}
+                {idCardBirthDate ? null : (
+                  <Text style={styles.optionalSubtitle}>
+                    Chưa đọc được ngày sinh trên CCCD. Quản trị viên sẽ so với ảnh CCCD của bạn.
+                  </Text>
+                )}
               </FormField>
             </View>
 
             {/* Nhóm 2: Giấy phép điều khiển UAV */}
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>2. Giấy phép điều khiển bay</Text>
+              <PaperUpdateNotice
+                name="Giấy phép điều khiển"
+                profileApproved={existing?.verificationStatus === 'APPROVED'}
+                inUse={existing?.license}
+                update={existing?.licenseUpdate}
+              />
 
               <FormField label="Số giấy phép điều khiển *" error={errors.licenseNo?.message}>
                 <Controller
@@ -750,6 +790,12 @@ export default function FlightProfileScreen() {
               <Text style={styles.optionalSubtitle}>
                 Không bắt buộc khi mới đăng ký. Nếu đã được cấp giấy phép bay cho khu vực hoạt động, vui lòng đính kèm để quản trị viên đối chiếu nhanh hơn.
               </Text>
+              <PaperUpdateNotice
+                name="Giấy phép bay"
+                profileApproved={existing?.verificationStatus === 'APPROVED'}
+                inUse={existing?.flightPermit}
+                update={existing?.flightPermitUpdate}
+              />
 
               <FormField label="Số giấy phép bay" error={errors.flightPermitNo?.message}>
                 <Controller
@@ -988,6 +1034,52 @@ export default function FlightProfileScreen() {
   );
 }
 
+function pendingOr<T extends { reviewStatus: string }>(update: T | null | undefined, inUse: T | null): T | null {
+  return update?.reviewStatus === 'PENDING' ? update : inUse;
+}
+
+/** Giấy mới đang chờ duyệt hoặc vừa bị từ chối, kèm giấy cũ vẫn đang dùng (bước 14.2 và 14.5). */
+function PaperUpdateNotice({
+  name,
+  profileApproved,
+  inUse,
+  update,
+}: {
+  name: string;
+  profileApproved: boolean;
+  inUse?: LicenseInfoResponse | FlightPermitInfoResponse | null;
+  update?: LicenseInfoResponse | FlightPermitInfoResponse | null;
+}) {
+  // Giấy nộp lần đầu chưa có giấy cũ: chỉ báo chờ duyệt hoặc lý do từ chối.
+  const firstPaper = inUse?.reviewStatus === 'PENDING' || inUse?.reviewStatus === 'REJECTED';
+  const paper = update ?? (firstPaper ? inUse : null);
+  if (!profileApproved || !inUse || !paper) return null;
+  const rejected = paper.reviewStatus === 'REJECTED';
+  const inUseText = firstPaper
+    ? null
+    : inUse.expired
+    ? `Giấy cũ số ${inUse.documentNo} đã hết hạn.`
+    : `Giấy cũ số ${inUse.documentNo} vẫn dùng đến ${formatIsoDateVN(inUse.expiryDate)}.`;
+  return (
+    <View style={rejected ? styles.rejectedBanner : styles.warningBanner}>
+      <Ionicons
+        name={rejected ? 'alert-circle' : 'time-outline'}
+        size={20}
+        color={rejected ? UI.color.danger : UI.color.warning}
+      />
+      <View style={styles.bannerTextWrap}>
+        <Text style={rejected ? styles.rejectedTitle : styles.pendingTitle}>
+          {`${name}${firstPaper ? '' : ' mới'} ${rejected ? 'bị từ chối' : 'đang chờ duyệt'}`}
+        </Text>
+        {rejected ? <Text style={styles.rejectedBody}>Lý do: {paper.reviewNote}</Text> : null}
+        {inUseText ? (
+          <Text style={rejected ? styles.rejectedBody : styles.warningBody}>{inUseText}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 function FormField({
   label,
   error,
@@ -1090,6 +1182,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#7F1D1D',
     lineHeight: 18,
+  },
+  pendingTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#92400E',
   },
   warningBody: {
     fontSize: 12,
