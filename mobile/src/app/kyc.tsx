@@ -2,7 +2,7 @@ import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -84,6 +84,15 @@ function kycStatusBannerMeta(status?: KycStatus, remainingAttempts?: number, max
 export default function KycVerificationScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ onboarding?: string | string[] }>();
+  const rawOnboarding = Array.isArray(params.onboarding) ? params.onboarding[0] : params.onboarding;
+  const isOnboarding = rawOnboarding === '1';
+
+  const handleOnboardingSignOut = async () => {
+    await supabase.auth.signOut();
+    queryClient.clear();
+    router.replace('/(auth)/login');
+  };
 
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
@@ -171,7 +180,11 @@ export default function KycVerificationScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (updated.kycStatus === 'APPROVED') {
         toast.success('Xác thực danh tính thành công', 'Hồ sơ của bạn đã được tự động duyệt.');
-        router.back();
+        if (isOnboarding) {
+          router.replace('/(tabs)');
+        } else {
+          router.back();
+        }
         return;
       }
       if (updated.kycStatus === 'RETRY_REQUIRED') {
@@ -190,7 +203,11 @@ export default function KycVerificationScreen() {
           ? 'Bạn đã hết 3 lần xác thực tự động. Hồ sơ đã được gửi Quản trị viên kiểm tra.'
           : 'Hồ sơ đã được gửi lên Quản trị viên kiểm tra và duyệt sớm.',
       );
-      router.back();
+      if (isOnboarding) {
+        router.replace('/(tabs)');
+      } else {
+        router.back();
+      }
     },
     onError: (err) => {
       if (axios.isAxiosError(err)) {
@@ -348,11 +365,29 @@ export default function KycVerificationScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={22} color={UI.color.text} />
-          </Pressable>
-          <Text style={styles.topBarTitle}>Xác thực danh tính (CCCD)</Text>
-          <View style={{ width: 40 }} />
+          {isOnboarding ? (
+            <View style={{ width: 84 }} />
+          ) : (
+            <Pressable onPress={() => router.back()} style={styles.backBtn}>
+              <Ionicons name="arrow-back" size={22} color={UI.color.text} />
+            </Pressable>
+          )}
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {isOnboarding ? 'Hoàn tất xác thực CCCD' : 'Xác thực danh tính (CCCD)'}
+          </Text>
+          {isOnboarding ? (
+            <Pressable
+              onPress={() => void handleOnboardingSignOut()}
+              style={styles.logoutTopBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Đăng xuất"
+            >
+              <Ionicons name="log-out-outline" size={16} color={UI.color.danger} />
+              <Text style={styles.logoutTopBtnText}>Đăng xuất</Text>
+            </Pressable>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
         </View>
 
         <ScrollView
@@ -747,6 +782,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#0F766E',
+  },
+  logoutTopBtn: {
+    minWidth: 84,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    paddingHorizontal: 6,
+  },
+  logoutTopBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: UI.color.danger,
   },
   uploadBox: {
     borderRadius: 12,

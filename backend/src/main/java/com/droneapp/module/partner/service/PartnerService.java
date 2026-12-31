@@ -131,6 +131,7 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
+        ensurePilotOrPartnerRole(user);
         if (!user.isKycApproved()) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
@@ -270,6 +271,12 @@ public class PartnerService {
             return new PartnerDtos.DroneEligibilityResponse(
                     false, "ADMIN_CANNOT_REGISTER_PARTNER",
                     "Tài khoản quản trị viên không thể đăng ký máy bay.", null);
+        }
+        if (user.getRole() == Role.FARMER) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "FARMER_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản Khách hàng không thể đổi thành Phi công. Vui lòng tạo tài khoản Phi công riêng (có thể dùng cùng số CCCD).",
+                    null);
         }
         if (!user.isKycApproved()) {
             return new PartnerDtos.DroneEligibilityResponse(
@@ -869,6 +876,7 @@ public class PartnerService {
     private record DroneEligibilityContext(PartnerProfile profile, PartnerDocument licenseDoc) { }
 
     private DroneEligibilityContext requireEligibleForDroneMutation(User user, UUID userId) {
+        ensurePilotOrPartnerRole(user);
         if (!user.isKycApproved()) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
@@ -1243,6 +1251,16 @@ public class PartnerService {
             throw partnerProfileRequired();
         }
         return profile;
+    }
+
+    private static void ensurePilotOrPartnerRole(User user) {
+        if (user.getRole() == Role.FARMER) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "FARMER_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản Khách hàng không thể đổi thành Phi công. Vui lòng tạo tài khoản Phi công riêng (có thể dùng cùng số CCCD)."
+            );
+        }
     }
 
     private static void ensureActiveNonAdmin(User user) {
