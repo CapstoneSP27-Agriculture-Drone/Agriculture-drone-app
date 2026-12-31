@@ -73,7 +73,7 @@ class PublicRegistrationServiceTest {
                         null, null, null, null, null));
         when(geminiKyc.compareFaces(any(), eq("image/jpeg"), any(), eq("image/jpeg")))
                 .thenReturn(new KycAiDtos.FaceCompareResult(true, 93.5, false, "Khuôn mặt trùng khớp."));
-        when(supabaseAdminAuth.createConfirmedEmailUser("farmer@example.com", Role.FARMER)).thenReturn(createdId);
+        when(supabaseAdminAuth.createConfirmedEmailUser(eq("farmer@example.com"), eq(Role.FARMER), any())).thenReturn(createdId);
 
         var resp = service.registerWithKyc(new PublicRegistrationDtos.RegisterWithKycRequest(
                 "farmer@example.com", Role.FARMER, "Nguyen Van A", "079099001234",
@@ -86,6 +86,8 @@ class PublicRegistrationServiceTest {
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(users).save(userCaptor.capture());
         assertThat(userCaptor.getValue().getId()).isEqualTo(createdId);
+        assertThat(userCaptor.getValue().getEmail()).isEqualTo("farmer@example.com");
+        assertThat(userCaptor.getValue().getFullName()).isEqualTo("Nguyen Van A");
         assertThat(userCaptor.getValue().getKycStatus()).isEqualTo(KycStatus.APPROVED);
         verify(storage, times(3)).put(eq(ObjectStorage.Visibility.PRIVATE), any(), any(), eq("image/jpeg"));
     }
@@ -106,7 +108,7 @@ class PublicRegistrationServiceTest {
                     assertThat(api.getCode()).isEqualTo("DUPLICATE_ID_NUMBER");
                 });
 
-        verify(supabaseAdminAuth, never()).createConfirmedEmailUser(any(), any());
+        verify(supabaseAdminAuth, never()).createConfirmedEmailUser(any(), any(), any());
     }
 
     @Test
@@ -132,7 +134,7 @@ class PublicRegistrationServiceTest {
                     assertThat(api.getFieldErrors()).containsEntry("remainingAttempts", "2");
                 });
 
-        verify(supabaseAdminAuth, never()).createConfirmedEmailUser(any(), any());
+        verify(supabaseAdminAuth, never()).createConfirmedEmailUser(any(), any(), any());
     }
 
     @Test
@@ -147,7 +149,7 @@ class PublicRegistrationServiceTest {
                         null, null, null, null, null));
         when(geminiKyc.compareFaces(any(), eq("image/jpeg"), any(), eq("image/jpeg")))
                 .thenReturn(new KycAiDtos.FaceCompareResult(false, 60.0, false, "Ảnh hơi tối."));
-        when(supabaseAdminAuth.createConfirmedEmailUser("pilot@example.com", Role.PARTNER)).thenReturn(createdId);
+        when(supabaseAdminAuth.createConfirmedEmailUser(eq("pilot@example.com"), eq(Role.PARTNER), any())).thenReturn(createdId);
 
         var resp = service.registerWithKyc(new PublicRegistrationDtos.RegisterWithKycRequest(
                 "pilot@example.com", Role.PARTNER, "Nguyen Van A", "079099001234",

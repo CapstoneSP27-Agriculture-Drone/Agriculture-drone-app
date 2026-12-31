@@ -183,7 +183,8 @@ public class PublicRegistrationService {
         }
 
         // 5. Create confirmed user in Supabase Auth (no OTP needed at signup)
-        UUID userId = supabaseAdminAuth.createConfirmedEmailUser(email, role);
+        UUID userId = supabaseAdminAuth.createConfirmedEmailUser(
+                email, role, users::existsByIdAndDeletedAtIsNull);
 
         // 6. Store the 3 private KYC images under kyc/{userId}/...
         String frontKey = StorageKeys.kycKey(userId, frontImg.mime());
@@ -194,7 +195,7 @@ public class PublicRegistrationService {
         storage.put(ObjectStorage.Visibility.PRIVATE, selfieKey, selfieImg.bytes(), selfieImg.mime());
 
         // 7. Persist User with fixed role and KYC status
-        User user = new User(userId, role, email, null, fullName, now);
+        User user = new User(userId, role, fullName, null, email, now);
         user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
         if (autoApproved) {
             user.approveKyc(null, reviewNote, now);

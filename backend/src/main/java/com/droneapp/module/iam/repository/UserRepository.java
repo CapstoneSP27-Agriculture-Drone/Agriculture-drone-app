@@ -26,6 +26,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByEmailIgnoreCaseAndDeletedAtIsNull(String email);
 
+    boolean existsByIdAndDeletedAtIsNull(UUID id);
+
     boolean existsByRole(Role role);
 
     boolean existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusNot(
