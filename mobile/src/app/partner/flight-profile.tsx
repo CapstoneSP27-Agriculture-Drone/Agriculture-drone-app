@@ -43,6 +43,7 @@ import {
   flightProfileSchema,
   type FlightProfileFormValues,
 } from '../../features/partner/schemas';
+import { supabase } from '../../lib/supabase';
 import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
@@ -434,6 +435,31 @@ export default function FlightProfileScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.container}>
+            {meQuery.data?.role === 'FARMER' ? (
+              <View style={styles.rejectedBanner}>
+                <Ionicons name="information-circle" size={20} color={UI.color.danger} />
+                <View style={styles.bannerTextWrap}>
+                  <Text style={styles.rejectedTitle}>Tài khoản này đang ở vai trò Khách hàng</Text>
+                  <Text style={styles.rejectedBody}>
+                    Vai trò tài khoản là cố định để không làm mất tài khoản Khách hàng của bạn. Để
+                    làm Phi công, vui lòng đăng ký một tài khoản Phi công riêng (có thể dùng cùng số
+                    CCCD).
+                  </Text>
+                  <Pressable
+                    onPress={async () => {
+                      await supabase.auth.signOut();
+                      queryClient.clear();
+                      router.replace('/(auth)/login' as never);
+                    }}
+                    style={[styles.uploadBtn, { marginTop: 8, alignSelf: 'flex-start' }]}
+                  >
+                    <Ionicons name="log-out-outline" size={16} color={UI.color.text} />
+                    <Text style={styles.uploadBtnText}>Đăng ký tài khoản Phi công riêng</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
             {existing?.stateLabel === 'DOC_REJECTED' ? (
               <View style={styles.rejectedBanner}>
                 <Ionicons name="alert-circle" size={20} color={UI.color.danger} />

@@ -33,10 +33,13 @@ export default function VerifyOtpScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{
     email?: string | string[];
+    mode?: string | string[];
     signupRole?: string | string[];
   }>();
   const rawEmail = Array.isArray(params.email) ? params.email[0] : params.email;
   const email = (rawEmail ?? '').trim().toLowerCase();
+  const rawMode = Array.isArray(params.mode) ? params.mode[0] : params.mode;
+  const mode = rawMode === 'register' ? 'register' : 'login';
   const rawRole = Array.isArray(params.signupRole) ? params.signupRole[0] : params.signupRole;
   const signupRole = rawRole === 'PARTNER' ? 'PARTNER' : 'FARMER';
 
@@ -89,15 +92,38 @@ export default function VerifyOtpScreen() {
       }
 
       if (data.session) {
+        let needsOnboardingKyc = false;
         try {
           const me = await fetchMyUser();
           queryClient.setQueryData(['user-me'], me);
           await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
+
+          if (mode === 'register' && me.role !== 'ADMIN' && me.role !== signupRole) {
+            const existingRoleLabel = me.role === 'PARTNER' ? 'Phi công' : 'Khách hàng';
+            toast.info(
+              'Email đã có tài khoản',
+              `Email này thuộc tài khoản ${existingRoleLabel}. Hệ thống sẽ đăng nhập vào tài khoản hiện có.`,
+            );
+          }
+          if (
+            me.role !== 'ADMIN' &&
+            (me.kycStatus === 'UNSUBMITTED' || me.kycStatus === 'RETRY_REQUIRED')
+          ) {
+            needsOnboardingKyc = true;
+          }
         } catch {
           // Session is active; user profile can still load lazily on tabs.
         }
-        toast.success('Đăng nhập thành công', `Chào mừng ${email}.`);
-        router.replace('/(tabs)');
+        if (needsOnboardingKyc) {
+          toast.success(
+            'Xác thực email thành công',
+            'Hoàn tất xác thực CCCD để bắt đầu sử dụng ứng dụng.',
+          );
+          router.replace('/kyc?onboarding=1' as never);
+        } else {
+          toast.success('Đăng nhập thành công', `Chào mừng ${email}.`);
+          router.replace('/(tabs)');
+        }
       } else {
         const fallback = 'Không nhận được phiên đăng nhập. Vui lòng thử lại.';
         setErrorMessage(fallback);
@@ -119,10 +145,15 @@ export default function VerifyOtpScreen() {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: {
-          shouldCreateUser: true,
-          data: { signup_role: signupRole },
-        },
+        options:
+          mode === 'register'
+            ? {
+                shouldCreateUser: true,
+                data: { signup_role: signupRole },
+              }
+            : {
+                shouldCreateUser: false,
+              },
       });
 
       if (error) {

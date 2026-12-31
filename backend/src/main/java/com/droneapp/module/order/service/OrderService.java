@@ -298,6 +298,10 @@ public class OrderService {
             throw new ApiException(HttpStatus.FORBIDDEN, "PARTNER_NOT_ACTIVE",
                     "Hồ sơ đối tác của bạn chưa ở trạng thái ACTIVE.");
         }
+        if (partner.isBookingSuspended(now)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PARTNER_BOOKING_SUSPENDED",
+                    "Tài khoản phi công của bạn đang bị tạm ngưng nhận đơn do vi phạm cam kết.");
+        }
 
         MatchingOffer offer = offers.findFirstByOrderIdAndPartnerUserIdOrderByRoundNoDescOfferedAtDesc(orderId, partnerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "OFFER_NOT_FOUND",
@@ -317,6 +321,10 @@ public class OrderService {
         }
 
         ServiceOrder snapshot = orders.findDetailById(orderId).orElseThrow(OrderService::orderNotFound);
+        if (PartnerMatchingService.isSamePersonByIdOrCccd(snapshot.getFarmer(), partner.getUser())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "SELF_ORDER_FORBIDDEN",
+                    "Bạn không thể tự nhận đơn hàng do chính mình đặt.");
+        }
         if (snapshot.getStatus() != OrderStatus.PENDING_PARTNER) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_TAKEN",
                     "Đơn hàng đã có đối tác khác nhận.");

@@ -3,6 +3,7 @@ package com.droneapp.module.order.service;
 import com.droneapp.module.farm.entity.Field;
 import com.droneapp.module.farm.enums.CropGroup;
 import com.droneapp.module.farm.service.GeoPolygonMath;
+import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.order.repository.ServiceOrderRepository;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -81,6 +83,9 @@ public class PartnerMatchingService {
         BigDecimal fieldAreaHa = field.getMeasuredAreaHa() != null ? field.getMeasuredAreaHa() : BigDecimal.ZERO;
         BigDecimal dailyHours = config.getDecimal("DAILY_WORK_HOURS");
 
+        User farmer = field.getFarm() != null ? field.getFarm().getFarmer() : null;
+        Instant now = Instant.now();
+
         List<EligibleCandidate> matched = new ArrayList<>();
         for (PartnerProfile partner : partners.findApprovedActivePartners()) {
             if (excludedPartnerIds != null && excludedPartnerIds.contains(partner.getUserId())) {
@@ -88,6 +93,12 @@ public class PartnerMatchingService {
             }
             if (partner.getVerificationStatus() != VerificationStatus.APPROVED
                     || partner.getOperationalStatus() != OperationalStatus.ACTIVE) {
+                continue;
+            }
+            if (partner.isBookingSuspended(now)) {
+                continue;
+            }
+            if (isSamePersonByIdOrCccd(farmer, partner.getUser())) {
                 continue;
             }
             if (!hasValidLicenseOnDate(partner.getUserId(), flightDate)) {
@@ -174,6 +185,30 @@ public class PartnerMatchingService {
         }
         LocalDate lastSprayDate = flightDate.plusDays(daysNeeded - 1L);
         return !drone.getRegistrationExpiryDate().isBefore(lastSprayDate);
+    }
+
+    /**
+     * Chặn tự đặt đơn – tự nhận đơn (self-dealing):
+     * Trả về true nếu 2 tài khoản cùng userId hoặc cùng số CCCD (không phân biệt hoa/thường & khoảng trắng).
+     */
+    public static boolean isSamePersonByIdOrCccd(User a, User b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (a.getId() != null && a.getId().equals(b.getId())) {
+            return true;
+        }
+        String cccdA = normalizeCccd(a.getKycIdNumber());
+        String cccdB = normalizeCccd(b.getKycIdNumber());
+        return cccdA != null && cccdA.equals(cccdB);
+    }
+
+    private static String normalizeCccd(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.replaceAll("\\s+", "").trim().toLowerCase(Locale.ROOT);
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     public static DroneCropType resolveDroneCropType(Field field) {

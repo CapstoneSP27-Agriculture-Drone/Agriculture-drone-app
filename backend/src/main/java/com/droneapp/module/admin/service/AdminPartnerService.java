@@ -160,10 +160,7 @@ public class AdminPartnerService {
             }
 
             profile.approve(admin, request.reason(), now);
-            if (profile.getUser() != null && profile.getUser().getRole() == Role.FARMER) {
-                profile.getUser().changeRole(Role.PARTNER);
-                users.save(profile.getUser());
-            }
+            // Hướng A: Vai trò gắn cố định lúc đăng ký, không ghi đè role FARMER -> PARTNER.
             licenseDoc.approve(admin, request.reason(), now);
             documents.save(licenseDoc);
             if (permitDoc != null && (permitDoc.getExpiryDate() == null || !permitDoc.getExpiryDate().isBefore(today))) {
