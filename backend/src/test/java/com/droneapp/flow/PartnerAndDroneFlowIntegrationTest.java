@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,11 +20,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Luồng 2 (Luồng 1 trong 4-luong-chinh.md):
  * Đăng ký đối tác bay & thêm drone -> Admin duyệt / từ chối -> Cập nhật hồ sơ & Bảo mật.
+ *
+ * Phiên bản 0.2 (01/01/2027): vai trò chọn từ lúc đăng ký, tài khoản Khách hàng không nộp được hồ sơ bay.
  */
 @SuppressWarnings("null")
 class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @Autowired
     private ObjectMapper json;
+
+    /** Tài khoản chọn vai trò Phi công ngay khi đăng ký. */
+    private String pilotBearer(UUID userId, String email) throws Exception {
+        return bearerFor(userId, email, null, Map.of("signup_role", "PARTNER"));
+    }
 
     private String uploadKyc(String bearer) throws Exception {
         String res = mvc.perform(post("/api/v1/uploads/kyc")
@@ -98,16 +106,17 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                   "tankCapacityL": 40,
                   "swathWidthM": 9.0,
                   "productivityHaPerHour": 21.0,
-                  "imageUrl": "%s"
+                  "imageUrl": "%s",
+                  "cropTypes": ["RICE"]
                 }
                 """.formatted(serial, regDocKey, mtowKg, imageUrl);
     }
 
     @Test
-    @DisplayName("TC-201: KYC-approved user registers flight profile -> 201 SUBMITTED and stays FARMER until approved")
+    @DisplayName("TC-201: KYC-approved pilot registers flight profile -> 201 SUBMITTED, not eligible for orders yet")
     void tc201_registerFlightProfileSucceeds() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner1@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner1@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000001");
 
@@ -123,14 +132,14 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
 
         mvc.perform(get("/api/v1/users/me").header("Authorization", userBearer))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role").value("FARMER"));
+                .andExpect(jsonPath("$.role").value("PARTNER"));
     }
 
     @Test
     @DisplayName("TC-202: Registered partner adds drone -> 201 SUBMITTED")
     void tc202_partnerAddsDrone() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner2@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner2@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000002");
 
@@ -156,7 +165,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @DisplayName("TC-203: Admin inspects & approves partner + drone -> ACTIVE, APPROVED, eligibleForOrders=true")
     void tc203_adminApprovesPartnerAndDrone() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner3@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner3@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000003");
 
@@ -202,7 +211,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stateLabel").value("APPROVED"));
 
-        // Partner checks /users/me -> promoted to PARTNER, and /partner/me -> eligibleForOrders = true
+        // Partner checks /users/me -> still PARTNER, and /partner/me -> eligibleForOrders = true
         mvc.perform(get("/api/v1/users/me").header("Authorization", userBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("PARTNER"));
@@ -216,10 +225,10 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     }
 
     @Test
-    @DisplayName("TC-204: Partner updates existing flight profile and drone via PUT")
+    @DisplayName("TC-204: Approved partner: new license reviewed alone, changed info re-reviews whole profile, drone update via PUT")
     void tc204_partnerUpdatesProfileAndDrone() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner4@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner4@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000004");
 
@@ -236,12 +245,26 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .content("{\"decision\":\"APPROVED\",\"reason\":\"OK\"}"))
                 .andExpect(status().isOk());
 
+        // Chỉ đổi giấy phép: hồ sơ vẫn đã duyệt, giấy cũ còn dùng, giấy mới chờ duyệt riêng
+        String renewed = flightProfileJson(licenseKey, "1995-05-20", "EQUIPMENT_CONTROL", "2029-06-30");
         mvc.perform(put("/api/v1/partner/profile")
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(flightProfileJson(licenseKey, "1995-05-20", "EQUIPMENT_CONTROL", "2029-06-30")))
+                        .content(renewed))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.stateLabel").value("SUBMITTED"));
+                .andExpect(jsonPath("$.verificationStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.license.expiryDate").value("2028-12-31"))
+                .andExpect(jsonPath("$.licenseUpdate.expiryDate").value("2029-06-30"))
+                .andExpect(jsonPath("$.licenseUpdate.reviewStatus").value("PENDING"));
+
+        // Đổi số điện thoại: cả hồ sơ phải duyệt lại
+        mvc.perform(put("/api/v1/partner/profile")
+                        .header("Authorization", userBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(renewed.replace("0901234567", "0907654321")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stateLabel").value("SUBMITTED"))
+                .andExpect(jsonPath("$.eligibleForOrders").value(false));
 
         String regDocKey = uploadKyc(userBearer);
         String photoUrl = uploadPublicPhoto(userBearer);
@@ -265,7 +288,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @DisplayName("TC-205: Admin rejects partner -> DOC_REJECTED, partner fixes and resubmits -> SUBMITTED")
     void tc205_adminRejectsPartnerAndResubmits() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner5@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner5@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000005");
 
@@ -293,9 +316,9 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     }
 
     @Test
-    @DisplayName("TC-206: User without APPROVED KYC is blocked from POST /partner-registration (403 KYC_REQUIRED)")
+    @DisplayName("TC-206: Pilot without APPROVED KYC is blocked from POST /partner-registration (403 KYC_REQUIRED)")
     void tc206_unverifiedKycBlockedFromPartnerRegistration() throws Exception {
-        String userBearer = bearerFor(UUID.randomUUID(), "nokyc@gmail.com", null);
+        String userBearer = pilotBearer(UUID.randomUUID(), "nokyc@gmail.com");
         String licenseKey = uploadKyc(userBearer);
 
         mvc.perform(post("/api/v1/partner-registration")
@@ -310,7 +333,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @DisplayName("TC-207: Underage pilot (<18) and expired license are rejected with 400")
     void tc207_underageOrExpiredLicenseRejected() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "young@gmail.com", null);
+        String userBearer = pilotBearer(userId, "young@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000007");
         String licenseKey = uploadKyc(userBearer);
@@ -320,21 +343,23 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(flightProfileJson(licenseKey, "2012-01-01", "EQUIPMENT_CONTROL", "2028-12-31")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("UNDERAGE_PILOT"));
 
         // Expired license (2026-01-01 < 2026-12-26)
         mvc.perform(post("/api/v1/partner-registration")
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(flightProfileJson(licenseKey, "1995-05-20", "EQUIPMENT_CONTROL", "2026-01-01")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("LICENSE_EXPIRED"));
     }
 
     @Test
     @DisplayName("TC-208: Duplicate drone serial returns 409; drone >= 2kg with BASIC_UNDER_2KG returns 400")
     void tc208_duplicateSerialAndLicenseClassMismatchRejected() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner8@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner8@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000008");
 
@@ -353,7 +378,8 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(droneJson("DJI-HEAVY-01", regDocKey, photoUrl, "25.0")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("LICENSE_CLASS_INSUFFICIENT"));
 
         // Small drone < 2kg succeeds, then duplicate serial -> 409
         mvc.perform(post("/api/v1/partner/drones")
@@ -366,14 +392,15 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(droneJson("DJI-MINI-01", regDocKey, photoUrl, "1.5")))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_DRONE_SERIAL"));
     }
 
     @Test
     @DisplayName("TC-209: Malformed date format or missing required fields returns 400")
     void tc209_invalidDateFormatOrMissingFieldsRejected() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner9@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner9@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000009");
         String licenseKey = uploadKyc(userBearer);
@@ -391,7 +418,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @DisplayName("TC-210: Admin rejecting partner without reason returns 400")
     void tc210_adminRejectWithoutReasonBlocked() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner10@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner10@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000010");
 
@@ -420,13 +447,31 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     }
 
     @Test
-    @DisplayName("TC-212: FARMER role calling /partner/drones or PUT /partner/profile returns 403")
+    @DisplayName("TC-212: FARMER sees no drones and cannot submit a flight profile or add a drone (403)")
     void tc212_farmerCannotCallPartnerOnlyEndpoints() throws Exception {
-        String farmerBearer = bearerFor(UUID.randomUUID(), "farmeronly@gmail.com", null);
+        UUID farmerId = UUID.randomUUID();
+        String farmerBearer = bearerFor(farmerId, "farmeronly@gmail.com", null);
+        approveUserKyc(farmerId, farmerBearer, adminBearer(UUID.randomUUID()), "092090000012");
+        String docKey = uploadKyc(farmerBearer);
+        String photoUrl = uploadPublicPhoto(farmerBearer);
 
         mvc.perform(get("/api/v1/partner/drones").header("Authorization", farmerBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        mvc.perform(post("/api/v1/partner/drones")
+                        .header("Authorization", farmerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(droneJson("DJI-FARMER-01", docKey, photoUrl, "92.0")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(jsonPath("$.code").value("FARMER_CANNOT_REGISTER_PARTNER"));
+
+        mvc.perform(post("/api/v1/partner-registration")
+                        .header("Authorization", farmerBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(flightProfileJson(docKey, "1995-05-20", "EQUIPMENT_CONTROL", "2028-12-31")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FARMER_CANNOT_REGISTER_PARTNER"));
 
         mvc.perform(put("/api/v1/partner/profile")
                         .header("Authorization", farmerBearer)
@@ -434,6 +479,9 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        assertThat(store.partners).isEmpty();
+        assertThat(store.drones).isEmpty();
     }
 
     @Test
@@ -441,8 +489,8 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     void tc213_partnerBCannotAccessPartnerADrone() throws Exception {
         UUID partnerA = UUID.randomUUID();
         UUID partnerB = UUID.randomUUID();
-        String bearerA = bearerFor(partnerA, "pA@gmail.com", null);
-        String bearerB = bearerFor(partnerB, "pB@gmail.com", null);
+        String bearerA = pilotBearer(partnerA, "pA@gmail.com");
+        String bearerB = pilotBearer(partnerB, "pB@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
 
         approveUserKyc(partnerA, bearerA, adminBearer, "092090000013");
@@ -476,7 +524,7 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
     @DisplayName("TC-214: PartnerMeResponse and DroneResponse JSON fields match Mobile TypeScript contract")
     void tc214_partnerAndDroneResponsesMatchMobileContract() throws Exception {
         UUID userId = UUID.randomUUID();
-        String userBearer = bearerFor(userId, "partner14@gmail.com", null);
+        String userBearer = pilotBearer(userId, "partner14@gmail.com");
         String adminBearer = adminBearer(UUID.randomUUID());
         approveUserKyc(userId, userBearer, adminBearer, "092090000015");
 
