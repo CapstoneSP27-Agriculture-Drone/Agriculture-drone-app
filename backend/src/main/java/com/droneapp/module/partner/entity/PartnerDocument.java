@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): thay giấy cũ khi giấy mới được duyệt.
 package com.droneapp.module.partner.entity;
 
 import com.droneapp.module.iam.entity.User;
@@ -16,6 +17,7 @@ import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -114,6 +116,22 @@ public class PartnerDocument {
         this.reviewedBy = null;
         this.reviewedAt = null;
         this.expiryNotifiedAt = null;
+        this.updatedAt = now;
+    }
+
+    public boolean hasSameContent(String documentNo, LicenseClass licenseClass, String issuingAuthority,
+                                  LocalDate issuedDate, LocalDate expiryDate, String storageKey) {
+        return Objects.equals(this.documentNo, normalize(documentNo))
+                && this.licenseClass == licenseClass
+                && Objects.equals(this.issuingAuthority, normalize(issuingAuthority))
+                && Objects.equals(this.issuedDate, issuedDate)
+                && Objects.equals(this.expiryDate, expiryDate)
+                && Objects.equals(this.storageKey, normalize(storageKey));
+    }
+
+    /** Replaced by a newer approved copy, or withdrawn by the pilot. The row stays for history. */
+    public void retire(Instant now) {
+        this.deletedAt = now;
         this.updatedAt = now;
     }
 

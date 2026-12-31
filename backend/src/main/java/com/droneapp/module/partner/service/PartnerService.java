@@ -52,6 +52,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Phiên bản 0.1 (31/12/2026) · M_Đăng kí phi công v0.10: ngày sinh theo CCCD (bước 9.1), giấy phép mới không ghi đè
+ * giấy đang dùng (bước 14.2).
+ */
 @Service
 public class PartnerService {
     public static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -118,6 +122,8 @@ public class PartnerService {
                     false,
                     null,
                     null,
+                    null,
+                    null,
                     List.of(),
                     List.of()
             );
@@ -145,7 +151,9 @@ public class PartnerService {
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
 
-        validateFlightProfileInput(userId, request, today);
+        // Ngày sinh lấy từ CCCD; chỉ dùng ngày phi công nhập khi CCCD không đọc được.
+        LocalDate dateOfBirth = user.getKycDateOfBirth() != null ? user.getKycDateOfBirth() : request.dateOfBirth();
+        validateFlightProfileInput(userId, request, dateOfBirth, today);
 
         PartnerProfile profile = partners.lockById(userId).orElse(null);
         if (profile == null) {
@@ -178,85 +186,117 @@ public class PartnerService {
                 request.serviceAreaGeojson()
         );
 
-        profile.submitFlightProfile(
-                request.displayName(),
-                request.contactPhone(),
-                request.dateOfBirth(),
-                request.baseLat(),
-                request.baseLng(),
-                request.serviceRadiusKm(),
-                resolvedServiceAreaGeoJson,
-                request.province(),
-                request.addressText(),
-                now
-        );
+        // Hồ sơ đã duyệt mà chỉ đổi giấy phép thì giữ "Đã duyệt": giấy mới được duyệt riêng, giấy cũ vẫn dùng.
+        boolean reviewWholeProfile = profile.getVerificationStatus() != VerificationStatus.APPROVED
+                || profileInfoChanged(user, profile, request, resolvedServiceAreaGeoJson);
+        if (reviewWholeProfile) {
+            profile.submitFlightProfile(
+                    request.displayName(),
+                    request.contactPhone(),
+                    dateOfBirth,
+                    request.baseLat(),
+                    request.baseLng(),
+                    request.serviceRadiusKm(),
+                    resolvedServiceAreaGeoJson,
+                    request.province(),
+                    request.addressText(),
+                    now
+            );
+        } else if (!dateOfBirth.equals(profile.getDateOfBirth())) {
+            profile.updateDateOfBirth(dateOfBirth, now);
+        }
         partners.save(profile);
 
         // Giữ nguyên role FARMER khi mới nộp hồ sơ bay; chỉ nâng lên PARTNER khi Admin duyệt hồ sơ.
 
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
-        if (licenseDoc == null) {
-            licenseDoc = new PartnerDocument(
-                    profile,
-                    user,
-                    PartnerDocumentType.UAV_PILOT_LICENSE,
-                    request.licenseNo(),
-                    request.licenseClass(),
-                    request.issuingAuthority(),
-                    request.licenseIssuedDate(),
-                    request.licenseExpiryDate(),
-                    request.licenseStorageKey(),
-                    now
-            );
-        } else {
-            licenseDoc.resubmit(
-                    request.licenseNo(),
-                    request.licenseClass(),
-                    request.issuingAuthority(),
-                    request.licenseIssuedDate(),
-                    request.licenseExpiryDate(),
-                    request.licenseStorageKey(),
-                    now
-            );
-        }
-        documents.save(licenseDoc);
-
+        boolean documentsChanged = submitDocument(profile, user, PartnerDocumentType.UAV_PILOT_LICENSE,
+                request.licenseNo(), request.licenseClass(), request.issuingAuthority(),
+                request.licenseIssuedDate(), request.licenseExpiryDate(), request.licenseStorageKey(), now);
         if (hasFlightPermitFields(request)) {
-            PartnerDocument permitDoc = documents
-                    .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                            userId, PartnerDocumentType.OTHER)
-                    .orElse(null);
-            if (permitDoc == null) {
-                permitDoc = new PartnerDocument(
-                        profile,
-                        user,
-                        PartnerDocumentType.OTHER,
-                        request.flightPermitNo(),
-                        null,
-                        null,
-                        null,
-                        request.flightPermitExpiryDate(),
-                        request.flightPermitStorageKey(),
-                        now
-                );
-            } else {
-                permitDoc.resubmit(
-                        request.flightPermitNo(),
-                        null,
-                        null,
-                        null,
-                        request.flightPermitExpiryDate(),
-                        request.flightPermitStorageKey(),
-                        now
-                );
-            }
-            documents.save(permitDoc);
+            documentsChanged |= submitDocument(profile, user, PartnerDocumentType.OTHER,
+                    request.flightPermitNo(), null, null,
+                    null, request.flightPermitExpiryDate(), request.flightPermitStorageKey(), now);
+        }
+        if (documentsChanged && !reviewWholeProfile) {
+            profile.markDocumentsChanged(now);
+            partners.save(profile);
         }
 
         return toPartnerMeResponse(profile);
+    }
+
+    /**
+     * Lưu giấy tờ phi công gửi lên. Giấy đã từng được duyệt không bị ghi đè: giấy mới nằm cạnh, chờ duyệt.
+     *
+     * @return false khi giấy gửi lên giống hệt giấy đang có
+     */
+    private boolean submitDocument(PartnerProfile profile, User user, PartnerDocumentType type, String documentNo,
+                                   LicenseClass licenseClass, String issuingAuthority, LocalDate issuedDate,
+                                   LocalDate expiryDate, String storageKey, Instant now) {
+        DocumentSlot slot = DocumentSlot.load(documents, profile.getUserId(), type);
+        PartnerDocument current = slot.current();
+        if (slot.isInUse() && current.hasSameContent(
+                documentNo, licenseClass, issuingAuthority, issuedDate, expiryDate, storageKey)) {
+            if (!slot.hasPendingUpdate()) {
+                return false;
+            }
+            // Phi công nhập lại đúng giấy đang dùng: bỏ giấy đang chờ duyệt.
+            slot.update().retire(now);
+            documents.save(slot.update());
+            return true;
+        }
+
+        PartnerDocument editable = slot.isInUse() ? (slot.hasPendingUpdate() ? slot.update() : null) : current;
+        if (editable == null) {
+            documents.save(new PartnerDocument(profile, user, type, documentNo, licenseClass, issuingAuthority,
+                    issuedDate, expiryDate, storageKey, now));
+            return true;
+        }
+        if (editable.getReviewStatus() == DocumentReviewStatus.PENDING && editable.hasSameContent(
+                documentNo, licenseClass, issuingAuthority, issuedDate, expiryDate, storageKey)) {
+            return false;
+        }
+        editable.resubmit(documentNo, licenseClass, issuingAuthority, issuedDate, expiryDate, storageKey, now);
+        documents.save(editable);
+        return true;
+    }
+
+    /** Thông tin ngoài giấy tờ: đổi bất kỳ mục nào thì cả hồ sơ phải duyệt lại. */
+    private boolean profileInfoChanged(User user, PartnerProfile profile, PartnerDtos.SubmitFlightProfileRequest req,
+                                       String serviceAreaGeojson) {
+        return !sameText(profile.getDisplayName(), req.displayName())
+                || !sameText(profile.getContactPhone(), req.contactPhone())
+                || (user.getKycDateOfBirth() == null && !req.dateOfBirth().equals(profile.getDateOfBirth()))
+                || !Objects.equals(profile.getBaseLat(), req.baseLat())
+                || !Objects.equals(profile.getBaseLng(), req.baseLng())
+                || !decimalsEqual(profile.getServiceRadiusKm(), req.serviceRadiusKm())
+                || !sameText(profile.getProvince(), req.province())
+                || !sameText(profile.getAddressText(), req.addressText())
+                || !sameArea(resolveServiceAreaGeoJson(profile.getBaseLat(), profile.getBaseLng(),
+                        profile.getServiceRadiusKm(), profile.getServiceAreaGeojson()), serviceAreaGeojson);
+    }
+
+    private static boolean sameText(String a, String b) {
+        return (a == null ? "" : a.strip()).equals(b == null ? "" : b.strip());
+    }
+
+    /** Postgres lưu JSONB theo thứ tự khóa và cách viết số riêng, nên so theo nội dung chứ không so chuỗi. */
+    private static boolean sameArea(String a, String b) {
+        if (a == null || b == null) {
+            return Objects.equals(a, b);
+        }
+        try {
+            return STATIC_JSON.readTree(a).equals(PartnerService::compareCoordinates, STATIC_JSON.readTree(b));
+        } catch (JsonProcessingException ex) {
+            return a.equals(b);
+        }
+    }
+
+    private static int compareCoordinates(JsonNode a, JsonNode b) {
+        if (a.isNumber() && b.isNumber()) {
+            return Math.abs(a.doubleValue() - b.doubleValue()) < 1e-7 ? 0 : 1;
+        }
+        return a.equals(b) ? 0 : 1;
     }
 
     @Transactional(readOnly = true)
@@ -286,10 +326,8 @@ public class PartnerService {
         PartnerProfile profile = partners.findById(userId)
                 .filter(p -> p.getDeletedAt() == null)
                 .orElse(null);
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
+        PartnerDocument licenseDoc =
+                DocumentSlot.load(documents, userId, PartnerDocumentType.UAV_PILOT_LICENSE).current();
         if (profile == null || licenseDoc == null) {
             return new PartnerDtos.DroneEligibilityResponse(
                     false, "PARTNER_PROFILE_REQUIRED",
@@ -534,17 +572,10 @@ public class PartnerService {
         LocalDate today = currentDate();
         UUID partnerId = profile.getUserId();
 
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
-        PartnerDtos.LicenseInfoResponse licenseDto = licenseDoc == null ? null : toLicenseResponse(licenseDoc, today);
-
-        PartnerDocument permitDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.OTHER)
-                .orElse(null);
-        PartnerDtos.FlightPermitInfoResponse permitDto = permitDoc == null ? null : toFlightPermitResponse(permitDoc, today);
+        DocumentSlot license = DocumentSlot.load(documents, partnerId, PartnerDocumentType.UAV_PILOT_LICENSE);
+        DocumentSlot permit = DocumentSlot.load(documents, partnerId, PartnerDocumentType.OTHER);
+        PartnerDtos.LicenseInfoResponse licenseDto = toLicenseResponse(license.current(), today);
+        PartnerDtos.FlightPermitInfoResponse permitDto = toFlightPermitResponse(permit.current(), today);
 
         List<PartnerDtos.DroneResponse> droneDtos = drones
                 .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId)
@@ -616,12 +647,17 @@ public class PartnerService {
                 eligible,
                 licenseDto,
                 permitDto,
+                toLicenseResponse(license.update(), today),
+                toFlightPermitResponse(permit.update(), today),
                 droneDtos,
                 warnings
         );
     }
 
     public static PartnerDtos.LicenseInfoResponse toLicenseResponse(PartnerDocument doc, LocalDate today) {
+        if (doc == null) {
+            return null;
+        }
         LocalDate expiry = doc.getExpiryDate();
         long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
         boolean expired = (expiry != null && expiry.isBefore(today)) || doc.getReviewStatus() == DocumentReviewStatus.EXPIRED;
@@ -643,6 +679,9 @@ public class PartnerService {
     }
 
     public static PartnerDtos.FlightPermitInfoResponse toFlightPermitResponse(PartnerDocument doc, LocalDate today) {
+        if (doc == null) {
+            return null;
+        }
         LocalDate expiry = doc.getExpiryDate();
         long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
         boolean expired = (expiry != null && expiry.isBefore(today)) || doc.getReviewStatus() == DocumentReviewStatus.EXPIRED;
@@ -797,8 +836,9 @@ public class PartnerService {
         }
     }
 
-    private void validateFlightProfileInput(UUID userId, PartnerDtos.SubmitFlightProfileRequest req, LocalDate today) {
-        if (req.dateOfBirth().isAfter(today.minusYears(MIN_PILOT_AGE_YEARS))) {
+    private void validateFlightProfileInput(UUID userId, PartnerDtos.SubmitFlightProfileRequest req,
+                                            LocalDate dateOfBirth, LocalDate today) {
+        if (dateOfBirth.isAfter(today.minusYears(MIN_PILOT_AGE_YEARS))) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "UNDERAGE_PILOT",
@@ -887,10 +927,10 @@ public class PartnerService {
         PartnerProfile profile = partners.lockById(userId)
                 .filter(p -> p.getDeletedAt() == null)
                 .orElseThrow(PartnerService::partnerProfileRequired);
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElseThrow(PartnerService::partnerProfileRequired);
+        PartnerDocument licenseDoc = DocumentSlot.load(documents, userId, PartnerDocumentType.UAV_PILOT_LICENSE).current();
+        if (licenseDoc == null) {
+            throw partnerProfileRequired();
+        }
         if (profile.getVerificationStatus() == VerificationStatus.REJECTED) {
             throw new ApiException(
                     HttpStatus.CONFLICT,

@@ -15,15 +15,18 @@ import com.droneapp.module.partner.dto.PartnerDtos;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DocumentReviewStatus;
 import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.DroneStatus;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
 import com.droneapp.module.partner.enums.ReviewDecision;
+import com.droneapp.module.partner.enums.SuspensionReason;
 import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.module.partner.repository.DroneRepository;
 import com.droneapp.module.partner.repository.PartnerDocumentRepository;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.module.partner.service.DocumentSlot;
 import com.droneapp.module.partner.service.PartnerService;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.storage.ObjectStorage;
@@ -41,10 +44,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+/** Phiên bản 0.1 (31/12/2026) · M_Đăng kí phi công v0.10: thêm duyệt riêng giấy phép mới (bước 14.3 - 14.4). */
 @Service
 public class AdminPartnerService {
     private final UserRepository users;
@@ -127,14 +132,10 @@ public class AdminPartnerService {
                 "operationalStatus", profile.getOperationalStatus().name()
         ));
 
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
-        PartnerDocument permitDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.OTHER)
-                .orElse(null);
+        DocumentSlot license = DocumentSlot.load(documents, partnerId, PartnerDocumentType.UAV_PILOT_LICENSE);
+        DocumentSlot permit = DocumentSlot.load(documents, partnerId, PartnerDocumentType.OTHER);
+        PartnerDocument licenseDoc = license.toReview();
+        PartnerDocument permitDoc = permit.toReview();
 
         if (request.decision() == ReviewDecision.APPROVED) {
             if (licenseDoc == null) {
@@ -161,11 +162,9 @@ public class AdminPartnerService {
 
             profile.approve(admin, request.reason(), now);
             // Hướng A: Vai trò gắn cố định lúc đăng ký, không ghi đè role FARMER -> PARTNER.
-            licenseDoc.approve(admin, request.reason(), now);
-            documents.save(licenseDoc);
+            approveDocument(license, licenseDoc, admin, request.reason(), now);
             if (permitDoc != null && (permitDoc.getExpiryDate() == null || !permitDoc.getExpiryDate().isBefore(today))) {
-                permitDoc.approve(admin, request.reason(), now);
-                documents.save(permitDoc);
+                approveDocument(permit, permitDoc, admin, request.reason(), now);
             }
 
             recordAudit(admin, "PARTNER_APPROVED", "PARTNER_PROFILE", partnerId,
@@ -181,11 +180,12 @@ public class AdminPartnerService {
             String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
                     "Bắt buộc nhập lý do khi từ chối hồ sơ đối tác.");
             profile.reject(admin, reason, now);
-            if (licenseDoc != null) {
+            // Giấy đã được duyệt trước đó thì giữ nguyên, chỉ từ chối giấy đang chờ duyệt.
+            if (licenseDoc != null && !(license.isInUse() && licenseDoc == license.current())) {
                 licenseDoc.reject(admin, reason, now);
                 documents.save(licenseDoc);
             }
-            if (permitDoc != null) {
+            if (permitDoc != null && !(permit.isInUse() && permitDoc == permit.current())) {
                 permitDoc.reject(admin, reason, now);
                 documents.save(permitDoc);
             }
@@ -203,6 +203,90 @@ public class AdminPartnerService {
 
         partners.save(profile);
         return partnerService.toPartnerMeResponse(profile);
+    }
+
+    /** Bước 14.3 - 14.4: duyệt thì giấy mới thay giấy cũ, từ chối thì giấy cũ vẫn dùng. {@code profile} đã được khóa. */
+    @Transactional
+    public void reviewDocument(Actor adminActor, PartnerProfile profile, UUID documentId,
+                               AdminPartnerDtos.ReviewRequest request, String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        UUID partnerId = profile.getUserId();
+        DocumentSlot license = DocumentSlot.load(documents, partnerId, PartnerDocumentType.UAV_PILOT_LICENSE);
+        DocumentSlot permit = DocumentSlot.load(documents, partnerId, PartnerDocumentType.OTHER);
+        boolean isLicense = license.toReview() != null && license.toReview().getId().equals(documentId);
+        DocumentSlot slot = isLicense ? license : permit;
+        PartnerDocument doc = slot.toReview();
+        if (doc == null || !doc.getId().equals(documentId)
+                || doc.getReviewStatus() != DocumentReviewStatus.PENDING) {
+            throw new ApiException(HttpStatus.CONFLICT, "SUBMISSION_ALREADY_REVIEWED",
+                    "Giấy phép này không còn chờ duyệt. Vui lòng tải lại trang.");
+        }
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+        String name = isLicense ? "Giấy phép điều khiển" : "Giấy phép bay";
+        String event = isLicense ? "PARTNER_LICENSE_" : "PARTNER_FLIGHT_PERMIT_";
+        String oldState = toJson(documentState(slot.current()));
+        String newNumber = Objects.requireNonNullElse(doc.getDocumentNo(), "");
+
+        if (request.decision() == ReviewDecision.APPROVED) {
+            if (doc.getExpiryDate() != null && doc.getExpiryDate().isBefore(today)) {
+                throw new ApiException(HttpStatus.CONFLICT, "LICENSE_EXPIRED",
+                        "Không thể duyệt vì " + name.toLowerCase(Locale.ROOT) + " đã hết hạn.");
+            }
+            approveDocument(slot, doc, admin, request.reason(), now);
+            if (isLicense) {
+                profile.resumeAfterLicenseRenewal(now);
+            }
+            recordAudit(admin, event + "APPROVED", "PARTNER_PROFILE", partnerId, oldState,
+                    toJson(documentState(doc)), request.reason(), ipAddress, now);
+            notifyUser(profile.getUser(), event + "APPROVED", name + " mới đã được duyệt",
+                    name + " số " + newNumber + " đã thay cho giấy cũ.", "PARTNER_PROFILE", partnerId, now);
+        } else {
+            String reason = requireReason(request.reason(), "REJECTION_REASON_REQUIRED",
+                    "Bắt buộc nhập lý do khi từ chối giấy phép.");
+            doc.reject(admin, reason, now);
+            documents.save(doc);
+            recordAudit(admin, event + "REJECTED", "PARTNER_PROFILE", partnerId, oldState,
+                    toJson(documentState(doc)), reason, ipAddress, now);
+            notifyUser(profile.getUser(), event + "REJECTED", name + " mới bị từ chối",
+                    "Lý do: " + reason, "PARTNER_PROFILE", partnerId, now);
+        }
+        profile.markDocumentsChanged(now);
+        partners.save(profile);
+    }
+
+    private void approveDocument(DocumentSlot slot, PartnerDocument doc, User admin, String note, Instant now) {
+        if (doc.getDocumentType() == PartnerDocumentType.UAV_PILOT_LICENSE) {
+            requireClassCoversDrones(doc);
+        }
+        if (slot.current() != doc) {
+            // Ghi giấy cũ xuống trước: hai giấy thường trùng số, mà mỗi số chỉ có một giấy đang dùng.
+            slot.current().retire(now);
+            documents.saveAndFlush(slot.current());
+        }
+        doc.approve(admin, note, now);
+        documents.save(doc);
+    }
+
+    /** Phi công có thể đã thêm drone nặng hơn sau khi gửi giấy phép này. */
+    private void requireClassCoversDrones(PartnerDocument license) {
+        boolean tooHeavy = drones
+                .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(license.getPartner().getUserId()).stream()
+                .filter(d -> d.getStatus() != DroneStatus.RETIRED && d.getMaxTakeoffWeightKg() != null)
+                .anyMatch(d -> license.getLicenseClass() == null
+                        || !license.getLicenseClass().allowsTakeoffWeightKg(d.getMaxTakeoffWeightKg()));
+        if (tooHeavy) {
+            throw new ApiException(HttpStatus.CONFLICT, "LICENSE_CLASS_INSUFFICIENT",
+                    "Không thể duyệt vì phi công đang có drone từ 2 kg trở lên, vượt hạng của giấy phép này.");
+        }
+    }
+
+    private static Map<String, String> documentState(PartnerDocument doc) {
+        return Map.of(
+                "documentNo", Objects.requireNonNullElse(doc.getDocumentNo(), ""),
+                "expiryDate", String.valueOf(doc.getExpiryDate()),
+                "reviewStatus", doc.getReviewStatus().name());
     }
 
     @Transactional
@@ -521,7 +605,7 @@ public class AdminPartnerService {
         if (request.operationalStatus() == OperationalStatus.SUSPENDED) {
             String reason = requireReason(request.reason(), "SUSPENSION_REASON_REQUIRED",
                     "Bắt buộc nhập lý do khi tạm khóa đối tác.");
-            profile.suspend(reason, now);
+            profile.suspend(SuspensionReason.ADMIN, reason, now);
 
             recordAudit(admin, "PARTNER_SUSPENDED", "PARTNER_PROFILE", partnerId,
                     oldState,
@@ -562,10 +646,8 @@ public class AdminPartnerService {
 
     private AdminPartnerDtos.PartnerSummaryRow toSummaryRow(PartnerProfile profile) {
         UUID partnerId = profile.getUserId();
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
+        PartnerDocument licenseDoc =
+                DocumentSlot.load(documents, partnerId, PartnerDocumentType.UAV_PILOT_LICENSE).current();
         List<Drone> partnerDrones = drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId);
         int approvedCount = (int) partnerDrones.stream()
                 .filter(d -> d.getReviewStatus() == VerificationStatus.APPROVED && d.getStatus() == DroneStatus.ACTIVE)

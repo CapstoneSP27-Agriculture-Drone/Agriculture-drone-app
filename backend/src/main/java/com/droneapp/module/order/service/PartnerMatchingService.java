@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): xét giấy phép đang dùng, không xét giấy đang chờ.
 package com.droneapp.module.order.service;
 
 import com.droneapp.module.farm.entity.Field;
@@ -16,6 +17,7 @@ import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.module.partner.repository.DroneRepository;
 import com.droneapp.module.partner.repository.PartnerDocumentRepository;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
+import com.droneapp.module.partner.service.DocumentSlot;
 import com.droneapp.module.partner.service.PartnerService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -129,9 +132,8 @@ public class PartnerMatchingService {
     }
 
     public boolean hasValidLicenseOnDate(UUID partnerId, LocalDate flightDate) {
-        return documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        partnerId, PartnerDocumentType.UAV_PILOT_LICENSE)
+        return Optional.ofNullable(
+                        DocumentSlot.load(documents, partnerId, PartnerDocumentType.UAV_PILOT_LICENSE).current())
                 .filter(d -> d.getReviewStatus() == DocumentReviewStatus.APPROVED)
                 .map(PartnerDocument::getExpiryDate)
                 .filter(exp -> !exp.isBefore(flightDate))

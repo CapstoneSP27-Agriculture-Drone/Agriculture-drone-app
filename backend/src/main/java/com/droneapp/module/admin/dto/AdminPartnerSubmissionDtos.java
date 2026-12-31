@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): thêm giấy phép mới, giấy phép bay, nguồn ngày sinh.
 package com.droneapp.module.admin.dto;
 
 import com.droneapp.module.iam.enums.KycStatus;
@@ -30,6 +31,7 @@ public final class AdminPartnerSubmissionDtos {
             OperationalStatus operationalStatus,
             long droneCount,
             long pendingDroneCount,
+            boolean hasPendingPaper,
             Instant updatedAt,
             Instant reviewedAt
     ) { }
@@ -43,6 +45,8 @@ public final class AdminPartnerSubmissionDtos {
             String contactPhone,
             String email,
             LocalDate dateOfBirth,
+            /* false: CCCD không đọc được ngày sinh, phi công tự nhập nên Admin phải so với ảnh CCCD. */
+            boolean dateOfBirthFromIdCard,
             String province,
             String addressText,
             Double baseLat,
@@ -59,6 +63,9 @@ public final class AdminPartnerSubmissionDtos {
             Instant updatedAt,
             Long version,
             PartnerDtos.LicenseInfoResponse license,
+            PartnerDtos.FlightPermitInfoResponse flightPermit,
+            PartnerDtos.LicenseInfoResponse licenseUpdate,
+            PartnerDtos.FlightPermitInfoResponse flightPermitUpdate,
             List<DroneSubmission> drones
     ) { }
 

@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): trả thêm giấy phép mới gửi.
 package com.droneapp.module.partner.dto;
 
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
@@ -265,6 +266,9 @@ public final class PartnerDtos {
             boolean eligibleForOrders,
             LicenseInfoResponse license,
             FlightPermitInfoResponse flightPermit,
+            /* Giấy mới gửi thay giấy đang dùng: chờ duyệt hoặc vừa bị từ chối; null khi không có. */
+            LicenseInfoResponse licenseUpdate,
+            FlightPermitInfoResponse flightPermitUpdate,
             List<DroneResponse> drones,
             List<String> expiryWarnings
     ) { }

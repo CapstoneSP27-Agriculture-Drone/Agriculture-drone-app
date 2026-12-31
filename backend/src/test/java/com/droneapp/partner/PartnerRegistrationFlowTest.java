@@ -10,6 +10,7 @@ import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
 import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.order.service.PartnerMatchingService;
 import com.droneapp.module.partner.dto.PartnerDtos;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
@@ -61,6 +62,7 @@ class PartnerRegistrationFlowTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
 
     private Clock clock;
+    private Instant now;
     private UserRepository users;
     private PartnerProfileRepository partners;
     private PartnerDocumentRepository documents;
@@ -85,7 +87,12 @@ class PartnerRegistrationFlowTest {
 
     @BeforeEach
     void setUp() {
-        clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+        now = FIXED_NOW;
+        clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now; }
+        };
         users = mock(UserRepository.class);
         partners = mock(PartnerProfileRepository.class);
         documents = mock(PartnerDocumentRepository.class);
@@ -155,22 +162,13 @@ class PartnerRegistrationFlowTest {
             docStore.put(d.getId(), d);
             return d;
         });
+        when(documents.saveAndFlush(any())).thenAnswer(inv -> documents.save(inv.getArgument(0)));
         when(documents.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(any())).thenAnswer(inv -> {
             UUID pid = inv.getArgument(0);
             return docStore.values().stream()
                     .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDeletedAt() == null)
                     .toList();
         });
-        when(documents.findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(any(), any()))
-                .thenAnswer(inv -> {
-                    UUID pid = inv.getArgument(0);
-                    PartnerDocumentType type = inv.getArgument(1);
-                    return docStore.values().stream()
-                            .filter(d -> d.getPartner().getUserId().equals(pid)
-                                    && d.getDocumentType() == type
-                                    && d.getDeletedAt() == null)
-                            .findFirst();
-                });
         when(documents.existsByDocumentTypeAndDocumentNoIgnoreCaseAndPartnerUserIdNotAndDeletedAtIsNullAndReviewStatusNot(
                 any(), any(), any(), any())).thenAnswer(inv -> {
             PartnerDocumentType type = inv.getArgument(0);
@@ -747,6 +745,186 @@ class PartnerRegistrationFlowTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("DUPLICATE_ID_NUMBER");
+    }
+
+    /** M02 bước 14.2 - 14.4: giấy cũ vẫn dùng trong lúc chờ, duyệt thì thay, kể cả khi gia hạn giữ nguyên số. */
+    @Test
+    void newLicenseWaitsNextToTheOldOneAndReplacesItWhenApproved() {
+        PartnerProfile profile = approvedPilot(TODAY.plusMonths(2));
+        PartnerDocument old = docStore.values().iterator().next();
+        var matching = new PartnerMatchingService(partners, documents, drones, null, null, null, new ObjectMapper());
+
+        var sent = submitLicense("UAV-VN-2026-888", TODAY.plusYears(3));
+        assertThat(sent.verificationStatus()).isEqualTo(VerificationStatus.APPROVED);
+        assertThat(sent.license().expiryDate()).isEqualTo(TODAY.plusMonths(2));
+        assertThat(sent.licenseUpdate().reviewStatus()).isEqualTo(DocumentReviewStatus.PENDING);
+        assertThat(sent.licenseUpdate().expiryDate()).isEqualTo(TODAY.plusYears(3));
+        assertThat(matching.hasValidLicenseOnDate(applicant.getId(), TODAY.plusMonths(1))).isTrue();
+        assertThat(matching.hasValidLicenseOnDate(applicant.getId(), TODAY.plusMonths(6))).isFalse();
+
+        reviewDocument(profile, sent.licenseUpdate().documentId(), ReviewDecision.APPROVED, null);
+        var after = partnerService.getMyProfile(pilot());
+        assertThat(after.license().expiryDate()).isEqualTo(TODAY.plusYears(3));
+        assertThat(after.license().reviewStatus()).isEqualTo(DocumentReviewStatus.APPROVED);
+        assertThat(after.licenseUpdate()).isNull();
+        assertThat(old.getDeletedAt()).isNotNull();
+        assertThat(matching.hasValidLicenseOnDate(applicant.getId(), TODAY.plusMonths(6))).isTrue();
+        assertThat(recordedAudits).extracting(AuditLog::getAction).contains("PARTNER_LICENSE_APPROVED");
+        assertThat(recordedNotifications).extracting(Notification::getType).contains("PARTNER_LICENSE_APPROVED");
+
+        assertThatThrownBy(() -> reviewDocument(profile, sent.licenseUpdate().documentId(), ReviewDecision.APPROVED, null))
+                .extracting("code").isEqualTo("SUBMISSION_ALREADY_REVIEWED");
+    }
+
+    @Test
+    void rejectedNewLicenseKeepsTheOldOneAndShowsTheReason() {
+        PartnerProfile profile = approvedPilot(TODAY.plusMonths(2));
+        UUID newId = submitLicense("UAV-NEW-1", TODAY.plusYears(3)).licenseUpdate().documentId();
+        assertThatThrownBy(() -> reviewDocument(profile, newId, ReviewDecision.REJECTED, " "))
+                .extracting("code").isEqualTo("REJECTION_REASON_REQUIRED");
+        reviewDocument(profile, newId, ReviewDecision.REJECTED, "Ảnh mờ");
+
+        var me = partnerService.getMyProfile(pilot());
+        assertThat(me.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(me.license().documentNo()).isEqualTo("UAV-VN-2026-888");
+        assertThat(me.license().reviewStatus()).isEqualTo(DocumentReviewStatus.APPROVED);
+        assertThat(me.licenseUpdate().reviewNote()).isEqualTo("Ảnh mờ");
+
+        // Gửi lại, sửa lần nữa: vẫn chỉ có một giấy chờ duyệt. Nhập lại đúng giấy cũ thì bỏ giấy đang chờ.
+        var first = submitLicense("UAV-NEW-2", TODAY.plusYears(3));
+        var second = submitLicense("UAV-NEW-3", TODAY.plusYears(3));
+        assertThat(second.licenseUpdate().documentId()).isEqualTo(first.licenseUpdate().documentId());
+        assertThat(second.licenseUpdate().documentNo()).isEqualTo("UAV-NEW-3");
+        var withdrawn = partnerService.submitFlightProfile(pilot(), currentRequest);
+        assertThat(withdrawn.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(docStore.values()).filteredOn(d -> d.getDeletedAt() == null
+                && d.getReviewStatus() == DocumentReviewStatus.PENDING).isEmpty();
+    }
+
+    /** Người dùng chọn 31/12/2026: đổi thông tin hồ sơ vẫn phải duyệt lại; giấy đã duyệt thì không bị đụng tới. */
+    @Test
+    void changingProfileInfoStillNeedsReviewButNeverDropsTheApprovedLicense() {
+        PartnerProfile profile = approvedPilot(TODAY.plusMonths(2));
+        assertThat(partnerService.submitFlightProfile(pilot(), currentRequest).stateLabel()).isEqualTo("ACTIVE");
+
+        var changed = partnerService.submitFlightProfile(pilot(), withPhone(currentRequest, "0911222333"));
+        assertThat(changed.stateLabel()).isEqualTo("SUBMITTED");
+        assertThat(changed.license().reviewStatus()).isEqualTo(DocumentReviewStatus.APPROVED);
+
+        adminPartnerService.reviewPartner(new Actor(admin.getId(), Role.ADMIN), applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.REJECTED, "Sai số"), null);
+        assertThat(partnerService.getMyProfile(pilot()).license().reviewStatus()).isEqualTo(DocumentReviewStatus.APPROVED);
+
+        // Đổi cả hồ sơ lẫn giấy phép: một lần duyệt hồ sơ duyệt luôn giấy mới.
+        currentRequest = withPhone(currentRequest, "0911222444");
+        submitLicense("UAV-NEW-1", TODAY.plusYears(3));
+        adminPartnerService.reviewPartner(new Actor(admin.getId(), Role.ADMIN), applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, null), null);
+        var me = partnerService.getMyProfile(pilot());
+        assertThat(me.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(me.license().documentNo()).isEqualTo("UAV-NEW-1");
+        assertThat(me.licenseUpdate()).isNull();
+        assertThat(profile.getContactPhone()).isEqualTo("0911222444");
+    }
+
+    @Test
+    void approvedRenewalReopensOnlyAPilotSuspendedForAnExpiredLicense() {
+        PartnerProfile profile = approvedPilot(TODAY.plusDays(5));
+        UUID renewal = submitLicense("UAV-NEW-1", TODAY.plusYears(3)).licenseUpdate().documentId();
+        now = FIXED_NOW.plus(java.time.Duration.ofDays(10));
+        assertThat(expiryScheduler.runDailyCheck().expiredLicenses()).isEqualTo(1);
+        assertThat(profile.getOperationalStatus()).isEqualTo(OperationalStatus.SUSPENDED);
+        assertThat(partnerService.getMyProfile(pilot()).licenseUpdate().documentId()).isEqualTo(renewal);
+        reviewDocument(profile, renewal, ReviewDecision.APPROVED, null);
+        assertThat(partnerService.getMyProfile(pilot()).stateLabel()).isEqualTo("ACTIVE");
+
+        adminPartnerService.updateOperationalStatus(new Actor(admin.getId(), Role.ADMIN), applicant.getId(),
+                new AdminPartnerDtos.UpdateOperationalStatusRequest(OperationalStatus.SUSPENDED, "Vi phạm"), null);
+        UUID another = submitLicense("UAV-NEW-2", TODAY.plusYears(4)).licenseUpdate().documentId();
+        reviewDocument(profile, another, ReviewDecision.APPROVED, null);
+        assertThat(profile.getOperationalStatus()).isEqualTo(OperationalStatus.SUSPENDED);
+    }
+
+    @Test
+    void expiredPendingLicenseDoesNotSuspendAPilotWhoseLicenseIsStillValid() {
+        PartnerProfile profile = approvedPilot(TODAY.plusYears(1));
+        UUID shorter = submitLicense("UAV-NEW-1", TODAY.plusDays(3)).licenseUpdate().documentId();
+        now = FIXED_NOW.plus(java.time.Duration.ofDays(10));
+        assertThat(expiryScheduler.runDailyCheck().expiredLicenses()).isZero();
+        assertThat(profile.getOperationalStatus()).isEqualTo(OperationalStatus.ACTIVE);
+        assertThatThrownBy(() -> reviewDocument(profile, shorter, ReviewDecision.APPROVED, null))
+                .extracting("code").isEqualTo("LICENSE_EXPIRED");
+    }
+
+    @Test
+    void flightPermitOfAnApprovedPilotIsReviewedAlone() {
+        PartnerProfile profile = approvedPilot(TODAY.plusYears(1));
+        var r = currentRequest;
+        var sent = partnerService.submitFlightProfile(pilot(), new PartnerDtos.SubmitFlightProfileRequest(
+                r.displayName(), r.contactPhone(), r.dateOfBirth(), r.licenseNo(), r.licenseClass(), r.licenseIssuedDate(),
+                r.licenseExpiryDate(), r.licenseStorageKey(), r.issuingAuthority(), r.baseLat(), r.baseLng(),
+                r.serviceRadiusKm(), r.serviceAreaGeojson(), r.province(), r.addressText(),
+                "GPB-01", TODAY.plusMonths(6), putPrivateKyc(applicant.getId())));
+        assertThat(sent.stateLabel()).isEqualTo("ACTIVE");
+        assertThat(sent.flightPermit().reviewStatus()).isEqualTo(DocumentReviewStatus.PENDING);
+        reviewDocument(profile, sent.flightPermit().documentId(), ReviewDecision.APPROVED, null);
+        assertThat(partnerService.getMyProfile(pilot()).flightPermit().reviewStatus()).isEqualTo(DocumentReviewStatus.APPROVED);
+        assertThat(recordedAudits).extracting(AuditLog::getAction).contains("PARTNER_FLIGHT_PERMIT_APPROVED");
+    }
+
+    /** M02 bước 9.1: tuổi tính theo ngày sinh trên CCCD, không theo ngày phi công nhập. */
+    @Test
+    void dateOfBirthComesFromTheIdCard() {
+        setIdCardBirthDate(LocalDate.of(1995, 5, 10));
+        var me = partnerService.submitFlightProfile(pilot(), validProfileRequest(LocalDate.of(1990, 1, 1),
+                LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(1), putPrivateKyc(applicant.getId())));
+        assertThat(me.dateOfBirth()).isEqualTo(LocalDate.of(1995, 5, 10));
+
+        setIdCardBirthDate(TODAY.minusYears(17));
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(pilot(), validProfileRequest(LocalDate.of(1990, 1, 1),
+                LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(1), putPrivateKyc(applicant.getId()))))
+                .extracting("code").isEqualTo("UNDERAGE_PILOT");
+    }
+
+    private PartnerDtos.SubmitFlightProfileRequest currentRequest;
+
+    private Actor pilot() {
+        return new Actor(applicant.getId(), Role.PARTNER);
+    }
+
+    private PartnerProfile approvedPilot(LocalDate licenseExpiry) {
+        currentRequest = validProfileRequest(LocalDate.of(1995, 5, 10), LicenseClass.EQUIPMENT_CONTROL,
+                licenseExpiry, putPrivateKyc(applicant.getId()));
+        partnerService.submitFlightProfile(pilot(), currentRequest);
+        adminPartnerService.reviewPartner(new Actor(admin.getId(), Role.ADMIN), applicant.getId(),
+                new AdminPartnerDtos.ReviewRequest(ReviewDecision.APPROVED, null), null);
+        return profileStore.get(applicant.getId());
+    }
+
+    private PartnerDtos.PartnerMeResponse submitLicense(String number, LocalDate expiry) {
+        now = now.plusSeconds(60);
+        var r = currentRequest;
+        return partnerService.submitFlightProfile(pilot(), new PartnerDtos.SubmitFlightProfileRequest(
+                r.displayName(), r.contactPhone(), r.dateOfBirth(), number, r.licenseClass(), r.licenseIssuedDate(),
+                expiry, putPrivateKyc(applicant.getId()), r.issuingAuthority(), r.baseLat(), r.baseLng(),
+                r.serviceRadiusKm(), r.serviceAreaGeojson(), r.province(), r.addressText()));
+    }
+
+    private static PartnerDtos.SubmitFlightProfileRequest withPhone(PartnerDtos.SubmitFlightProfileRequest r, String phone) {
+        return new PartnerDtos.SubmitFlightProfileRequest(
+                r.displayName(), phone, r.dateOfBirth(), r.licenseNo(), r.licenseClass(), r.licenseIssuedDate(),
+                r.licenseExpiryDate(), r.licenseStorageKey(), r.issuingAuthority(), r.baseLat(), r.baseLng(),
+                r.serviceRadiusKm(), r.serviceAreaGeojson(), r.province(), r.addressText());
+    }
+
+    private void reviewDocument(PartnerProfile profile, UUID documentId, ReviewDecision decision, String reason) {
+        adminPartnerService.reviewDocument(new Actor(admin.getId(), Role.ADMIN), profile, documentId,
+                new AdminPartnerDtos.ReviewRequest(decision, reason), null);
+    }
+
+    private void setIdCardBirthDate(LocalDate date) {
+        applicant.recordKycSubmissionDraft("Nguyễn Văn A", "092098001234", "f", "b", "s", date, FIXED_NOW);
+        applicant.approveKyc(admin, null, FIXED_NOW);
     }
 
     private static PartnerDtos.SubmitFlightProfileRequest validProfileRequest(

@@ -123,6 +123,36 @@ class AdminPartnerReviewFlowTest extends AdminFlowTestBase {
         list("").andExpect(jsonPath("$.items[*].displayName", contains("Đội bay Cũ", "Đội bay Mới")));
     }
 
+    /** Phiên bản 0.1 (31/12/2026): gia hạn giữ nguyên số giấy phép, giấy mới nằm cạnh giấy cũ đến khi được duyệt (V12). */
+    @Test
+    void renewedLicenseWithTheSameNumberIsReviewedAloneAndReplacesTheOldOne() throws Exception {
+        UUID renewal = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO partner_documents (id, partner_id, pilot_user_id, document_type, document_no, license_class,
+                                               expiry_date, storage_key, created_at)
+                VALUES (?, ?, ?, 'UAV_PILOT_LICENSE', 'GP-333', 'EQUIPMENT_CONTROL', ?, 'renewal', now() + interval '1 minute')
+                """, renewal, approved, approved, LocalDate.now().plusYears(3));
+        jdbc.update("UPDATE drones SET review_status = 'APPROVED'");
+
+        list("").andExpect(jsonPath("$.items[*].displayName", contains("Đội bay Cũ", "Đội bay Mới", "Đã duyệt")))
+                .andExpect(jsonPath("$.items[2].hasPendingPaper").value(true));
+        mvc.perform(get(BASE + "/" + approved).with(as(admin, "ADMIN"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.license.storageKey").value("license"))
+                .andExpect(jsonPath("$.licenseUpdate.storageKey").value("renewal"));
+
+        String path = approved + "/documents/" + renewal;
+        review(path, "{\"decision\":\"APPROVED\",\"version\":7}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SUBMISSION_CHANGED"));
+        review(path, APPROVE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.verificationStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.license.storageKey").value("renewal"))
+                .andExpect(jsonPath("$.licenseUpdate").doesNotExist());
+        assertThat(count("partner_documents WHERE document_no = 'GP-333' AND deleted_at IS NOT NULL")).isEqualTo(1);
+        assertThat(count("audit_logs WHERE action = 'PARTNER_LICENSE_APPROVED'")).isEqualTo(1);
+        review(older + "/documents/" + renewal, APPROVE).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROFILE_REVIEW_REQUIRED"));
+    }
+
     @Test
     void onlyAdminsHaveAccess() throws Exception {
         mvc.perform(get(BASE)).andExpect(status().isUnauthorized());
@@ -160,9 +190,9 @@ class AdminPartnerReviewFlowTest extends AdminFlowTestBase {
                 """, id, name, phone, verification, Timestamp.from(T0.plusSeconds(minutes * 60L)));
         jdbc.update("""
                 INSERT INTO partner_documents (partner_id, pilot_user_id, document_type, document_no, license_class, expiry_date,
-                                               storage_key)
-                VALUES (?, ?, 'UAV_PILOT_LICENSE', ?, 'EQUIPMENT_CONTROL', ?, 'license')
-                """, id, id, licenseNo, LocalDate.now().plusYears(1));
+                                               storage_key, review_status)
+                VALUES (?, ?, 'UAV_PILOT_LICENSE', ?, 'EQUIPMENT_CONTROL', ?, 'license', ?)
+                """, id, id, licenseNo, LocalDate.now().plusYears(1), verification);
         return id;
     }
 

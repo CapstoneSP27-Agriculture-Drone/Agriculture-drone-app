@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): lấy đủ giấy cũ và giấy mới.
 package com.droneapp.module.partner.repository;
 
 import com.droneapp.module.partner.entity.PartnerDocument;
@@ -8,14 +9,10 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 public interface PartnerDocumentRepository extends JpaRepository<PartnerDocument, UUID> {
     List<PartnerDocument> findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(UUID partnerId);
-
-    Optional<PartnerDocument> findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-            UUID partnerId, PartnerDocumentType documentType);
 
     boolean existsByDocumentTypeAndDocumentNoIgnoreCaseAndPartnerUserIdNotAndDeletedAtIsNullAndReviewStatusNot(
             PartnerDocumentType documentType, String documentNo, UUID partnerId, DocumentReviewStatus excludedStatus);

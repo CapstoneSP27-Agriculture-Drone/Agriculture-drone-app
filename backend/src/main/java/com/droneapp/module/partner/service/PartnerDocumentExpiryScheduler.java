@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): bỏ qua giấy mới đang chờ khi xét hết hạn.
 package com.droneapp.module.partner.service;
 
 import com.droneapp.module.iam.entity.AuditLog;
@@ -10,6 +11,8 @@ import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
 import com.droneapp.module.partner.entity.PartnerProfile;
 import com.droneapp.module.partner.enums.OperationalStatus;
+import com.droneapp.module.partner.enums.PartnerDocumentType;
+import com.droneapp.module.partner.enums.SuspensionReason;
 import com.droneapp.module.partner.repository.DroneRepository;
 import com.droneapp.module.partner.repository.PartnerDocumentRepository;
 import com.droneapp.module.partner.repository.PartnerProfileRepository;
@@ -73,12 +76,17 @@ public class PartnerDocumentExpiryScheduler {
 
         int expiredLicenses = 0;
         for (PartnerDocument doc : documents.findExpiredPilotLicenses(today)) {
+            PartnerProfile profile = doc.getPartner();
+            // Giấy mới đang chờ duyệt mà hết hạn thì không ảnh hưởng giấy đang dùng; Admin sẽ từ chối giấy đó.
+            var slot = DocumentSlot.load(documents, profile.getUserId(), PartnerDocumentType.UAV_PILOT_LICENSE);
+            if (slot.update() != null && slot.update().getId().equals(doc.getId())) {
+                continue;
+            }
             doc.markExpired(now);
             documents.save(doc);
 
-            PartnerProfile profile = doc.getPartner();
             if (profile.getOperationalStatus() != OperationalStatus.SUSPENDED) {
-                profile.suspend("Giấy phép điều khiển drone đã hết hạn vào ngày " + doc.getExpiryDate() + ".", now);
+                profile.suspend(SuspensionReason.LICENSE_EXPIRED, "Giấy phép điều khiển drone đã hết hạn vào ngày " + doc.getExpiryDate() + ".", now);
                 partners.save(profile);
 
                 auditLogs.save(new AuditLog(

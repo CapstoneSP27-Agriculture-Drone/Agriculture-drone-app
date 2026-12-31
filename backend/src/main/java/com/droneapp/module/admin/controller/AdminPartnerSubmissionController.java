@@ -1,3 +1,4 @@
+// Phiên bản 0.1 (31/12/2026): thêm API duyệt riêng giấy phép mới.
 package com.droneapp.module.admin.controller;
 
 import com.droneapp.module.admin.dto.AdminPartnerDtos;
@@ -60,6 +61,17 @@ public class AdminPartnerSubmissionController {
             HttpServletRequest http) {
         String ip = ClientIp.resolve(http, authProperties.trustedProxyHops());
         return submissions.reviewPartner(Actor.of(auth), partnerId, request, ip);
+    }
+
+    @PostMapping("/{partnerId}/documents/{documentId}/review")
+    public AdminPartnerSubmissionDtos.SubmissionDetail reviewDocument(
+            Authentication auth,
+            @PathVariable UUID partnerId,
+            @PathVariable UUID documentId,
+            @Valid @RequestBody AdminPartnerSubmissionDtos.ReviewRequest request,
+            HttpServletRequest http) {
+        String ip = ClientIp.resolve(http, authProperties.trustedProxyHops());
+        return submissions.reviewDocument(Actor.of(auth), partnerId, documentId, request, ip);
     }
 
     @PostMapping("/{partnerId}/drones/{droneId}/review")

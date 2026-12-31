@@ -399,16 +399,6 @@ abstract class FlowTestSupport {
                 store.documents.put(d.getId(), d);
                 return d;
             });
-            when(repo.findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(any(), any()))
-                    .thenAnswer(inv -> {
-                        UUID uid = inv.getArgument(0);
-                        PartnerDocumentType type = inv.getArgument(1);
-                        return store.documents.values().stream()
-                                .filter(d -> d.getDeletedAt() == null
-                                        && d.getPartner().getUserId().equals(uid)
-                                        && d.getDocumentType() == type)
-                                .max(Comparator.comparing(PartnerDocument::getCreatedAt));
-                    });
             when(repo.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(any())).thenAnswer(inv -> {
                 UUID uid = inv.getArgument(0);
                 return store.documents.values().stream()

@@ -1,5 +1,7 @@
 # API duyệt hồ sơ đối tác cho Web quản trị
 
+**Phiên bản 0.2 (31/12/2026):** thêm API 6 duyệt riêng giấy phép mới, trả đủ giấy phép điều khiển và giấy phép bay. Bản trước tính là 0.1.
+
 Bổ sung cho `kyc-web-api.md`. Đăng nhập, header, cấu trúc lỗi chung và cách xem ảnh giữ nguyên như tài liệu đó. Mọi API cần tài khoản role `ADMIN`.
 
 ## 1. Hồ sơ đối tác khác hồ sơ KYC thế nào
@@ -21,6 +23,7 @@ Thứ tự: **duyệt KYC → người dùng nộp hồ sơ đối tác → duy�
 | 3 | Duyệt hoặc từ chối hồ sơ đối tác | `POST` | `/api/v1/admin/partner-submissions/{partnerId}/review` |
 | 4 | Duyệt hoặc từ chối một drone | `POST` | `/api/v1/admin/partner-submissions/{partnerId}/drones/{droneId}/review` |
 | 5 | Link tạm để xem ảnh giấy tờ | `GET` | `/api/v1/uploads/kyc/signed-url?key=...` |
+| 6 | Duyệt hoặc từ chối riêng một giấy phép mới | `POST` | `/api/v1/admin/partner-submissions/{partnerId}/documents/{documentId}/review` |
 
 Không dùng các API cũ `/admin/partners/...` và `/admin/drones/{id}/review`, vì chúng thiếu bước kiểm tra trạng thái và `version`.
 
@@ -53,6 +56,7 @@ GET /api/v1/admin/partner-submissions?status=PENDING&search=0901&page=0&size=20
       "operationalStatus": "ACTIVE",
       "droneCount": 1,
       "pendingDroneCount": 1,
+      "hasPendingPaper": true,
       "updatedAt": "2026-12-25T03:00:00Z",
       "reviewedAt": null
     }
@@ -64,7 +68,7 @@ GET /api/v1/admin/partner-submissions?status=PENDING&search=0901&page=0&size=20
 }
 ```
 
-- Lọc `PENDING` trả về **mọi việc đang chờ**: hồ sơ chưa duyệt, và cả đối tác **đã duyệt nhưng có drone mới chờ duyệt**. Dòng thuộc loại thứ hai có `verificationStatus` là `APPROVED` và `pendingDroneCount` lớn hơn 0.
+- Lọc `PENDING` trả về **mọi việc đang chờ**: hồ sơ chưa duyệt, và cả đối tác **đã duyệt nhưng có drone hoặc giấy phép mới chờ duyệt**. Dòng thuộc loại thứ hai có `verificationStatus` là `APPROVED`, kèm `pendingDroneCount` lớn hơn 0 hoặc `hasPendingPaper` là `true`.
 - Danh sách chờ xếp cũ nhất trước, danh sách đã xử lý xếp mới duyệt nhất trước.
 
 ### API 2: Chi tiết
@@ -82,6 +86,7 @@ GET /api/v1/admin/partner-submissions/{partnerId}
   "contactPhone": "0901234567",
   "email": "doibay@example.com",
   "dateOfBirth": "1995-04-20",
+  "dateOfBirthFromIdCard": true,
   "province": "Cần Thơ",
   "addressText": "Ninh Kiều",
   "baseLat": 10.03,
@@ -111,6 +116,9 @@ GET /api/v1/admin/partner-submissions/{partnerId}
     "expired": false,
     "daysUntilExpiry": 1111
   },
+  "flightPermit": null,
+  "licenseUpdate": null,
+  "flightPermitUpdate": null,
   "drones": [
     {
       "version": 0,
@@ -147,6 +155,8 @@ GET /api/v1/admin/partner-submissions/{partnerId}
 - **Có hai loại `version`:** `version` ngoài cùng dùng khi duyệt hồ sơ, `drones[].version` dùng khi duyệt drone đó.
 - `license.storageKey` và `info.registrationDocKey` là khóa ảnh riêng tư, phải qua API 5 để lấy link. `info.imageUrl` là ảnh công khai, dùng trực tiếp.
 - `license` có thể là `null`, `drones` có thể rỗng.
+- `license` là giấy phép điều khiển **đang dùng**, `flightPermit` là giấy phép bay (không bắt buộc). `licenseUpdate`, `flightPermitUpdate` là giấy mới gửi thay giấy đang dùng, `reviewStatus` là `PENDING` hoặc `REJECTED`; `null` khi không có.
+- `dateOfBirthFromIdCard` là `false` khi ngày sinh không khớp hoặc không đọc được từ CCCD: người duyệt phải so với ảnh CCCD.
 - `licenseClass`: `BASIC_UNDER_2KG` (drone dưới 2 kg) hoặc `EQUIPMENT_CONTROL` (mọi drone).
 - `serviceAreaGeojson` là **chuỗi** GeoJSON Polygon/MultiPolygon, cần `JSON.parse` trước khi vẽ bản đồ.
 - `daysUntilExpiry` là `-1` khi không có ngày hết hạn. Dùng `expired` để biết đã hết hạn hay chưa.
@@ -172,7 +182,7 @@ Hai API có cùng nội dung gửi:
 | `version` | Có | API 3 dùng `version` của hồ sơ, API 4 dùng `drones[].version` |
 
 - Phản hồi `200` của cả hai là **toàn bộ chi tiết đối tác** sau khi xử lý, cùng cấu trúc với API 2.
-- Duyệt hồ sơ đối tác sẽ duyệt luôn giấy phép bay, nhưng **không** duyệt drone.
+- Duyệt hồ sơ đối tác sẽ duyệt luôn giấy phép điều khiển và giấy phép bay đang chờ, nhưng **không** duyệt drone. Từ chối hồ sơ thì giấy đã duyệt trước đó vẫn giữ nguyên.
 - Nếu đối tác đang bị tạm ngưng (`operationalStatus` là `SUSPENDED`), duyệt hồ sơ sẽ mở lại hoạt động. Nên cảnh báo trước khi xác nhận.
 - Backend tự ghi `AuditLog` và tạo thông báo.
 
@@ -187,6 +197,19 @@ Hai API có cùng nội dung gửi:
 | 409 | `LICENSE_EXPIRED` | Giấy phép bay hết hạn | Chỉ cho từ chối |
 | 409 | `SERVICE_AREA_MISSING` | Thiếu tọa độ khu vực phục vụ | Chỉ cho từ chối |
 | 409 | `REGISTRATION_EXPIRED` | Giấy đăng ký drone hết hạn (API 4) | Chỉ cho từ chối |
+
+### API 6: Duyệt riêng giấy phép mới
+
+Dùng khi hồ sơ đã `APPROVED` và có giấy phép `PENDING` (`licenseUpdate`, `flightPermitUpdate`, hoặc `flightPermit` nộp lần đầu). Nội dung gửi và phản hồi giống API 3, `version` là của **hồ sơ**.
+
+- Duyệt: giấy mới thay giấy cũ. Phi công đang bị ngưng vì giấy phép điều khiển hết hạn thì tự mở lại; bị quản trị viên khóa thì vẫn khóa.
+- Từ chối: giấy cũ vẫn dùng, phi công nhận được lý do.
+
+| HTTP | `code` | Khi nào | Web nên làm |
+|---|---|---|---|
+| 409 | `PROFILE_REVIEW_REQUIRED` | Hồ sơ đang chờ duyệt hoặc bị từ chối | Tải lại, duyệt cả hồ sơ |
+| 409 | `LICENSE_CLASS_INSUFFICIENT` | Phi công có drone từ 2 kg trở lên, vượt hạng giấy phép mới (API 3 cũng trả lỗi này) | Chỉ cho từ chối |
+| 409 | `SUBMISSION_ALREADY_REVIEWED`, `SUBMISSION_CHANGED`, `LICENSE_EXPIRED` | Như bảng trên | Như bảng trên |
 
 ## 4. Kiểu dữ liệu TypeScript
 
@@ -208,6 +231,7 @@ export interface PartnerSubmissionRow {
   operationalStatus: OperationalStatus;
   droneCount: number;
   pendingDroneCount: number;
+  hasPendingPaper: boolean;
   updatedAt: string;
   reviewedAt: string | null;
 }
@@ -226,6 +250,8 @@ export interface PartnerLicense {
   expired: boolean;
   daysUntilExpiry: number;
 }
+
+export type PartnerFlightPermit = Omit<PartnerLicense, 'licenseClass' | 'issuingAuthority' | 'issuedDate'>;
 
 export interface PartnerDrone {
   id: string;
@@ -261,6 +287,7 @@ export interface PartnerSubmissionDetail {
   contactPhone: string;
   email: string | null;
   dateOfBirth: string | null;
+  dateOfBirthFromIdCard: boolean;
   province: string | null;
   addressText: string | null;
   baseLat: number | null;
@@ -277,6 +304,9 @@ export interface PartnerSubmissionDetail {
   updatedAt: string;
   version: number;
   license: PartnerLicense | null;
+  flightPermit: PartnerFlightPermit | null;
+  licenseUpdate: PartnerLicense | null;
+  flightPermitUpdate: PartnerFlightPermit | null;
   drones: { version: number; info: PartnerDrone }[];
 }
 ```
@@ -295,7 +325,7 @@ Nội dung gửi khi duyệt giống `KycReviewRequest`, danh sách trả về g
 ### Chi tiết
 
 - [ ] Thông tin đối tác, khu vực phục vụ và trạng thái KYC
-- [ ] Giấy phép bay: số, hạng, ngày hết hạn, ảnh phóng to được, cảnh báo khi hết hạn hoặc sắp hết hạn
+- [ ] Giấy phép điều khiển và giấy phép bay, giấy mới đặt cạnh giấy đang dùng: số, hạng, ngày hết hạn, ảnh phóng to được, cảnh báo khi hết hạn hoặc sắp hết hạn
 - [ ] Mục cần đối chiếu: ảnh rõ, tên và số giấy phép khớp, giấy phép còn hạn
 - [ ] Nút Duyệt/Từ chối hồ sơ chỉ hiện khi `verificationStatus` là `PENDING`
 - [ ] Mỗi drone có thông số, ảnh drone, ảnh giấy đăng ký

@@ -956,14 +956,12 @@ class OrderMatchingFlowIntegrationTest {
         PartnerDocumentRepository partnerDocumentRepository() {
             PartnerDocumentRepository repo = mock(PartnerDocumentRepository.class);
             InMemoryStore store = TestContextHolder.store;
-            when(repo.findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(any(), any()))
-                    .thenAnswer(inv -> {
-                        UUID pid = inv.getArgument(0);
-                        PartnerDocumentType type = inv.getArgument(1);
-                        return store.documents.stream()
-                                .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDocumentType() == type)
-                                .max(Comparator.comparing(PartnerDocument::getCreatedAt));
-                    });
+            when(repo.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(any())).thenAnswer(inv -> {
+                UUID pid = inv.getArgument(0);
+                return store.documents.stream()
+                        .filter(d -> d.getPartner().getUserId().equals(pid) && d.getDeletedAt() == null)
+                        .toList();
+            });
             return repo;
         }
 

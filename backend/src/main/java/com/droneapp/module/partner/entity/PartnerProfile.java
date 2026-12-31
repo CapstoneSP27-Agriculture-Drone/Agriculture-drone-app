@@ -1,9 +1,11 @@
+// Phiên bản 0.1 (31/12/2026): ghi lý do tạm ngưng, ngày sinh theo CCCD.
 package com.droneapp.module.partner.entity;
 
 import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.partner.enums.Availability;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerType;
+import com.droneapp.module.partner.enums.SuspensionReason;
 import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.module.partner.enums.WalletStatus;
 import jakarta.persistence.Column;
@@ -123,6 +125,10 @@ public class PartnerProfile {
     @Column(name = "operational_status", nullable = false, length = 20)
     private OperationalStatus operationalStatus = OperationalStatus.ACTIVE;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "suspension_reason", length = 20)
+    private SuspensionReason suspensionReason;
+
     @Column(name = "operational_status_until")
     private Instant operationalStatusUntil;
 
@@ -217,6 +223,7 @@ public class PartnerProfile {
     public void approve(User admin, String note, Instant now) {
         this.verificationStatus = VerificationStatus.APPROVED;
         this.operationalStatus = OperationalStatus.ACTIVE;
+        this.suspensionReason = null;
         this.verificationNote = normalize(note);
         this.verifiedBy = admin;
         this.verifiedAt = now;
@@ -231,16 +238,38 @@ public class PartnerProfile {
         this.updatedAt = now;
     }
 
-    public void suspend(String reason, Instant now) {
+    public void suspend(SuspensionReason cause, String reason, Instant now) {
         this.operationalStatus = OperationalStatus.SUSPENDED;
+        this.suspensionReason = cause;
         if (reason != null && !reason.isBlank()) {
             this.verificationNote = reason.strip();
         }
         this.updatedAt = now;
     }
 
+    /** A new pilot license was approved. A suspension set by an admin stays. */
+    public void resumeAfterLicenseRenewal(Instant now) {
+        if (operationalStatus == OperationalStatus.SUSPENDED && suspensionReason == SuspensionReason.LICENSE_EXPIRED) {
+            this.operationalStatus = OperationalStatus.ACTIVE;
+            this.suspensionReason = null;
+            this.verificationNote = null;
+        }
+        this.updatedAt = now;
+    }
+
+    /** Changes the version, so an admin who opened the profile earlier must reload it before deciding. */
+    public void markDocumentsChanged(Instant now) {
+        this.updatedAt = now;
+    }
+
+    public void updateDateOfBirth(LocalDate dateOfBirth, Instant now) {
+        this.dateOfBirth = dateOfBirth;
+        this.updatedAt = now;
+    }
+
     public void reactivate(String note, Instant now) {
         this.operationalStatus = OperationalStatus.ACTIVE;
+        this.suspensionReason = null;
         if (note != null && !note.isBlank()) {
             this.verificationNote = note.strip();
         }
