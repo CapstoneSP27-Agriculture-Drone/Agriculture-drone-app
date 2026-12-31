@@ -41,6 +41,7 @@ export interface UpdateProfileRequest {
 export interface SubmitKycRequest {
   fullName: string;
   idNumber: string;
+  phone: string;
   idFrontKey: string;
   idBackKey: string;
   selfieKey: string;

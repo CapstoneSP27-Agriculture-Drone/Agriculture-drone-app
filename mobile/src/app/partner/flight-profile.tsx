@@ -43,13 +43,14 @@ import {
   flightProfileSchema,
   type FlightProfileFormValues,
 } from '../../features/partner/schemas';
-import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../features/auth/AuthProvider';
 import { toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
 export default function FlightProfileScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { signOut } = useAuth();
 
   const [uploadingLicense, setUploadingLicense] = useState(false);
   const [uploadingPermit, setUploadingPermit] = useState(false);
@@ -446,11 +447,7 @@ export default function FlightProfileScreen() {
                     CCCD).
                   </Text>
                   <Pressable
-                    onPress={async () => {
-                      await supabase.auth.signOut();
-                      queryClient.clear();
-                      router.replace('/(auth)/login' as never);
-                    }}
+                    onPress={() => void signOut('PARTNER')}
                     style={[styles.uploadBtn, { marginTop: 8, alignSelf: 'flex-start' }]}
                   >
                     <Ionicons name="log-out-outline" size={16} color={UI.color.text} />

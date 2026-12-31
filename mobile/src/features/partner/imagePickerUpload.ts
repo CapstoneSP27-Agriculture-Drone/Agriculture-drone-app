@@ -9,7 +9,10 @@ export interface PickedUploadResult {
   remoteValue: string;
 }
 
-export async function pickBase64Image(source: PickSource): Promise<{ uri: string; base64: string } | null> {
+export async function pickBase64Image(
+  source: PickSource,
+  options?: { frontCamera?: boolean },
+): Promise<{ uri: string; base64: string } | null> {
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -19,6 +22,9 @@ export async function pickBase64Image(source: PickSource): Promise<{ uri: string
       mediaTypes: ['images'],
       quality: 0.72,
       base64: true,
+      cameraType: options?.frontCamera
+        ? ImagePicker.CameraType.front
+        : ImagePicker.CameraType.back,
     });
     if (result.canceled || !result.assets?.[0]?.base64) {
       return null;
@@ -41,8 +47,11 @@ export async function pickBase64Image(source: PickSource): Promise<{ uri: string
   return { uri: result.assets[0].uri, base64: result.assets[0].base64 };
 }
 
-export async function pickAndUploadKycDocument(source: PickSource): Promise<PickedUploadResult | null> {
-  const picked = await pickBase64Image(source);
+export async function pickAndUploadKycDocument(
+  source: PickSource,
+  options?: { frontCamera?: boolean },
+): Promise<PickedUploadResult | null> {
+  const picked = await pickBase64Image(source, options);
   if (!picked) {
     return null;
   }
