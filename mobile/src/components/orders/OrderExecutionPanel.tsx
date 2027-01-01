@@ -11,11 +11,16 @@ import {
 } from 'react-native';
 
 import {
+  acceptOrderExecutionApi,
+  completeMockDepositApi,
   disputeOrderEarlySettlement,
   extractOrderApiError,
   fetchOrderExecution,
+  initiateFinalPaymentApi,
   proposeOrderResumeDate,
+  reportOrderNoShowApi,
   reportOrderProgress,
+  rescheduleOrderExecutionApi,
   respondOrderResumeDate,
   resumeOrderSpraying,
   startOrderSpraying,
@@ -40,6 +45,7 @@ const EXECUTION_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'IN_PROGRESS',
   'PARTIALLY_DONE',
   'PENDING_ACCEPTANCE',
+  'AWAITING_ACCEPTANCE',
   'AWAITING_FINAL_PAYMENT',
   'COMPLETED',
   'DISPUTED',
@@ -64,6 +70,14 @@ export function OrderExecutionPanel({
   const [disputeReason, setDisputeReason] = useState('');
   const [showDisputeForm, setShowDisputeForm] = useState(false);
 
+  const [showRescheduleForm, setShowRescheduleForm] = useState(false);
+  const [rescheduleDateInput, setRescheduleDateInput] = useState('');
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [showNoShowForm, setShowNoShowForm] = useState(false);
+  const [noShowReason, setNoShowReason] = useState('');
+  const [showAcceptRejectForm, setShowAcceptRejectForm] = useState(false);
+  const [acceptRejectReason, setAcceptRejectReason] = useState('');
+
   const enabled = EXECUTION_STATUSES.has(orderStatus);
 
   const execQuery = useQuery({
@@ -84,7 +98,10 @@ export function OrderExecutionPanel({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['order-execution', orderId] }),
       queryClient.invalidateQueries({ queryKey: ['order-detail', orderId] }),
+      queryClient.invalidateQueries({ queryKey: ['orders'] }),
+      queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
       queryClient.invalidateQueries({ queryKey: ['orders-mine'] }),
+      queryClient.invalidateQueries({ queryKey: ['partner-offers'] }),
     ]);
   };
 
@@ -170,6 +187,62 @@ export function OrderExecutionPanel({
     onError: (err) => toast.error('Không thể gửi khiếu nại', extractOrderApiError(err).message),
   });
 
+  const acceptOrderMutation = useMutation({
+    mutationFn: (payload: { accepted: boolean; comment?: string }) =>
+      acceptOrderExecutionApi(orderId, payload.accepted, payload.comment),
+    onSuccess: async (res, vars) => {
+      await refreshAll();
+      setShowAcceptRejectForm(false);
+      setAcceptRejectReason('');
+      if (!vars.accepted) {
+        toast.info('Đã gửi khiếu nại nghiệm thu', 'Quản trị viên sẽ hỗ trợ giải quyết.');
+      } else if (res.status === 'COMPLETED') {
+        toast.success('Nghiệm thu & hoàn tất đơn', 'Đơn hàng đã hoàn thành.');
+      } else {
+        toast.info(
+          'Đã nghiệm thu đơn hàng',
+          `Vui lòng thanh toán phần còn lại (${formatVND(res.bankRemainingDue)}).`,
+        );
+      }
+    },
+    onError: (err) => toast.error('Nghiệm thu thất bại', extractOrderApiError(err).message),
+  });
+
+  const payFinalMutation = useMutation({
+    mutationFn: async () => {
+      const checkout = await initiateFinalPaymentApi(orderId);
+      return completeMockDepositApi(checkout.paymentId);
+    },
+    onSuccess: async () => {
+      await refreshAll();
+      toast.success('Thanh toán thành công', 'Đơn hàng đã hoàn tất thanh toán phần còn lại.');
+    },
+    onError: (err) => toast.error('Thanh toán thất bại', extractOrderApiError(err).message),
+  });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: () => rescheduleOrderExecutionApi(orderId, rescheduleDateInput, rescheduleReason.trim() || null),
+    onSuccess: async () => {
+      await refreshAll();
+      setShowRescheduleForm(false);
+      setRescheduleDateInput('');
+      setRescheduleReason('');
+      toast.success('Đã dời lịch bay', 'Ngày bay mới đã được cập nhật cho cả hai bên.');
+    },
+    onError: (err) => toast.error('Không thể dời lịch bay', extractOrderApiError(err).message),
+  });
+
+  const noShowMutation = useMutation({
+    mutationFn: (reason: string) => reportOrderNoShowApi(orderId, reason),
+    onSuccess: async () => {
+      await refreshAll();
+      setShowNoShowForm(false);
+      setNoShowReason('');
+      toast.success('Đã ghi nhận phi công không đến', 'Tiền cọc đã được hoàn 100% vào ví của bạn.');
+    },
+    onError: (err) => toast.error('Không thể báo không đến', extractOrderApiError(err).message),
+  });
+
   if (!enabled) return null;
 
   const exec = execQuery.data;
@@ -222,19 +295,151 @@ export function OrderExecutionPanel({
         </View>
       ) : null}
 
-      {/* Phi công: SCHEDULED -> Bắt đầu phun */}
-      {isAssignedPartner && orderStatus === 'SCHEDULED' ? (
-        <Pressable
-          disabled={startMutation.isPending}
-          onPress={() => startMutation.mutate()}
-          style={styles.primaryBtn}
-        >
-          {startMutation.isPending ? (
-            <ActivityIndicator color="#FFFFFF" size="small" />
-          ) : (
-            <Text style={styles.primaryBtnText}>Bắt đầu phun</Text>
-          )}
-        </Pressable>
+      {/* SCHEDULED: Phi công bắt đầu phun + Dời lịch / Khách báo phi công không đến (#7) */}
+      {orderStatus === 'SCHEDULED' ? (
+        <View style={styles.stack}>
+          {isAssignedPartner ? (
+            <Pressable
+              disabled={startMutation.isPending}
+              onPress={() => startMutation.mutate()}
+              style={styles.primaryBtn}
+            >
+              {startMutation.isPending ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.primaryBtnText}>Bắt đầu phun</Text>
+              )}
+            </Pressable>
+          ) : null}
+
+          <View style={styles.rowGap}>
+            {(isAssignedPartner || isFarmerOwner) ? (
+              <Pressable
+                onPress={() => setShowRescheduleForm((v) => !v)}
+                style={[styles.outlineBtn, styles.flex]}
+              >
+                <Text style={styles.outlineBtnText}>Dời lịch bay</Text>
+              </Pressable>
+            ) : null}
+            {isFarmerOwner ? (
+              <Pressable
+                onPress={() => setShowNoShowForm((v) => !v)}
+                style={[styles.dangerBtn, styles.flex]}
+              >
+                <Text style={styles.primaryBtnText}>Phi công không đến</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {showRescheduleForm ? (
+            <View style={styles.formBox}>
+              <Text style={styles.label}>Chọn ngày bay mới</Text>
+              <DatePickerField
+                value={rescheduleDateInput}
+                onChange={setRescheduleDateInput}
+                placeholder="Chọn ngày bay mới"
+                minimumDate={new Date()}
+                modalTitle="Ngày bay mới"
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Lý do dời lịch (không bắt buộc)"
+                value={rescheduleReason}
+                onChangeText={setRescheduleReason}
+              />
+              <Pressable
+                disabled={!rescheduleDateInput || rescheduleMutation.isPending}
+                onPress={() => rescheduleMutation.mutate()}
+                style={styles.primaryBtn}
+              >
+                <Text style={styles.primaryBtnText}>Xác nhận dời lịch</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {showNoShowForm ? (
+            <View style={styles.formBox}>
+              <Text style={styles.label}>Lý do báo phi công không đến</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ví dụ: Đã quá giờ hẹn nhưng không liên lạc được phi công"
+                value={noShowReason}
+                onChangeText={setNoShowReason}
+              />
+              <Pressable
+                disabled={!noShowReason.trim() || noShowMutation.isPending}
+                onPress={() => noShowMutation.mutate(noShowReason.trim())}
+                style={styles.dangerBtn}
+              >
+                <Text style={styles.primaryBtnText}>Xác nhận báo không đến & Hoàn cọc</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* #1: Khách hàng nghiệm thu đơn khi PENDING_ACCEPTANCE / AWAITING_ACCEPTANCE */}
+      {isFarmerOwner && (orderStatus === 'PENDING_ACCEPTANCE' || orderStatus === 'AWAITING_ACCEPTANCE') ? (
+        <View style={styles.formBox}>
+          <Text style={styles.label}>
+            Phi công đã báo hoàn thành phun. Vui lòng kiểm tra vườn và nghiệm thu đơn hàng:
+          </Text>
+          <View style={styles.rowGap}>
+            <Pressable
+              disabled={acceptOrderMutation.isPending}
+              onPress={() => acceptOrderMutation.mutate({ accepted: true })}
+              style={[styles.primaryBtn, styles.flex]}
+            >
+              <Text style={styles.primaryBtnText}>Nghiệm thu</Text>
+            </Pressable>
+            <Pressable
+              disabled={acceptOrderMutation.isPending}
+              onPress={() => setShowAcceptRejectForm((v) => !v)}
+              style={[styles.dangerBtn, styles.flex]}
+            >
+              <Text style={styles.primaryBtnText}>Không đồng ý</Text>
+            </Pressable>
+          </View>
+          {showAcceptRejectForm ? (
+            <View style={styles.stack}>
+              <TextInput
+                style={styles.input}
+                placeholder="Nhập lý do chưa đồng ý nghiệm thu..."
+                value={acceptRejectReason}
+                onChangeText={setAcceptRejectReason}
+              />
+              <Pressable
+                disabled={!acceptRejectReason.trim() || acceptOrderMutation.isPending}
+                onPress={() =>
+                  acceptOrderMutation.mutate({ accepted: false, comment: acceptRejectReason.trim() })
+                }
+                style={styles.dangerBtn}
+              >
+                <Text style={styles.primaryBtnText}>Gửi khiếu nại</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* #2: Khách hàng thanh toán phần tiền còn thiếu (AWAITING_FINAL_PAYMENT) */}
+      {isFarmerOwner && orderStatus === 'AWAITING_FINAL_PAYMENT' ? (
+        <View style={styles.formBox}>
+          <Text style={styles.label}>
+            Đơn hàng đang chờ thanh toán phần tiền còn lại để hoàn tất.
+          </Text>
+          <Pressable
+            disabled={payFinalMutation.isPending}
+            onPress={() => payFinalMutation.mutate()}
+            style={styles.primaryBtn}
+          >
+            {payFinalMutation.isPending ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.primaryBtnText}>Thanh toán phần còn thiếu</Text>
+            )}
+          </Pressable>
+        </View>
       ) : null}
 
       {/* Phi công: IN_PROGRESS -> Hoàn thành / Chưa hoàn thành */}
@@ -293,7 +498,8 @@ export function OrderExecutionPanel({
               <Pressable
                 disabled={progressMutation.isPending}
                 onPress={() => {
-                  const area = Number(sprayedAreaInput.trim());
+                  const normalized = sprayedAreaInput.trim().replace(',', '.');
+                  const area = Number(normalized);
                   if (!Number.isFinite(area) || area < 0) {
                     toast.error('Diện tích không hợp lệ', 'Nhập số >= 0 (ha).');
                     return;

@@ -108,13 +108,17 @@ public class PartnerMatchingService {
                 continue;
             }
 
-            BigDecimal bookedArea = orders.sumBookedAreaHaForPartnerOnDate(partner.getUserId(), flightDate);
-            if (bookedArea == null) bookedArea = BigDecimal.ZERO;
+            BigDecimal bookedArea = computeOverlappingBookedArea(partner.getUserId(), flightDate, 1);
             BigDecimal requiredDailyCapacity = bookedArea.add(fieldAreaHa);
             DroneCropType fieldCrop = resolveDroneCropType(field);
 
             List<Drone> validDrones = drones.findApprovedActiveDronesByPartnerUserId(partner.getUserId()).stream()
-                    .filter(d -> isDroneValidForOrder(d, fieldCrop, flightDate, requiredDailyCapacity, dailyHours))
+                    .filter(d -> {
+                        int days = computePlannedDays(d, fieldCrop, fieldAreaHa, dailyHours);
+                        if (days <= 0 || days > 3) return false;
+                        BigDecimal overlapArea = computeOverlappingBookedArea(partner.getUserId(), flightDate, days);
+                        return isDroneValidForOrder(d, fieldCrop, flightDate, overlapArea.add(fieldAreaHa), dailyHours);
+                    })
                     .toList();
             if (validDrones.isEmpty()) {
                 continue;
@@ -185,6 +189,64 @@ public class PartnerMatchingService {
         }
         LocalDate lastSprayDate = flightDate.plusDays(daysNeeded - 1L);
         return !drone.getRegistrationExpiryDate().isBefore(lastSprayDate);
+    }
+
+    /** #13: Tính số ngày bay dự kiến (1..3 ngày) theo năng suất thực tế của từng loại cây. */
+    public int computePlannedDays(Drone drone, DroneCropType fieldCrop,
+                                  BigDecimal areaHa, BigDecimal dailyWorkHours) {
+        if (drone == null || areaHa == null || dailyWorkHours == null
+                || dailyWorkHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return 1;
+        }
+        BigDecimal baseProductivity = drone.getProductivityHaPerHour();
+        if (baseProductivity == null || baseProductivity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 1;
+        }
+        BigDecimal factor = fieldCrop != null ? config.getProductivityFactor(fieldCrop) : BigDecimal.ONE;
+        if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) {
+            factor = BigDecimal.ONE;
+        }
+        BigDecimal cropProductivity = baseProductivity.multiply(factor);
+        if (cropProductivity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 1;
+        }
+        BigDecimal totalHoursNeeded = areaHa.divide(cropProductivity, 4, RoundingMode.CEILING);
+        int days = totalHoursNeeded.divide(dailyWorkHours, 0, RoundingMode.CEILING).intValue();
+        return Math.max(1, days);
+    }
+
+    /**
+     * #13: Tính tổng diện tích đã đặt chồng lấn trong khoảng [startDate, startDate + plannedDays - 1],
+     * tính cả các đơn nhiều ngày (flightDate .. flightDate + plannedDays - 1) và ngày phun tiếp (resumeDate).
+     */
+    public BigDecimal computeOverlappingBookedArea(UUID partnerId, LocalDate startDate, int plannedDays) {
+        if (partnerId == null || startDate == null) {
+            return BigDecimal.ZERO;
+        }
+        LocalDate endDate = startDate.plusDays(Math.max(1, plannedDays) - 1L);
+        List<com.droneapp.module.order.entity.ServiceOrder> activeOrders =
+                orders.findActiveScheduledOrdersForPartner(partnerId);
+        if (activeOrders == null || activeOrders.isEmpty()) {
+            BigDecimal fallback = orders.sumBookedAreaHaForPartnerOnDate(partnerId, startDate);
+            return fallback == null ? BigDecimal.ZERO : fallback;
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (var o : activeOrders) {
+            LocalDate oStart = o.getStatus() == com.droneapp.module.order.enums.OrderStatus.PARTIALLY_DONE
+                    && o.getResumeDate() != null
+                    ? o.getResumeDate()
+                    : o.getFlightDate();
+            if (oStart == null) {
+                continue;
+            }
+            int oDays = Math.max(1, o.getPlannedDays());
+            LocalDate oEnd = oStart.plusDays(oDays - 1L);
+            boolean overlaps = !oEnd.isBefore(startDate) && !oStart.isAfter(endDate);
+            if (overlaps && o.getTotalAreaHa() != null) {
+                total = total.add(o.getTotalAreaHa());
+            }
+        }
+        return total;
     }
 
     /**

@@ -45,6 +45,28 @@ public final class OrderExecutionDtos {
             @NotBlank @Size(max = 1000) String reason
     ) { }
 
+    public record AcceptOrderRequest(
+            boolean accepted,
+            @Size(max = 1000) String comment
+    ) { }
+
+    public record RescheduleOrderRequest(
+            @NotNull LocalDate newFlightDate,
+            @Size(max = 500) String reason
+    ) { }
+
+    public record ReportNoShowRequest(
+            @NotBlank @Size(max = 1000) String reason
+    ) { }
+
+    public record AdminResolveDisputeRequest(
+            @NotNull @DecimalMin("0") BigDecimal finalTotalAmount,
+            @DecimalMin("0") BigDecimal refundToCustomerAmount,
+            boolean recordViolation,
+            @Size(max = 1000) String violationReason,
+            @NotBlank @Size(max = 1000) String resolutionNote
+    ) { }
+
     public record ExecutionLogResponse(
             UUID id,
             UUID droneId,

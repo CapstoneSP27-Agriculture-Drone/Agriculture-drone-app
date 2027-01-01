@@ -17,6 +17,7 @@ import {
 import { Menu, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { fetchMyNotifications } from '../../api/notifications';
 import { fetchMyPartnerProfile } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
 import { AgriColors } from '../../constants/theme';
@@ -78,6 +79,15 @@ export default function ProfileTab() {
     enabled: isAuthenticated,
     retry: false,
   });
+
+  const notificationsQuery = useQuery({
+    queryKey: ['my-notifications'],
+    queryFn: fetchMyNotifications,
+    enabled: isAuthenticated,
+    retry: false,
+  });
+
+  const unreadNotifCount = notificationsQuery.data?.unreadCount ?? 0;
 
   const me = meQuery.data;
   const partner = partnerQuery.data;
@@ -162,6 +172,14 @@ export default function ProfileTab() {
   }, [me?.kycStatus, router]);
 
   const utilityItems: UtilityRowItem[] = [
+    {
+      key: 'notifications',
+      title: 'Thông báo của tôi',
+      icon: 'notifications-outline',
+      hasRedDot: unreadNotifCount > 0,
+      rightText: unreadNotifCount > 0 ? `${unreadNotifCount} mới` : undefined,
+      onPress: () => router.push('/notifications' as never),
+    },
     {
       key: 'team',
       title: 'Nhóm',

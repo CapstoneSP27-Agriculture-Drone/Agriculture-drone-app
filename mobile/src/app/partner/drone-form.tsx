@@ -163,6 +163,8 @@ export default function DroneFormScreen() {
     );
   };
 
+  const parseDec = (v: string) => Number(v.trim().replace(',', '.'));
+
   const hasTechnicalSpecsChanged = (values: DroneFormValues): boolean => {
     const d = droneQuery.data;
     if (!d || d.reviewStatus !== 'APPROVED') return false;
@@ -170,10 +172,10 @@ export default function DroneFormScreen() {
       d.brand.trim() !== values.brand.trim() ||
       d.modelName.trim() !== values.modelName.trim() ||
       d.serialNumber.trim().toLowerCase() !== values.serialNumber.trim().toLowerCase() ||
-      Number(d.maxTakeoffWeightKg ?? 0) !== Number(values.maxTakeoffWeightKg) ||
-      Number(d.tankCapacityL ?? 0) !== Number(values.tankCapacityL) ||
-      Number(d.swathWidthM ?? 0) !== Number(values.swathWidthM) ||
-      Number(d.productivityHaPerHour ?? 0) !== Number(values.productivityHaPerHour)
+      Number(d.maxTakeoffWeightKg ?? 0) !== parseDec(values.maxTakeoffWeightKg) ||
+      Number(d.tankCapacityL ?? 0) !== parseDec(values.tankCapacityL) ||
+      Number(d.swathWidthM ?? 0) !== parseDec(values.swathWidthM) ||
+      Number(d.productivityHaPerHour ?? 0) !== parseDec(values.productivityHaPerHour)
     );
   };
 
@@ -188,10 +190,10 @@ export default function DroneFormScreen() {
         registrationExpiryDate: values.registrationExpiryDate.trim(),
         registrationDocKey: values.registrationDocKey.trim(),
         nickname: values.nickname?.trim() || null,
-        maxTakeoffWeightKg: Number(values.maxTakeoffWeightKg),
-        tankCapacityL: Number(values.tankCapacityL),
-        swathWidthM: Number(values.swathWidthM),
-        productivityHaPerHour: Number(values.productivityHaPerHour),
+        maxTakeoffWeightKg: parseDec(values.maxTakeoffWeightKg),
+        tankCapacityL: parseDec(values.tankCapacityL),
+        swathWidthM: parseDec(values.swathWidthM),
+        productivityHaPerHour: parseDec(values.productivityHaPerHour),
         imageUrl: values.imageUrl.trim(),
         cropTypes,
       };

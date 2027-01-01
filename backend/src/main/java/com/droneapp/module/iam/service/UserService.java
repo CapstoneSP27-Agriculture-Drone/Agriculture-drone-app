@@ -97,6 +97,13 @@ public class UserService {
         if (request.phone() == null) {
             nextPhone = user.getPhone();
         } else if (request.phone().isBlank()) {
+            // #22: Không cho xóa trống số điện thoại nếu tài khoản đã có SĐT
+            if (user.getPhone() != null && !user.getPhone().isBlank()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "PHONE_REQUIRED",
+                        "Số điện thoại là thông tin bắt buộc, không thể xóa trống.");
+            }
             nextPhone = null;
         } else {
             nextPhone = PhoneNumbers.toE164(request.phone().strip());
@@ -164,6 +171,14 @@ public class UserService {
                     "Hồ sơ của bạn đang chờ quản trị viên duyệt thủ công. Vui lòng chờ kết quả."
             );
         }
+        // #18: Chặn người đã xác thực KYC nộp lại để tránh mất trạng thái APPROVED khi sai mặt
+        if (user.isKycApproved()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "KYC_ALREADY_APPROVED",
+                    "Tài khoản của bạn đã được xác thực danh tính, không cần nộp lại KYC."
+            );
+        }
 
         String fullName = request.fullName().strip();
         String idNo = request.idNumber().strip();
@@ -227,12 +242,23 @@ public class UserService {
 
         var actor = new Actor(user.getId(), user.getRole());
 
-        // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt thử khuôn mặt nếu lệch)
-        LocalDate extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
-
-        // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie
-        // Lỗi kỹ thuật tạm thời (429/502/503) sẽ ném ApiException ra ngoài, không trừ lượt thử của user
-        var face = geminiKyc.compareFacesFromStorage(actor, frontKey, selfieKey);
+        // #19: Nếu dịch vụ AI OCR/so mặt lỗi tạm thời (429/502/503) -> không chặn người dùng, chuyển PENDING duyệt tay
+        LocalDate extractedDob;
+        com.droneapp.module.kyc.dto.KycAiDtos.FaceCompareResult face;
+        try {
+            // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt thử khuôn mặt nếu lệch)
+            extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
+            // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie
+            face = geminiKyc.compareFacesFromStorage(actor, frontKey, selfieKey);
+        } catch (ApiException ex) {
+            if (ex.getStatus().is5xxServerError() || ex.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
+                log.warn("kyc.ai temporary-error fallback-pending userId={} code={}", user.getId(), ex.getCode());
+                user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
+                user.markPendingManualReview("Hệ thống đọc CCCD AI tạm thời bận — chuyển Quản trị viên duyệt thủ công.", now);
+                return toResponse(user);
+            }
+            throw ex;
+        }
         log.info("kyc.ai submit-check userId={} isMatch={} similarity={} bothIdCard={} attemptsBefore={}",
                 user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard(), user.getKycFaceAttempts());
 

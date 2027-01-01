@@ -158,8 +158,8 @@ public class PublicRegistrationService {
         String failReason = face.isBothImgIDCard()
                 ? "Cả hai ảnh đều là ảnh thẻ CCCD, vui lòng chụp ảnh chân dung thật."
                 : (face.reason() == null || face.reason().isBlank()
-                        ? "Khuôn mặt trên ảnh chân dung chưa khớp với ảnh CCCD."
-                        : face.reason().strip());
+                ? "Khuôn mặt trên ảnh chân dung chưa khớp với ảnh CCCD."
+                : face.reason().strip());
         int remaining = faceChecks.fail(role, idHash, String.format(Locale.US,
                 "Chuyển duyệt thủ công sau %d lần đối chiếu khuôn mặt chưa khớp (lần cuối %.1f%%): %s",
                 UserService.MAX_FACE_VERIFY_ATTEMPTS, face.similarity(), failReason));
@@ -217,25 +217,32 @@ public class PublicRegistrationService {
         UUID userId = supabaseAdminAuth.createConfirmedEmailUser(
                 email, role, users::existsByIdAndDeletedAtIsNull);
 
-        // 5. Store the 3 private KYC images under kyc/{userId}/...
-        String frontKey = StorageKeys.kycKey(userId, frontImg.mime());
-        String backKey = StorageKeys.kycKey(userId, backImg.mime());
-        String selfieKey = StorageKeys.kycKey(userId, selfieImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, frontKey, frontImg.bytes(), frontImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, backKey, backImg.bytes(), backImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, selfieKey, selfieImg.bytes(), selfieImg.mime());
+        // #20: Nếu bước lưu ảnh hoặc lưu DB lỗi -> tự động xóa user vừa tạo trên Supabase Auth để không để lại rác
+        User user;
+        try {
+            // 5. Store the 3 private KYC images under kyc/{userId}/...
+            String frontKey = StorageKeys.kycKey(userId, frontImg.mime());
+            String backKey = StorageKeys.kycKey(userId, backImg.mime());
+            String selfieKey = StorageKeys.kycKey(userId, selfieImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, frontKey, frontImg.bytes(), frontImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, backKey, backImg.bytes(), backImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, selfieKey, selfieImg.bytes(), selfieImg.mime());
 
-        // 6. Persist User with fixed role and KYC status
-        User user = new User(userId, role, fullName, phone, email, now);
-        user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
-        if (autoApproved) {
-            user.approveKyc(null, reviewNote, now);
-        } else {
-            user.markPendingManualReview(reviewNote, now);
-        }
-        users.save(user);
-        if (faceCheck != null) {
-            faceChecks.delete(faceCheck);
+            // 6. Persist User with fixed role and KYC status
+            user = new User(userId, role, fullName, phone, email, now);
+            user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
+            if (autoApproved) {
+                user.approveKyc(null, reviewNote, now);
+            } else {
+                user.markPendingManualReview(reviewNote, now);
+            }
+            users.save(user);
+            if (faceCheck != null) {
+                faceChecks.delete(faceCheck);
+            }
+        } catch (RuntimeException ex) {
+            supabaseAdminAuth.deleteUserById(userId);
+            throw ex;
         }
 
         if (auditLogs != null) {
@@ -288,10 +295,10 @@ public class PublicRegistrationService {
         boolean usable = check != null
                 && sha256(front.bytes()).equals(check.getFrontHash())
                 && switch (check.getStatus()) {
-                    case PASSED -> sha256(selfie.bytes()).equals(check.getSelfieHash());
-                    case MANUAL_REVIEW -> true; // an admin compares the photos
-                    case RETRY -> false;
-                };
+            case PASSED -> sha256(selfie.bytes()).equals(check.getSelfieHash());
+            case MANUAL_REVIEW -> true; // an admin compares the photos
+            case RETRY -> false;
+        };
         if (!usable) {
             String message = "Vui lòng chụp lại ảnh chân dung để hệ thống đối chiếu trước khi đăng ký.";
             throw new ApiException(HttpStatus.CONFLICT, "FACE_CHECK_REQUIRED", message,

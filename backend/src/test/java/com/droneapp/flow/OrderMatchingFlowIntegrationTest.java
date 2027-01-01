@@ -808,7 +808,7 @@ class OrderMatchingFlowIntegrationTest {
                     return Optional.ofNullable(store.orders.get(inv.getArgument(0)));
                 }
             });
-            when(repo.claimPendingOrder(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+            when(repo.claimPendingOrder(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any()))
                     .thenAnswer(inv -> {
                         synchronized (store.orders) {
                             UUID orderId = inv.getArgument(0);
@@ -822,8 +822,8 @@ class OrderMatchingFlowIntegrationTest {
                                     p, d,
                                     inv.getArgument(3), inv.getArgument(4), inv.getArgument(5),
                                     inv.getArgument(6), inv.getArgument(7), inv.getArgument(8),
-                                    inv.getArgument(9), inv.getArgument(10), inv.getArgument(11),
-                                    inv.getArgument(12));
+                                    inv.getArgument(9), inv.getArgument(11), inv.getArgument(12),
+                                    inv.getArgument(13));
                             return 1;
                         }
                     });

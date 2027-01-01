@@ -436,6 +436,29 @@ public class ServiceOrder {
         this.updatedAt = now;
     }
 
+    public void markAccepted(User acceptedBy, boolean autoAccepted, String comment, OrderStatus nextStatus, Instant now) {
+        this.acceptedBy = acceptedBy;
+        this.acceptedIsAuto = autoAccepted;
+        this.acceptanceComment = comment == null || comment.isBlank() ? null : comment.strip();
+        this.acceptedAt = now;
+        this.status = nextStatus;
+        if (nextStatus == OrderStatus.COMPLETED) {
+            this.completedAt = now;
+        } else if (nextStatus == OrderStatus.AWAITING_FINAL_PAYMENT) {
+            this.finalPaymentDueAt = now;
+        }
+        this.updatedAt = now;
+    }
+
+    public void rescheduleFlightDate(LocalDate newFlightDate, Instant now) {
+        this.flightDate = newFlightDate;
+        this.preferredStartDate = newFlightDate;
+        this.preferredEndDate = newFlightDate;
+        this.resumeDate = null;
+        this.proposedResumeDate = null;
+        this.updatedAt = now;
+    }
+
     public void disputeEarlySettlement(String reason, Instant now) {
         this.status = OrderStatus.DISPUTED;
         this.earlySettlementDisputeNote = reason == null || reason.isBlank() ? null : reason.strip();

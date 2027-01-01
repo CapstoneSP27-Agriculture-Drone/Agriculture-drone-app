@@ -157,6 +157,9 @@ public class GardenService {
 
         String oldBoundary = field.getBoundaryGeojson();
         boolean boundaryChanged = !metrics.normalizedGeoJson().equals(oldBoundary);
+        boolean cropChanged = field.getCropGroup() != request.cropGroup()
+                || !Objects.equals(field.getCropType(), request.cropType().strip());
+        boolean terrainChanged = field.isDifficultTerrain() != request.difficultTerrain();
         GardenReviewStatus oldStatus = field.getReviewStatus();
 
         field.updateGardenDetails(
@@ -187,14 +190,15 @@ public class GardenService {
             photos.saveAll(Objects.requireNonNull(existingPhotos));
         }
 
-        // Quy tắc E4 Luồng 2: Khách sửa ranh hoặc vị trí của vườn đã APPROVED -> quay
-        // về PENDING_REVIEW
-        if (oldStatus == GardenReviewStatus.APPROVED && boundaryChanged) {
-            ensureNotIntersectingNoFlyZone(metrics.vertices(), LocalDate.ofInstant(now, VN_ZONE));
+        // #14: Sửa ranh giới, loại cây hoặc địa hình khó trên vườn đã APPROVED -> phải duyệt lại (PENDING_REVIEW)
+        if (oldStatus == GardenReviewStatus.APPROVED && (boundaryChanged || cropChanged || terrainChanged)) {
+            if (boundaryChanged) {
+                ensureNotIntersectingNoFlyZone(metrics.vertices(), LocalDate.ofInstant(now, VN_ZONE));
+            }
             field.markPendingReview(now);
-            recordUserAudit(user, "GARDEN_REQUEUE_AFTER_BOUNDARY_EDIT", field.getId(),
+            recordUserAudit(user, "GARDEN_REQUEUE_AFTER_CRITICAL_EDIT", field.getId(),
                     oldStatus.name(), GardenReviewStatus.PENDING_REVIEW.name(),
-                    "Khách chỉnh sửa ranh giới vườn đã duyệt", now);
+                    "Khách chỉnh sửa thông tin quan trọng (ranh giới / loại cây / địa hình khó) của vườn đã duyệt", now);
         }
 
         fields.save(field);
@@ -218,6 +222,7 @@ public class GardenService {
         }
 
         List<GeoPolygonMath.Point> vertices = GeoPolygonMath.parsePolygonVertices(json, field.getBoundaryGeojson());
+        // #15: Chỉ đánh dấu inside=true khi ảnh có tọa độ GPS thực và tọa độ đó nằm trong/gần ranh vườn
         boolean hasGps = request.lat() != null && request.lng() != null;
         double resolvedLat = hasGps
                 ? request.lat()
@@ -225,7 +230,7 @@ public class GardenService {
         double resolvedLng = hasGps
                 ? request.lng()
                 : (field.getCentroidLng() != null ? field.getCentroidLng() : vertices.get(0).lng());
-        boolean inside = !hasGps || GeoPolygonMath.isPointInsideOrNearPolygon(resolvedLat, resolvedLng, vertices);
+        boolean inside = hasGps && GeoPolygonMath.isPointInsideOrNearPolygon(resolvedLat, resolvedLng, vertices);
         Instant now = clock.instant();
         Instant takenAt = request.takenAt() != null ? request.takenAt() : now;
 
