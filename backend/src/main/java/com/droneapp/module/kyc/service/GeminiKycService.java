@@ -22,6 +22,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -35,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 
 /**
  * Dịch vụ tích hợp Gemini API (Multimodal, model mặc định gemini-2.5-flash)
@@ -223,13 +227,18 @@ public class GeminiKycService {
         }
 
         String prompt = buildCompareFacesPrompt();
-        List<Map<String, Object>> parts = List.of(
-                Map.of("text", prompt),
-                Map.of("text", "=== ẢNH 1: THẺ CCCD MẶT TRƯỚC (KHUÔN MẶT GỐC) ==="),
-                inlineImagePart(cccdFrontBytes, cccdMimeType),
-                Map.of("text", "=== ẢNH 2: ẢNH CHÂN DUNG SELFIE CẦN ĐỐI CHIẾU ==="),
-                inlineImagePart(selfieBytes, selfieMimeType)
-        );
+        byte[] cccdPortraitCrop = cropCccdPortraitRegion(cccdFrontBytes);
+        List<Map<String, Object>> parts = new ArrayList<>();
+        parts.add(Map.of("text", prompt));
+        parts.add(Map.of("text", "=== ẢNH 1: TOÀN BỘ THẺ CCCD MẶT TRƯỚC ==="));
+        parts.add(inlineImagePart(cccdFrontBytes, cccdMimeType));
+        if (cccdPortraitCrop != null) {
+            parts.add(Map.of("text", "=== ẢNH 1B: CẬN CẢNH KHUÔN MẶT CẮT TỪ THẺ CCCD (SO SÁNH TRỰC TIẾP VỚI ẢNH 2) ==="));
+            parts.add(inlineImagePart(cccdPortraitCrop, "image/jpeg"));
+        }
+        parts.add(Map.of("text", "=== ẢNH 2: ẢNH CHÂN DUNG SELFIE CẦN ĐỐI CHIẾU ==="));
+        parts.add(inlineImagePart(selfieBytes, selfieMimeType));
+
         String rawJson = callGeminiJson(parts, buildFaceCompareResponseSchema());
         try {
             JsonNode node = json.readTree(rawJson);
@@ -237,34 +246,90 @@ public class GeminiKycService {
             double similarity = clampScore(node.path("similarity").asDouble(0.0));
             boolean bothIdCard = node.path("isBothImgIDCard").asBoolean(false);
             boolean samePersonBiology = node.path("sameGenderAndAge").asBoolean(true);
+            double eyeScore = clampScore(node.path("eyeScore").asDouble(similarity));
+            double noseScore = clampScore(node.path("noseScore").asDouble(similarity));
+            double mouthScore = clampScore(node.path("mouthScore").asDouble(similarity));
+            double jawScore = clampScore(node.path("jawFaceShapeScore").asDouble(similarity));
+            double eyebrowScore = clampScore(node.path("eyebrowScore").asDouble(similarity));
             String differences = trimToNull(node.path("majorDifferences").asText(null));
             String reason = trimToNull(node.path("reason").asText(null));
 
-            // Nguyên tắc Zero-False-Accept: chỉ chấp nhận khớp khi không có khác biệt cấu trúc lớn,
-            // cùng giới tính/nhóm tuổi, không phải 2 ảnh thẻ, và độ tương đồng >= 90%
+            double minPartScore = Math.min(eyeScore, Math.min(noseScore,
+                    Math.min(mouthScore, Math.min(jawScore, eyebrowScore))));
+            double avgPartScore = (eyeScore + noseScore + mouthScore + jawScore + eyebrowScore) / 5.0;
+
             boolean hasMajorDiff = differences != null
                     && !differences.equalsIgnoreCase("none")
                     && !differences.equalsIgnoreCase("không có")
                     && !differences.equalsIgnoreCase("không");
+
+            // Nguyên tắc Zero-False-Accept + kiểm từng bộ phận khuôn mặt:
+            // Chỉ cần 1 bộ phận lệch rõ (< 82) hoặc trung bình < 88 hoặc tổng < 90 -> TỪ CHỐI NGAY
             boolean match = rawMatch
                     && !bothIdCard
                     && samePersonBiology
                     && !hasMajorDiff
+                    && minPartScore >= 82.0
+                    && avgPartScore >= 88.0
                     && similarity >= 90.0;
-            if (!match && similarity >= 90.0) {
-                similarity = Math.min(similarity, 65.0);
-            }
+
+            double effectiveSimilarity = match
+                    ? Math.min(similarity, Math.round(avgPartScore * 10.0) / 10.0)
+                    : Math.min(similarity, Math.min(minPartScore, 65.0));
+
+            log.info("gemini.face detail model={} match={} sim={} effSim={} parts[eye={},nose={},mouth={},jaw={},brow={}] minPart={} sameBio={} diff={}",
+                    properties.model(), match, similarity, effectiveSimilarity,
+                    eyeScore, noseScore, mouthScore, jawScore, eyebrowScore,
+                    minPartScore, samePersonBiology, differences);
 
             String finalReason = reason != null
                     ? reason
                     : (hasMajorDiff
                             ? "Phát hiện khác biệt khuôn mặt: " + differences
                             : (match ? "Khuôn mặt khớp với ảnh trên CCCD." : "Khuôn mặt chưa khớp với ảnh trên CCCD."));
-            return new KycAiDtos.FaceCompareResult(match, similarity, bothIdCard, finalReason);
+            if (!match && hasMajorDiff && reason != null && !reason.toLowerCase().contains("khác")) {
+                finalReason = "Khuôn mặt chưa khớp CCCD (" + differences + ").";
+            }
+            return new KycAiDtos.FaceCompareResult(match, effectiveSimilarity, bothIdCard, finalReason);
         } catch (JsonProcessingException ex) {
             log.warn("gemini.face parse failed raw={}", rawJson);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_PARSE_ERROR",
                     "Không thể phân tích kết quả đối chiếu khuôn mặt từ hệ thống.");
+        }
+    }
+
+    /**
+     * Cắt vùng ảnh chân dung bên trái thẻ CCCD Việt Nam (x: 2%-38%, y: 18%-94%)
+     * để AI nhìn rõ cận cảnh khuôn mặt trên CCCD ngang bằng ảnh selfie.
+     */
+    private static byte[] cropCccdPortraitRegion(byte[] cccdBytes) {
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(cccdBytes));
+            if (img == null) {
+                return null;
+            }
+            int w = img.getWidth();
+            int h = img.getHeight();
+            if (w < 200 || h < 120 || w < h) {
+                return null;
+            }
+            int x = Math.max(0, (int) (w * 0.02));
+            int y = Math.max(0, (int) (h * 0.18));
+            int cw = Math.min(w - x, (int) (w * 0.36));
+            int ch = Math.min(h - y, (int) (h * 0.76));
+            if (cw < 60 || ch < 60) {
+                return null;
+            }
+            BufferedImage sub = img.getSubimage(x, y, cw, ch);
+            BufferedImage rgb = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_RGB);
+            var g = rgb.createGraphics();
+            g.drawImage(sub, 0, 0, null);
+            g.dispose();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ImageIO.write(rgb, "jpg", baos);
+            return baos.toByteArray();
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -449,6 +514,11 @@ public class GeminiKycService {
     private static Map<String, Object> buildFaceCompareResponseSchema() {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("sameGenderAndAge", Map.of("type", "BOOLEAN"));
+        props.put("eyeScore", Map.of("type", "NUMBER"));
+        props.put("noseScore", Map.of("type", "NUMBER"));
+        props.put("mouthScore", Map.of("type", "NUMBER"));
+        props.put("jawFaceShapeScore", Map.of("type", "NUMBER"));
+        props.put("eyebrowScore", Map.of("type", "NUMBER"));
         props.put("majorDifferences", Map.of("type", "STRING", "nullable", true));
         props.put("isBothImgIDCard", Map.of("type", "BOOLEAN"));
         props.put("isMatch", Map.of("type", "BOOLEAN"));
@@ -459,7 +529,9 @@ public class GeminiKycService {
         schema.put("type", "OBJECT");
         schema.put("properties", props);
         schema.put("required", List.of(
-                "sameGenderAndAge", "majorDifferences", "isBothImgIDCard", "isMatch", "similarity", "reason"));
+                "sameGenderAndAge", "eyeScore", "noseScore", "mouthScore",
+                "jawFaceShapeScore", "eyebrowScore", "majorDifferences",
+                "isBothImgIDCard", "isMatch", "similarity", "reason"));
         return schema;
     }
 
@@ -502,24 +574,24 @@ public class GeminiKycService {
 
     private static String buildCompareFacesPrompt() {
         return """
-                Bạn là hệ thống thẩm định sinh trắc học khuôn mặt eKYC NGHIÊM NGẶT (chính sách Zero-False-Accept: thà từ chối nhầm còn hơn duyệt nhầm 2 người khác nhau).
-                ẢNH 1 là thẻ CCCD mặt trước. ẢNH 2 là ảnh chân dung selfie của người đang đăng ký.
+                Bạn là chuyên gia giám định pháp y khuôn mặt eKYC CỰC KỲ NGHIÊM NGẶT (chính sách Zero-False-Accept: tuyệt đối KHÔNG ĐƯỢC duyệt nhầm 2 người khác nhau).
+                Bạn nhận được ảnh thẻ CCCD mặt trước (ẢNH 1), ảnh cận cảnh khuôn mặt cắt từ thẻ CCCD (ẢNH 1B, nếu có) và ảnh chân dung selfie (ẢNH 2).
 
-                NGUYÊN TẮC BẮT BUỘC:
-                1. Mặc định giả định ẢNH 1 và ẢNH 2 là HAI NGƯỜI KHÁC NHAU cho đến khi xác minh được sự trùng khớp rõ ràng về cấu trúc sinh trắc học cố định.
-                2. So sánh từng đặc điểm giải phẫu cố định giữa người trên ẢNH 1 và người trên ẢNH 2:
-                   - Giới tính và nhóm tuổi hợp lý (nếu khác giới tính hoặc chênh lệch tuổi bất hợp lý -> sameGenderAndAge = false, isMatch = false, similarity <= 30).
-                   - Hình dáng xương hàm, cằm, gò má và tỷ lệ khuôn mặt.
-                   - Hình dáng mắt, mí mắt, khoảng cách giữa hai mắt và dáng lông mày.
-                   - Hình dáng sống mũi, đầu mũi và cánh mũi.
-                   - Hình dáng môi, nhân trung và tỷ lệ miệng-mũi.
-                3. Nếu phát hiện BẤT KỲ khác biệt cấu trúc cố định nào cho thấy đây có thể là 2 người khác nhau (dù cùng là người Việt Nam, cùng độ tuổi hay cùng giới tính):
-                   - Ghi rõ các điểm khác nhau vào "majorDifferences" bằng tiếng Việt.
-                   - BẮT BUỘC đặt "isMatch": false và "similarity" từ 0 đến 55 (tuyệt đối KHÔNG chấm trên 70 khi nghi ngờ khác người).
-                4. Chỉ đặt "majorDifferences": null, "isMatch": true và "similarity" từ 90 đến 99 khi CHẮC CHẮN ĐÂY LÀ CÙNG MỘT NGƯỜI (cho phép khác biệt nhỏ về ánh sáng, kiểu tóc, góc chụp nhẹ hoặc chụp cách nhau vài năm).
+                QUY TRÌNH BẮT BUỘC:
+                1. Mặc định giả định ẢNH 1/1B và ẢNH 2 là HAI NGƯỜI KHÁC NHAU (ví dụ 2 bạn trẻ Việt Nam khác nhau). Bạn phải CHỦ ĐỘNG TÌM CÁC ĐIỂM KHÁC BIỆT giữa hai khuôn mặt trước khi kết luận.
+                2. Chấm điểm độ giống nhau từ 0 đến 100 cho TỪNG BỘ PHẬN CỐ ĐỊNH riêng biệt (khắt khe, không nương tay):
+                   - "eyeScore": hình dáng mắt, độ to/nhỏ, mí mắt, đuôi mắt, khoảng cách giữa 2 mắt.
+                   - "noseScore": độ cao sống mũi, độ to/rộng cánh mũi, đầu mũi (đây là đặc điểm rất khó thay đổi; nếu 1 người mũi nhỏ/thon còn 1 người mũi to/rộng -> noseScore <= 45).
+                   - "mouthScore": độ dày môi trên/môi dưới, độ rộng khuôn miệng, hình dáng nhân trung.
+                   - "jawFaceShapeScore": dáng mặt (dài/nhọn vs tròn/vuông), độ rộng xương hàm, cằm, gò má.
+                   - "eyebrowScore": dáng chân mày, độ rậm/mỏng, khoảng cách từ chân mày đến mắt.
+                3. Nếu CÓ BẤT KỲ bộ phận cố định nào khác nhau rõ rệt (ví dụ dáng mặt khác, mũi khác, miệng khác hoặc mắt khác):
+                   - Ghi rõ các bộ phận khác nhau vào "majorDifferences" bằng tiếng Việt.
+                   - BẮT BUỘC đặt "isMatch": false và "similarity" <= 55.
+                4. CHỈ đặt "majorDifferences": null, "isMatch": true và "similarity" >= 90 khi TẤT CẢ 5 bộ phận đều khớp rõ ràng (>= 85) và bạn chắc chắn đây là CÙNG MỘT NGƯỜI.
                 5. Chống gian lận:
                    - Nếu CẢ 2 ảnh đều là ảnh thẻ CCCD/CMND hoặc ảnh chụp lại thẻ -> "isBothImgIDCard": true, "isMatch": false, "similarity": 0.
-                   - Nếu ảnh Selfie chụp lại qua màn hình, mờ/lóa, đeo khẩu trang/kính râm che mặt hoặc không thấy rõ khuôn mặt -> "isMatch": false, "similarity" <= 40.
+                   - Nếu ảnh Selfie chụp lại qua màn hình, quá mờ/lóa hoặc che mặt -> "isMatch": false, "similarity" <= 40.
                 6. Trả về DUY NHẤT 1 JSON object khớp schema quy định, không kèm markdown hay văn bản thừa.
                 """;
     }
