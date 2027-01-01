@@ -40,3 +40,4 @@ bin/
 *.log
 http-client.private.env.json
 /.httpRequests/
+models/*.onnx

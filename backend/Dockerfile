@@ -32,12 +32,21 @@ WORKDIR /app
 
 COPY --from=builder /app/target/*.jar app.jar
 
+# Tải sẵn 2 model ONNX (YuNet + SFace) từ OpenCV Zoo để xác thực khuôn mặt cục bộ
+RUN mkdir -p /app/models \
+    && wget -qO /app/models/face_detection_yunet_2023mar.onnx \
+       "https://github.com/opencv/opencv_zoo/raw/refs/heads/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" \
+    && wget -qO /app/models/face_recognition_sface_2021dec.onnx \
+       "https://github.com/opencv/opencv_zoo/raw/refs/heads/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" \
+    && test -s /app/models/face_detection_yunet_2023mar.onnx \
+    && test -s /app/models/face_recognition_sface_2021dec.onnx
+
 # Thư mục dành cho STORAGE_PROVIDER=local (chỉ để dev). Production dùng Supabase Storage.
 RUN mkdir -p .local/uploads .local/private-uploads && chown -R app:app /app
 USER app
 
-# Giới hạn heap theo RAM của container; chết hẳn khi hết bộ nhớ để nền tảng khởi động lại thay vì treo.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+# Giới hạn heap ở 60% RAM để chừa headroom native/off-heap cho ONNX Runtime trên container 512MB.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
 
 # Render tự ghi đè bằng biến môi trường PORT
 EXPOSE 8080

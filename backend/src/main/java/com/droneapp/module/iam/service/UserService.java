@@ -11,6 +11,8 @@ import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.kyc.enums.KycDocType;
+import com.droneapp.module.kyc.service.FaceVerificationService;
+import com.droneapp.module.kyc.service.GeminiFaceVerificationService;
 import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.kyc.service.KycFieldMatcher;
 import com.droneapp.module.partner.entity.PartnerProfile;
@@ -42,7 +44,7 @@ import java.util.UUID;
 @Service
 public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
-    public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 90.0;
+    public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 85.0;
     public static final int MAX_FACE_VERIFY_ATTEMPTS = 3;
     public static final List<KycStatus> LOCKED_ID_NUMBER_STATUSES = List.of(KycStatus.PENDING, KycStatus.APPROVED);
 
@@ -51,22 +53,34 @@ public class UserService {
     private final ObjectStorage storage;
     private final Clock clock;
     private final GeminiKycService geminiKyc;
+    private final FaceVerificationService faceVerification;
     private final AuditLogRepository auditLogs;
 
     public UserService(UserRepository users, PartnerProfileRepository partners,
             ObjectStorage storage, Clock clock) {
-        this(users, partners, storage, clock, null, null);
+        this(users, partners, storage, clock, null, null, null);
+    }
+
+    public UserService(UserRepository users, PartnerProfileRepository partners,
+            ObjectStorage storage, Clock clock,
+            @Nullable GeminiKycService geminiKyc, @Nullable AuditLogRepository auditLogs) {
+        this(users, partners, storage, clock, geminiKyc,
+                geminiKyc != null ? new GeminiFaceVerificationService(geminiKyc) : null,
+                auditLogs);
     }
 
     @Autowired
     public UserService(UserRepository users, PartnerProfileRepository partners,
             ObjectStorage storage, Clock clock,
-            @Nullable GeminiKycService geminiKyc, @Nullable AuditLogRepository auditLogs) {
+            @Nullable GeminiKycService geminiKyc,
+            @Nullable FaceVerificationService faceVerification,
+            @Nullable AuditLogRepository auditLogs) {
         this.users = users;
         this.partners = partners;
         this.storage = storage;
         this.clock = clock;
         this.geminiKyc = geminiKyc;
+        this.faceVerification = faceVerification;
         this.auditLogs = auditLogs;
     }
 
@@ -230,9 +244,10 @@ public class UserService {
 
         user.updatePhone(phone, now);
 
-        // Fallback khi môi trường dev/test chưa cấu hình GEMINI_API_KEY: chuyển thẳng
-        // PENDING chờ Admin duyệt
-        if (geminiKyc == null || !geminiKyc.isConfigured()) {
+        // Fallback khi môi trường dev/test chưa cấu hình mô hình đối chiếu khuôn mặt: chuyển thẳng PENDING chờ Admin duyệt
+        boolean faceReady = faceVerification != null && faceVerification.isConfigured();
+        boolean ocrReady = geminiKyc != null && geminiKyc.isConfigured();
+        if (!faceReady) {
             user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
             user.markPendingManualReview(null, now);
             return toResponse(user);
@@ -240,44 +255,56 @@ public class UserService {
 
         var actor = new Actor(user.getId(), user.getRole());
 
-        // #19: Nếu dịch vụ AI OCR/so mặt lỗi tạm thời (429/502/503) -> không chặn người
+        // #19: Nếu dịch vụ OCR / đối chiếu khuôn mặt lỗi tạm thời (429/502/503) -> không chặn người
         // dùng, chuyển PENDING duyệt tay
-        LocalDate extractedDob;
+        LocalDate extractedDob = null;
         com.droneapp.module.kyc.dto.KycAiDtos.FaceCompareResult face;
         try {
-            // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt
-            // thử khuôn mặt nếu lệch)
-            extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
-            // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie
-            face = geminiKyc.compareFacesFromStorage(actor, frontKey, selfieKey);
+            // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (chỉ chạy khi Gemini được cấu hình)
+            if (ocrReady) {
+                extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
+            }
+            // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie qua FaceVerificationService
+            var frontObj = storage.get(ObjectStorage.Visibility.PRIVATE, frontKey)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CCCD_IMAGE_NOT_FOUND",
+                            "Không tìm thấy ảnh CCCD mặt trước."));
+            var selfieObj = storage.get(ObjectStorage.Visibility.PRIVATE, selfieKey)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SELFIE_IMAGE_NOT_FOUND",
+                            "Không tìm thấy ảnh chân dung Selfie."));
+            face = faceVerification.compareFaces(
+                    frontObj.bytes(), frontObj.contentType(),
+                    selfieObj.bytes(), selfieObj.contentType());
         } catch (ApiException ex) {
             if (ex.getStatus().is5xxServerError() || ex.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
                 log.warn("kyc.ai temporary-error fallback-pending userId={} code={}", user.getId(), ex.getCode());
                 user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
-                user.markPendingManualReview("Hệ thống đọc CCCD AI tạm thời bận — chuyển Quản trị viên duyệt thủ công.",
+                user.markPendingManualReview("Hệ thống kiểm tra CCCD tạm thời bận — chuyển Quản trị viên duyệt thủ công.",
                         now);
                 return toResponse(user);
             }
             throw ex;
         }
-        log.info("kyc.ai submit-check userId={} isMatch={} similarity={} bothIdCard={} attemptsBefore={}",
-                user.getId(), face.isMatch(), face.similarity(), face.isBothImgIDCard(), user.getKycFaceAttempts());
+        double normalizedSimilarity = GeminiKycService.normalizeSimilarity(face.similarity());
+        log.info("kyc.ai submit-check userId={} isMatch={} rawSimilarity={} similarity={} bothIdCard={} threshold={} attemptsBefore={} reason={}",
+                user.getId(), face.isMatch(), face.similarity(), normalizedSimilarity,
+                face.isBothImgIDCard(), AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD,
+                user.getKycFaceAttempts(), face.reason());
 
         user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
 
         if (face.isMatch()
                 && !face.isBothImgIDCard()
-                && face.similarity() >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
+                && normalizedSimilarity >= AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
             String note = String.format(Locale.US,
                     "Hệ thống tự động duyệt (khớp khuôn mặt %.1f%%): %s",
-                    face.similarity(),
+                    normalizedSimilarity,
                     face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
             user.approveKyc(null, note, now);
             recordKycAudit(
                     user,
                     "KYC_AI_AUTO_APPROVED",
                     "{\"kycStatus\":\"CHECKING\"}",
-                    String.format(Locale.US, "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}", face.similarity()),
+                    String.format(Locale.US, "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}", normalizedSimilarity),
                     note,
                     now);
             return toResponse(user);
@@ -290,30 +317,30 @@ public class UserService {
                         : face.reason().strip());
 
         boolean escalated = user.recordFaceVerifyFailure(
-                MAX_FACE_VERIFY_ATTEMPTS, frontKey, selfieKey, face.similarity(), failReason, now);
+                MAX_FACE_VERIFY_ATTEMPTS, frontKey, selfieKey, normalizedSimilarity, failReason, now);
 
         if (escalated) {
             log.info("kyc.ai escalated-manual-review userId={} attempts={} similarity={}",
-                    user.getId(), user.getKycFaceAttempts(), face.similarity());
+                    user.getId(), user.getKycFaceAttempts(), normalizedSimilarity);
             recordKycAudit(
                     user,
                     "KYC_ESCALATED_MANUAL_REVIEW",
                     "{\"kycStatus\":\"RETRY_REQUIRED\"}",
                     String.format(Locale.US,
                             "{\"kycStatus\":\"PENDING\",\"attempts\":%d,\"similarity\":%.1f}",
-                            user.getKycFaceAttempts(), face.similarity()),
+                            user.getKycFaceAttempts(), normalizedSimilarity),
                     user.getKycNote(),
                     now);
         } else {
             log.info("kyc.ai face-retry-required userId={} attempts={}/{} similarity={}",
-                    user.getId(), user.getKycFaceAttempts(), MAX_FACE_VERIFY_ATTEMPTS, face.similarity());
+                    user.getId(), user.getKycFaceAttempts(), MAX_FACE_VERIFY_ATTEMPTS, normalizedSimilarity);
             recordKycAudit(
                     user,
                     "KYC_FACE_VERIFY_FAILED",
                     "{\"kycStatus\":\"RETRY_REQUIRED\"}",
                     String.format(Locale.US,
                             "{\"kycStatus\":\"RETRY_REQUIRED\",\"attempts\":%d,\"similarity\":%.1f}",
-                            user.getKycFaceAttempts(), face.similarity()),
+                            user.getKycFaceAttempts(), normalizedSimilarity),
                     user.getKycNote(),
                     now);
         }

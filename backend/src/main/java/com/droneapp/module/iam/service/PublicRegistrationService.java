@@ -11,6 +11,8 @@ import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.kyc.dto.KycAiDtos;
 import com.droneapp.module.kyc.enums.KycDocType;
+import com.droneapp.module.kyc.service.FaceVerificationService;
+import com.droneapp.module.kyc.service.GeminiFaceVerificationService;
 import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.module.kyc.service.KycFieldMatcher;
 import com.droneapp.shared.exception.ApiException;
@@ -55,10 +57,10 @@ public class PublicRegistrationService {
     private final SupabaseAdminAuthClient supabaseAdminAuth;
     private final RegistrationFaceCheckStore faceChecks;
     private final GeminiKycService geminiKyc;
+    private final FaceVerificationService faceVerification;
     private final AuditLogRepository auditLogs;
     private final Clock clock;
 
-    @Autowired
     public PublicRegistrationService(UserRepository users,
                                      ObjectStorage storage,
                                      SupabaseAdminAuthClient supabaseAdminAuth,
@@ -66,11 +68,26 @@ public class PublicRegistrationService {
                                      @Nullable GeminiKycService geminiKyc,
                                      @Nullable AuditLogRepository auditLogs,
                                      Clock clock) {
+        this(users, storage, supabaseAdminAuth, faceChecks, geminiKyc,
+                geminiKyc != null ? new GeminiFaceVerificationService(geminiKyc) : null,
+                auditLogs, clock);
+    }
+
+    @Autowired
+    public PublicRegistrationService(UserRepository users,
+                                     ObjectStorage storage,
+                                     SupabaseAdminAuthClient supabaseAdminAuth,
+                                     RegistrationFaceCheckStore faceChecks,
+                                     @Nullable GeminiKycService geminiKyc,
+                                     @Nullable FaceVerificationService faceVerification,
+                                     @Nullable AuditLogRepository auditLogs,
+                                     Clock clock) {
         this.users = users;
         this.storage = storage;
         this.supabaseAdminAuth = supabaseAdminAuth;
         this.faceChecks = faceChecks;
         this.geminiKyc = geminiKyc;
+        this.faceVerification = faceVerification;
         this.auditLogs = auditLogs;
         this.clock = clock;
     }
@@ -84,7 +101,7 @@ public class PublicRegistrationService {
         }
         DecodedImage img = decodeBase64Image(request.base64(), "Ảnh CCCD không hợp lệ.");
 
-        if (!aiConfigured()) {
+        if (!ocrConfigured()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "KYC_AI_NOT_CONFIGURED",
                     "Dịch vụ đọc CCCD tự động chưa được cấu hình. Bạn có thể tự nhập thông tin.");
         }
@@ -111,7 +128,7 @@ public class PublicRegistrationService {
         DecodedImage frontImg = decodeBase64Image(request.idFrontBase64(), "Ảnh mặt trước CCCD không hợp lệ.");
         DecodedImage selfieImg = decodeBase64Image(request.selfieBase64(), "Ảnh chân dung xác thực không hợp lệ.");
 
-        if (!aiConfigured()) {
+        if (!faceConfigured()) {
             return faceResponse(FaceCheckStatus.MANUAL_REVIEW, 0);
         }
 
@@ -123,8 +140,8 @@ public class PublicRegistrationService {
                 .map(c -> new CccdFacts(c.getOcrFullName(), c.getOcrDateOfBirth()))
                 .orElse(null);
         if (facts == null) {
-            facts = readFrontCccd(frontImg, fullName, idNo);
-        } else {
+            facts = ocrConfigured() ? readFrontCccd(frontImg, fullName, idNo) : new CccdFacts(null, null);
+        } else if (facts.fullName() != null && !facts.fullName().isBlank()) {
             ensureNameMatches(fullName, facts.fullName());
         }
 
@@ -137,20 +154,22 @@ public class PublicRegistrationService {
 
         KycAiDtos.FaceCompareResult face;
         try {
-            face = geminiKyc.compareFaces(frontImg.bytes(), frontImg.mime(), selfieImg.bytes(), selfieImg.mime());
+            face = faceVerification.compareFaces(frontImg.bytes(), frontImg.mime(), selfieImg.bytes(), selfieImg.mime());
         } catch (RuntimeException ex) {
             faceChecks.refund(role, idHash);
             throw ex;
         }
-        log.info("register.kyc face-check role={} isMatch={} similarity={} bothIdCard={}",
-                role, face.isMatch(), face.similarity(), face.isBothImgIDCard());
+        double normalizedSimilarity = GeminiKycService.normalizeSimilarity(face.similarity());
+        log.info("register.kyc face-check role={} isMatch={} rawSimilarity={} similarity={} bothIdCard={} threshold={} reason={}",
+                role, face.isMatch(), face.similarity(), normalizedSimilarity,
+                face.isBothImgIDCard(), UserService.AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD, face.reason());
 
         if (face.isMatch()
                 && !face.isBothImgIDCard()
-                && face.similarity() >= UserService.AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
+                && normalizedSimilarity >= UserService.AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
             faceChecks.pass(role, idHash, photos, String.format(Locale.US,
                     "Hệ thống tự động duyệt khi đăng ký (khớp khuôn mặt %.1f%%): %s",
-                    face.similarity(),
+                    normalizedSimilarity,
                     face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip()));
             return faceResponse(FaceCheckStatus.PASSED, 0);
         }
@@ -162,7 +181,7 @@ public class PublicRegistrationService {
                 : face.reason().strip());
         int remaining = faceChecks.fail(role, idHash, String.format(Locale.US,
                 "Chuyển duyệt thủ công sau %d lần đối chiếu khuôn mặt chưa khớp (lần cuối %.1f%%): %s",
-                UserService.MAX_FACE_VERIFY_ATTEMPTS, face.similarity(), failReason));
+                UserService.MAX_FACE_VERIFY_ATTEMPTS, normalizedSimilarity, failReason));
         return remaining == 0
                 ? faceResponse(FaceCheckStatus.MANUAL_REVIEW, 0)
                 : new PublicRegistrationDtos.VerifyFaceResponse(FaceCheckStatus.RETRY, remaining, failReason);
@@ -177,7 +196,7 @@ public class PublicRegistrationService {
         String fullName = request.fullName().strip();
         String idNo = normalizeIdNumber(request.idNumber());
 
-        RegistrationFaceCheck faceCheck = aiConfigured()
+        RegistrationFaceCheck faceCheck = faceConfigured()
                 ? faceChecks.lockForRegistration(role, sha256(idNo.getBytes(StandardCharsets.UTF_8))).orElse(null)
                 : null;
 
@@ -205,9 +224,11 @@ public class PublicRegistrationService {
         LocalDate extractedDob = null;
         boolean autoApproved = false;
         String reviewNote = null;
-        if (aiConfigured()) {
+        if (faceConfigured()) {
             requireFaceCheck(faceCheck, frontImg, selfieImg);
-            ensureNameMatches(fullName, faceCheck.getOcrFullName());
+            if (faceCheck.getOcrFullName() != null && !faceCheck.getOcrFullName().isBlank()) {
+                ensureNameMatches(fullName, faceCheck.getOcrFullName());
+            }
             extractedDob = faceCheck.getOcrDateOfBirth();
             autoApproved = faceCheck.getStatus() == FaceCheckStatus.PASSED;
             reviewNote = faceCheck.getNote();
@@ -274,8 +295,12 @@ public class PublicRegistrationService {
         );
     }
 
-    private boolean aiConfigured() {
+    private boolean ocrConfigured() {
         return geminiKyc != null && geminiKyc.isConfigured();
+    }
+
+    private boolean faceConfigured() {
+        return faceVerification != null && faceVerification.isConfigured();
     }
 
     private void ensureCccdNotUsed(String idNo, Role role) {
