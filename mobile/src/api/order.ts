@@ -309,6 +309,13 @@ export async function confirmAndInitDepositApi(orderId: string): Promise<Deposit
   return data;
 }
 
+export async function initiateFinalPaymentApi(orderId: string): Promise<DepositCheckoutResponse> {
+  const { data } = await apiClient.post<DepositCheckoutResponse>(
+    `/orders/${orderId}/final-payment`,
+  );
+  return data;
+}
+
 export async function cancelOrderApi(
   orderId: string,
   payload?: CancelOrderRequest,
@@ -439,6 +446,41 @@ export async function disputeOrderEarlySettlement(
 ): Promise<ExecutionStateResponse> {
   const { data } = await apiClient.post<ExecutionStateResponse>(
     `/orders/${orderId}/execution/dispute-early-settlement`,
+    { reason },
+  );
+  return data;
+}
+
+export async function acceptOrderExecutionApi(
+  orderId: string,
+  accepted: boolean,
+  comment?: string | null,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/accept`,
+    { accepted, comment: comment ?? null },
+  );
+  return data;
+}
+
+export async function rescheduleOrderExecutionApi(
+  orderId: string,
+  newFlightDate: string,
+  reason?: string | null,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/reschedule`,
+    { newFlightDate, reason: reason ?? null },
+  );
+  return data;
+}
+
+export async function reportOrderNoShowApi(
+  orderId: string,
+  reason: string,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/report-no-show`,
     { reason },
   );
   return data;

@@ -72,4 +72,28 @@ public class OrderExecutionController {
             @Valid @RequestBody OrderExecutionDtos.DisputeEarlySettlementRequest request) {
         return execution.disputeEarlySettlement(Actor.of(auth), orderId, request);
     }
+
+    @PostMapping("/accept")
+    public OrderExecutionDtos.ExecutionStateResponse acceptOrder(
+            Authentication auth,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody OrderExecutionDtos.AcceptOrderRequest request) {
+        return execution.acceptOrder(Actor.of(auth), orderId, request);
+    }
+
+    @PostMapping("/reschedule")
+    public OrderExecutionDtos.ExecutionStateResponse rescheduleOrder(
+            Authentication auth,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody OrderExecutionDtos.RescheduleOrderRequest request) {
+        return execution.rescheduleScheduledOrder(Actor.of(auth), orderId, request);
+    }
+
+    @PostMapping("/report-no-show")
+    public OrderExecutionDtos.ExecutionStateResponse reportNoShow(
+            Authentication auth,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody OrderExecutionDtos.ReportNoShowRequest request) {
+        return execution.reportPartnerNoShow(Actor.of(auth), orderId, request);
+    }
 }

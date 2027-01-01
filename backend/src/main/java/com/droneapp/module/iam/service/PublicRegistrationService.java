@@ -141,67 +141,85 @@ public class PublicRegistrationService {
         int priorAttempts = request.faceAttemptCount() == null ? 0 : Math.max(0, request.faceAttemptCount());
 
         // 4. AI Verification BEFORE creating Supabase/DB account (avoids orphan accounts on typo/blurry selfie)
+        // #19: Nếu AI lỗi tạm thời (5xx/429) -> fallback chuyển PENDING duyệt tay, không làm kẹt người dùng
         if (geminiKyc != null && geminiKyc.isConfigured()) {
-            extractedDob = verifyFrontCccdFields(frontImg, fullName, idNo);
+            try {
+                extractedDob = verifyFrontCccdFields(frontImg, fullName, idNo);
 
-            var face = geminiKyc.compareFaces(frontImg.bytes(), frontImg.mime(), selfieImg.bytes(), selfieImg.mime());
-            log.info("register.kyc face-check email={} role={} isMatch={} similarity={} bothIdCard={} priorAttempts={}",
-                    email, role, face.isMatch(), face.similarity(), face.isBothImgIDCard(), priorAttempts);
+                var face = geminiKyc.compareFaces(frontImg.bytes(), frontImg.mime(), selfieImg.bytes(), selfieImg.mime());
+                log.info("register.kyc face-check email={} role={} isMatch={} similarity={} bothIdCard={} priorAttempts={}",
+                        email, role, face.isMatch(), face.similarity(), face.isBothImgIDCard(), priorAttempts);
 
-            if (face.isMatch()
-                    && !face.isBothImgIDCard()
-                    && face.similarity() >= UserService.AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
-                autoApproved = true;
-                reviewNote = String.format(Locale.US,
-                        "Hệ thống tự động duyệt khi đăng ký (khớp khuôn mặt %.1f%%): %s",
-                        face.similarity(),
-                        face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
-            } else {
-                int nextAttempts = priorAttempts + 1;
-                String failReason = face.isBothImgIDCard()
-                        ? "Cả hai ảnh đều là ảnh thẻ CCCD, vui lòng chụp ảnh chân dung thật."
-                        : (face.reason() == null || face.reason().isBlank()
-                                ? "Khuôn mặt trên ảnh chân dung chưa khớp với ảnh CCCD."
-                                : face.reason().strip());
-                if (nextAttempts < UserService.MAX_FACE_VERIFY_ATTEMPTS) {
-                    int remaining = UserService.MAX_FACE_VERIFY_ATTEMPTS - nextAttempts;
-                    throw new ApiException(
-                            HttpStatus.UNPROCESSABLE_ENTITY,
-                            "KYC_FACE_MISMATCH",
-                            failReason,
-                            Map.of(
-                                    "selfieBase64", failReason,
-                                    "remainingAttempts", String.valueOf(remaining)
-                            )
-                    );
+                if (face.isMatch()
+                        && !face.isBothImgIDCard()
+                        && face.similarity() >= UserService.AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD) {
+                    autoApproved = true;
+                    reviewNote = String.format(Locale.US,
+                            "Hệ thống tự động duyệt khi đăng ký (khớp khuôn mặt %.1f%%): %s",
+                            face.similarity(),
+                            face.reason() == null ? "Khuôn mặt trùng khớp CCCD." : face.reason().strip());
+                } else {
+                    int nextAttempts = priorAttempts + 1;
+                    String failReason = face.isBothImgIDCard()
+                            ? "Cả hai ảnh đều là ảnh thẻ CCCD, vui lòng chụp ảnh chân dung thật."
+                            : (face.reason() == null || face.reason().isBlank()
+                                    ? "Khuôn mặt trên ảnh chân dung chưa khớp với ảnh CCCD."
+                                    : face.reason().strip());
+                    if (nextAttempts < UserService.MAX_FACE_VERIFY_ATTEMPTS) {
+                        int remaining = UserService.MAX_FACE_VERIFY_ATTEMPTS - nextAttempts;
+                        throw new ApiException(
+                                HttpStatus.UNPROCESSABLE_ENTITY,
+                                "KYC_FACE_MISMATCH",
+                                failReason,
+                                Map.of(
+                                        "selfieBase64", failReason,
+                                        "remainingAttempts", String.valueOf(remaining)
+                                )
+                        );
+                    }
+                    // Exhausted 3 attempts -> create account with PENDING manual review
+                    reviewNote = String.format(Locale.US,
+                            "Chuyển duyệt thủ công sau %d lần đối chiếu khuôn mặt chưa khớp (%.1f%%): %s",
+                            nextAttempts, face.similarity(), failReason);
                 }
-                // Exhausted 3 attempts -> create account with PENDING manual review
-                reviewNote = String.format(Locale.US,
-                        "Chuyển duyệt thủ công sau %d lần đối chiếu khuôn mặt chưa khớp (%.1f%%): %s",
-                        nextAttempts, face.similarity(), failReason);
+            } catch (ApiException ex) {
+                if (ex.getStatus().is5xxServerError() || ex.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
+                    log.warn("register.kyc ai-temporary-error fallback-pending email={} code={}", email, ex.getCode());
+                    autoApproved = false;
+                    reviewNote = "Hệ thống đọc CCCD AI tạm thời bận — chuyển Quản trị viên duyệt thủ công.";
+                } else {
+                    throw ex;
+                }
             }
         }
 
         // 5. Create confirmed user in Supabase Auth (no OTP needed at signup)
         UUID userId = supabaseAdminAuth.createConfirmedEmailUser(email, role);
 
-        // 6. Store the 3 private KYC images under kyc/{userId}/...
-        String frontKey = StorageKeys.kycKey(userId, frontImg.mime());
-        String backKey = StorageKeys.kycKey(userId, backImg.mime());
-        String selfieKey = StorageKeys.kycKey(userId, selfieImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, frontKey, frontImg.bytes(), frontImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, backKey, backImg.bytes(), backImg.mime());
-        storage.put(ObjectStorage.Visibility.PRIVATE, selfieKey, selfieImg.bytes(), selfieImg.mime());
+        // #20: Nếu bước lưu ảnh hoặc lưu DB lỗi -> tự động xóa user vừa tạo trên Supabase Auth để không để lại rác
+        User user;
+        try {
+            // 6. Store the 3 private KYC images under kyc/{userId}/...
+            String frontKey = StorageKeys.kycKey(userId, frontImg.mime());
+            String backKey = StorageKeys.kycKey(userId, backImg.mime());
+            String selfieKey = StorageKeys.kycKey(userId, selfieImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, frontKey, frontImg.bytes(), frontImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, backKey, backImg.bytes(), backImg.mime());
+            storage.put(ObjectStorage.Visibility.PRIVATE, selfieKey, selfieImg.bytes(), selfieImg.mime());
 
-        // 7. Persist User with fixed role and KYC status
-        User user = new User(userId, role, email, null, fullName, now);
-        user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
-        if (autoApproved) {
-            user.approveKyc(null, reviewNote, now);
-        } else {
-            user.markPendingManualReview(reviewNote, now);
+            // 7. Persist User with fixed role and KYC status
+            user = new User(userId, role, email, null, fullName, now);
+            user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, extractedDob, now);
+            if (autoApproved) {
+                user.approveKyc(null, reviewNote, now);
+            } else {
+                user.markPendingManualReview(reviewNote, now);
+            }
+            users.save(user);
+        } catch (RuntimeException ex) {
+            supabaseAdminAuth.deleteUserById(userId);
+            throw ex;
         }
-        users.save(user);
 
         if (auditLogs != null) {
             auditLogs.save(new AuditLog(

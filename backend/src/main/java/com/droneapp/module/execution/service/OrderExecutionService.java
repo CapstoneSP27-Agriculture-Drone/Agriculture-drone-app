@@ -17,6 +17,8 @@ import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.NotificationDispatchService;
 import com.droneapp.module.iam.service.UserService;
 import com.droneapp.module.order.entity.ServiceOrder;
+import com.droneapp.module.order.enums.CancelReason;
+import com.droneapp.module.order.enums.CancellationSource;
 import com.droneapp.module.order.enums.OrderStatus;
 import com.droneapp.module.order.repository.ServiceOrderRepository;
 import com.droneapp.module.order.service.PartnerMatchingService;
@@ -128,6 +130,27 @@ public class OrderExecutionService {
                     "Chỉ đơn ở trạng thái Đã lên lịch (SCHEDULED) mới được bấm Bắt đầu phun.");
         }
         Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+
+        // #12: Không cho bấm Bắt đầu phun trước ngày hẹn bay
+        if (order.getFlightDate() != null && today.isBefore(order.getFlightDate())) {
+            throw new ApiException(HttpStatus.CONFLICT, "TOO_EARLY_TO_START",
+                    "Chưa đến ngày hẹn bay (" + order.getFlightDate() + "), không thể bắt đầu phun trước ngày hẹn.");
+        }
+        // #12: Kiểm tra giấy phép điều khiển & giấy đăng ký drone còn hiệu lực vào ngày bắt đầu phun
+        if (order.getPartner() != null && !matching.hasValidLicenseOnDate(order.getPartner().getUserId(), today)) {
+            throw new ApiException(HttpStatus.CONFLICT, "LICENSE_EXPIRED",
+                    "Giấy phép điều khiển drone của bạn đã hết hiệu lực, không thể bắt đầu phun.");
+        }
+        Drone drone = order.getDrone();
+        if (drone != null && (drone.getReviewStatus() != com.droneapp.module.partner.enums.VerificationStatus.APPROVED
+                || drone.getStatus() != com.droneapp.module.partner.enums.DroneStatus.ACTIVE
+                || drone.getRegistrationExpiryDate() == null
+                || drone.getRegistrationExpiryDate().isBefore(today))) {
+            throw new ApiException(HttpStatus.CONFLICT, "DRONE_REGISTRATION_EXPIRED",
+                    "Giấy đăng ký của máy bay đã hết hạn hoặc máy bay không còn ở trạng thái hoạt động.");
+        }
+
         order.startSpraying(now);
         orders.save(order);
 
@@ -589,6 +612,325 @@ public class OrderExecutionService {
                 "{\"earlySettlementTotal\":" + order.getEarlySettlementTotal() + "}",
                 "{\"status\":\"DISPUTED\"}", req.reason(), now);
         return toStateResponse(order, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null);
+    }
+
+    /** #1: Khách hàng nghiệm thu đơn sau khi phi công hoàn thành phun (PENDING_ACCEPTANCE / AWAITING_ACCEPTANCE). */
+    @Transactional
+    public OrderExecutionDtos.ExecutionStateResponse acceptOrder(Actor actor, UUID orderId,
+                                                                 OrderExecutionDtos.AcceptOrderRequest req) {
+        ServiceOrder order = orders.lockById(Objects.requireNonNull(orderId))
+                .orElseThrow(OrderExecutionService::orderNotFound);
+        if (!order.getFarmer().getId().equals(actor.userId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không phải chủ đơn hàng này.");
+        }
+        if (order.getStatus() != OrderStatus.PENDING_ACCEPTANCE
+                && order.getStatus() != OrderStatus.AWAITING_ACCEPTANCE) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATE",
+                    "Chỉ đơn ở trạng thái Chờ nghiệm thu mới có thể nghiệm thu.");
+        }
+
+        Instant now = clock.instant();
+        if (!req.accepted()) {
+            String reason = (req.comment() == null || req.comment().isBlank())
+                    ? "Khách hàng không đồng ý nghiệm thu đơn hàng."
+                    : req.comment().strip();
+            order.disputeEarlySettlement(reason, now);
+            orders.save(order);
+            recordAudit(order.getFarmer(), ActorType.FARMER, "ORDER_ACCEPTANCE_DISPUTED", order.getId(),
+                    "{\"status\":\"PENDING_ACCEPTANCE\"}", "{\"status\":\"DISPUTED\"}", reason, now);
+            if (order.getPartner() != null) {
+                notifier.notifyUser(order.getPartner().getUser(), "ORDER_DISPUTED",
+                        "Đơn " + order.getOrderCode() + " có khiếu nại nghiệm thu",
+                        "Khách hàng chưa đồng ý nghiệm thu: " + reason + ". Quản trị viên sẽ hỗ trợ giải quyết.",
+                        "SERVICE_ORDER", order.getId(), now);
+            }
+            return toStateResponse(order, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null);
+        }
+
+        BigDecimal total = order.getQuotedTotal() != null ? order.getQuotedTotal() : BigDecimal.ZERO;
+        BigDecimal deposit = order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO;
+        BigDecimal finalDue = total.subtract(deposit).max(BigDecimal.ZERO);
+
+        User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+        BigDecimal walletDeducted = BigDecimal.ZERO;
+        BigDecimal bankRemaining = BigDecimal.ZERO;
+        String checkoutUrl = null;
+        OrderStatus nextStatus;
+
+        if (finalDue.compareTo(BigDecimal.ZERO) > 0) {
+            walletDeducted = farmer.debitWalletUpTo(finalDue, now);
+            users.save(farmer);
+            bankRemaining = finalDue.subtract(walletDeducted);
+            if (bankRemaining.compareTo(BigDecimal.ZERO) == 0) {
+                nextStatus = OrderStatus.COMPLETED;
+                payments.save(new Payment(order, farmer, PaymentType.FINAL, walletDeducted, "WALLET",
+                        PaymentStatus.PAID, "Thanh toán phần còn lại sau nghiệm thu từ ví", now));
+            } else {
+                nextStatus = OrderStatus.AWAITING_FINAL_PAYMENT;
+                String provider = paymentGateway != null ? paymentGateway.providerName() : "MOCK_BANK";
+                Payment bankPayment = new Payment(order, farmer, PaymentType.FINAL, bankRemaining, provider,
+                        PaymentStatus.PENDING, "Thanh toán phần còn lại sau nghiệm thu", now);
+                if (paymentGateway != null) {
+                    var init = paymentGateway.createDepositCheckout(bankPayment, order);
+                    checkoutUrl = init.checkoutUrl();
+                    bankPayment.attachCheckout(init.gatewayRef(), init.checkoutUrl(), now);
+                }
+                payments.save(bankPayment);
+            }
+        } else {
+            nextStatus = OrderStatus.COMPLETED;
+        }
+
+        order.markAccepted(farmer, false, req.comment(), nextStatus, now);
+        orders.save(order);
+
+        BigDecimal commissionRate = config.getDecimal("COMMISSION_RATE");
+        BigDecimal commission = total.multiply(commissionRate).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal partnerEarning = total.subtract(commission).max(BigDecimal.ZERO);
+        if (order.getPartner() != null) {
+            PartnerEarningStatus earningStatus = nextStatus == OrderStatus.COMPLETED
+                    ? PartnerEarningStatus.RELEASED
+                    : PartnerEarningStatus.HELD;
+            earnings.save(new PartnerEarning(
+                    order, order.getPartner(), total, commission, partnerEarning,
+                    earningStatus, "Thu nhập hoàn thành đơn " + order.getOrderCode(), now));
+        }
+
+        recordAudit(farmer, ActorType.FARMER, "ORDER_ACCEPTED", order.getId(),
+                "{\"status\":\"PENDING_ACCEPTANCE\"}",
+                "{\"status\":\"" + nextStatus.name() + "\",\"bankRemaining\":" + bankRemaining + "}",
+                req.comment(), now);
+        if (order.getPartner() != null) {
+            notifier.notifyUser(order.getPartner().getUser(), "ORDER_ACCEPTED",
+                    "Khách hàng đã nghiệm thu đơn " + order.getOrderCode(),
+                    nextStatus == OrderStatus.COMPLETED
+                            ? "Đơn hàng đã hoàn tất và giải ngân thu nhập cho bạn."
+                            : "Khách đã nghiệm thu và đang thanh toán phần còn lại (" + bankRemaining + " VND).",
+                    "SERVICE_ORDER", order.getId(), now);
+        }
+
+        return toStateResponse(order, walletDeducted, bankRemaining, BigDecimal.ZERO,
+                commission, partnerEarning, checkoutUrl);
+    }
+
+    /** #3: Admin xử lý đơn đang khiếu nại (DISPUTED -> COMPLETED hoặc AWAITING_FINAL_PAYMENT). */
+    @Transactional
+    public OrderExecutionDtos.ExecutionStateResponse resolveDisputeByAdmin(Actor adminActor, UUID orderId,
+                                                                           OrderExecutionDtos.AdminResolveDisputeRequest req,
+                                                                           String ipAddress) {
+        User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
+        ServiceOrder order = orders.lockById(Objects.requireNonNull(orderId))
+                .orElseThrow(OrderExecutionService::orderNotFound);
+        if (order.getStatus() != OrderStatus.DISPUTED) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATE",
+                    "Chỉ đơn ở trạng thái Khiếu nại (DISPUTED) mới được xử lý tranh chấp.");
+        }
+
+        Instant now = clock.instant();
+        if (req.recordViolation() && order.getPartner() != null) {
+            if (req.violationReason() == null || req.violationReason().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "VIOLATION_REASON_REQUIRED",
+                        "Bắt buộc nhập lý do khi ghi vi phạm cho phi công.");
+            }
+            PartnerProfile partner = partners.lockById(order.getPartner().getUserId()).orElse(order.getPartner());
+            violations.save(new PartnerViolation(partner, order, admin, req.violationReason(), now));
+            long recentViolations = violations.countByPartnerUserIdAndCreatedAtAfter(
+                    partner.getUserId(), now.minusSeconds(90L * 24 * 3600));
+            partner.recordViolation(recentViolations, now);
+            partners.save(partner);
+        }
+
+        BigDecimal deposit = order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO;
+        BigDecimal finalTotal = req.finalTotalAmount().setScale(0, RoundingMode.HALF_UP);
+        BigDecimal explicitRefund = req.refundToCustomerAmount() == null
+                ? BigDecimal.ZERO
+                : req.refundToCustomerAmount().setScale(0, RoundingMode.HALF_UP);
+        BigDecimal finalDue = finalTotal.subtract(deposit);
+
+        User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+        BigDecimal walletDeducted = BigDecimal.ZERO;
+        BigDecimal bankRemaining = BigDecimal.ZERO;
+        BigDecimal refundedToWallet = BigDecimal.ZERO;
+        String checkoutUrl = null;
+        OrderStatus nextStatus;
+
+        if (finalDue.compareTo(BigDecimal.ZERO) > 0) {
+            walletDeducted = farmer.debitWalletUpTo(finalDue, now);
+            users.save(farmer);
+            bankRemaining = finalDue.subtract(walletDeducted);
+            if (bankRemaining.compareTo(BigDecimal.ZERO) == 0) {
+                nextStatus = OrderStatus.COMPLETED;
+                payments.save(new Payment(order, farmer, PaymentType.FINAL, walletDeducted, "WALLET",
+                        PaymentStatus.PAID, "Thanh toán giải quyết khiếu nại từ ví", now));
+            } else {
+                nextStatus = OrderStatus.AWAITING_FINAL_PAYMENT;
+                String provider = paymentGateway != null ? paymentGateway.providerName() : "MOCK_BANK";
+                Payment bankPayment = new Payment(order, farmer, PaymentType.FINAL, bankRemaining, provider,
+                        PaymentStatus.PENDING, "Thanh toán phần còn thiếu sau giải quyết khiếu nại", now);
+                if (paymentGateway != null) {
+                    var init = paymentGateway.createDepositCheckout(bankPayment, order);
+                    checkoutUrl = init.checkoutUrl();
+                    bankPayment.attachCheckout(init.gatewayRef(), init.checkoutUrl(), now);
+                }
+                payments.save(bankPayment);
+            }
+        } else {
+            nextStatus = OrderStatus.COMPLETED;
+            refundedToWallet = finalDue.abs().max(explicitRefund);
+            if (refundedToWallet.compareTo(BigDecimal.ZERO) > 0) {
+                farmer.creditWallet(refundedToWallet, now);
+                users.save(farmer);
+                payments.save(Payment.completedRefund(order, farmer, refundedToWallet, "WALLET",
+                        "REF-DISPUTE-" + order.getOrderCode(), "Hoàn tiền vào ví sau giải quyết khiếu nại", now));
+            }
+        }
+
+        BigDecimal commissionRate = config.getDecimal("COMMISSION_RATE");
+        BigDecimal netBase = finalTotal.subtract(explicitRefund).max(BigDecimal.ZERO);
+        BigDecimal commission = netBase.multiply(commissionRate).setScale(0, RoundingMode.HALF_UP);
+        BigDecimal partnerEarning = netBase.subtract(commission).max(BigDecimal.ZERO);
+
+        order.applyEarlySettlement(order.getSprayedAreaHa(), finalTotal, finalDue, nextStatus, now);
+        orders.save(order);
+
+        if (order.getPartner() != null) {
+            PartnerEarningStatus earningStatus = nextStatus == OrderStatus.COMPLETED
+                    ? PartnerEarningStatus.RELEASED
+                    : PartnerEarningStatus.HELD;
+            earnings.save(new PartnerEarning(
+                    order, order.getPartner(), finalTotal, commission, partnerEarning,
+                    earningStatus, "Giải quyết khiếu nại: " + req.resolutionNote(), now));
+        }
+
+        auditLogs.save(new AuditLog(
+                admin, ActorType.ADMIN, "ORDER_DISPUTE_RESOLVED", "SERVICE_ORDER", order.getId(),
+                "{\"status\":\"DISPUTED\"}",
+                "{\"status\":\"" + nextStatus.name() + "\",\"finalTotal\":" + finalTotal + "}",
+                req.resolutionNote(), ipAddress, now));
+        notifier.notifyUser(farmer, "ORDER_DISPUTE_RESOLVED",
+                "Khiếu nại đơn " + order.getOrderCode() + " đã được giải quyết",
+                req.resolutionNote(), "SERVICE_ORDER", order.getId(), now);
+        if (order.getPartner() != null) {
+            notifier.notifyUser(order.getPartner().getUser(), "ORDER_DISPUTE_RESOLVED",
+                    "Khiếu nại đơn " + order.getOrderCode() + " đã được giải quyết",
+                    req.resolutionNote(), "SERVICE_ORDER", order.getId(), now);
+        }
+
+        return toStateResponse(order, walletDeducted, bankRemaining, refundedToWallet,
+                commission, partnerEarning, checkoutUrl);
+    }
+
+    /** #7: Dời lịch bay cho đơn đang SCHEDULED (sau khi phun 0 ha hoặc hai bên đổi ngày). */
+    @Transactional
+    public OrderExecutionDtos.ExecutionStateResponse rescheduleScheduledOrder(Actor actor, UUID orderId,
+                                                                              OrderExecutionDtos.RescheduleOrderRequest req) {
+        ServiceOrder order = orders.lockById(Objects.requireNonNull(orderId))
+                .orElseThrow(OrderExecutionService::orderNotFound);
+        assertOrderParticipantOrAdmin(actor, order);
+        if (order.getStatus() != OrderStatus.SCHEDULED) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATE",
+                    "Chỉ đơn ở trạng thái Đã lên lịch (SCHEDULED) mới có thể dời ngày bay.");
+        }
+
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+        LocalDate newDate = req.newFlightDate();
+        if (!newDate.isAfter(today)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FLIGHT_DATE",
+                    "Ngày bay mới phải sau ngày hôm nay.");
+        }
+        Field field = order.getField();
+        if (field != null && field.getCentroidLat() != null && field.getCentroidLng() != null
+                && isPointInActiveNoFlyZone(newDate, field.getCentroidLat(), field.getCentroidLng())) {
+            throw new ApiException(HttpStatus.CONFLICT, "NO_FLY_ON_DATE",
+                    "Vườn nằm trong vùng cấm bay vào ngày " + newDate + ". Vui lòng chọn ngày khác.");
+        }
+        if (order.getPartner() != null && !matching.hasValidLicenseOnDate(order.getPartner().getUserId(), newDate)) {
+            throw new ApiException(HttpStatus.CONFLICT, "LICENSE_EXPIRED",
+                    "Giấy phép điều khiển của phi công hết hiệu lực vào ngày " + newDate + ".");
+        }
+
+        LocalDate oldDate = order.getFlightDate();
+        order.rescheduleFlightDate(newDate, now);
+        orders.save(order);
+
+        recordAudit(null, actor.role() == Role.ADMIN ? ActorType.ADMIN : ActorType.SYSTEM,
+                "ORDER_RESCHEDULED", order.getId(),
+                "{\"flightDate\":\"" + oldDate + "\"}",
+                "{\"flightDate\":\"" + newDate + "\"}",
+                req.reason(), now);
+        notifier.notifyUser(order.getFarmer(), "ORDER_RESCHEDULED",
+                "Đơn " + order.getOrderCode() + " đã dời lịch bay",
+                "Ngày bay mới: " + newDate + (req.reason() != null ? " • " + req.reason() : ""),
+                "SERVICE_ORDER", order.getId(), now);
+        if (order.getPartner() != null) {
+            notifier.notifyUser(order.getPartner().getUser(), "ORDER_RESCHEDULED",
+                    "Đơn " + order.getOrderCode() + " đã dời lịch bay",
+                    "Ngày bay mới: " + newDate, "SERVICE_ORDER", order.getId(), now);
+        }
+        return toStateResponse(order, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null);
+    }
+
+    /** #7: Báo phi công không đến (NO_SHOW) cho đơn SCHEDULED -> hoàn 100% cọc vào ví khách + ghi vi phạm phi công. */
+    @Transactional
+    public OrderExecutionDtos.ExecutionStateResponse reportPartnerNoShow(Actor actor, UUID orderId,
+                                                                         OrderExecutionDtos.ReportNoShowRequest req) {
+        ServiceOrder order = orders.lockById(Objects.requireNonNull(orderId))
+                .orElseThrow(OrderExecutionService::orderNotFound);
+        boolean isFarmer = order.getFarmer().getId().equals(actor.userId());
+        if (!isFarmer && actor.role() != Role.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Chỉ khách hàng hoặc quản trị viên mới có thể báo phi công không đến.");
+        }
+        if (order.getStatus() != OrderStatus.SCHEDULED) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATE",
+                    "Chỉ đơn ở trạng thái Đã lên lịch (SCHEDULED) mới có thể báo phi công không đến.");
+        }
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, PartnerService.VN_ZONE);
+        if (order.getFlightDate() != null && today.isBefore(order.getFlightDate())) {
+            throw new ApiException(HttpStatus.CONFLICT, "TOO_EARLY_FOR_NO_SHOW",
+                    "Chưa đến ngày hẹn bay (" + order.getFlightDate() + "), chưa thể báo phi công không đến.");
+        }
+
+        User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+        BigDecimal deposit = order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO;
+        if (deposit.compareTo(BigDecimal.ZERO) > 0) {
+            farmer.creditWallet(deposit, now);
+            users.save(farmer);
+            payments.save(Payment.completedRefund(order, farmer, deposit, "WALLET",
+                    "REF-NOSHOW-" + order.getOrderCode(),
+                    "Hoàn 100% tiền cọc vào ví do phi công không đến: " + req.reason(), now));
+        }
+
+        if (order.getPartner() != null) {
+            PartnerProfile partner = partners.lockById(order.getPartner().getUserId()).orElse(order.getPartner());
+            violations.save(new PartnerViolation(partner, order, farmer, "Phi công không đến (No-show): " + req.reason(), now));
+            long recentViolations = violations.countByPartnerUserIdAndCreatedAtAfter(
+                    partner.getUserId(), now.minusSeconds(90L * 24 * 3600));
+            partner.recordViolation(recentViolations, now);
+            partners.save(partner);
+        }
+
+        order.cancel(CancellationSource.PARTNER, farmer, CancelReason.PARTNER_CANCEL,
+                "Phi công không đến: " + req.reason(), now);
+        orders.save(order);
+
+        recordAudit(farmer, isFarmer ? ActorType.FARMER : ActorType.ADMIN,
+                "ORDER_PARTNER_NO_SHOW", order.getId(),
+                "{\"status\":\"SCHEDULED\"}", "{\"status\":\"CANCELLED\"}", req.reason(), now);
+        notifier.notifyUser(farmer, "ORDER_PARTNER_NO_SHOW",
+                "Đã hoàn cọc đơn " + order.getOrderCode(),
+                "Đã hoàn 100% tiền cọc (" + deposit + " VND) vào ví của bạn do phi công không đến.",
+                "SERVICE_ORDER", order.getId(), now);
+        if (order.getPartner() != null) {
+            notifier.notifyUser(order.getPartner().getUser(), "ORDER_PARTNER_NO_SHOW",
+                    "Ghi nhận vi phạm không đến đơn " + order.getOrderCode(),
+                    "Đơn hàng đã bị hủy do không đến thực hiện và hệ thống đã ghi nhận 1 lần vi phạm.",
+                    "SERVICE_ORDER", order.getId(), now);
+        }
+
+        return toStateResponse(order, BigDecimal.ZERO, BigDecimal.ZERO, deposit, null, null, null);
     }
 
     /** Công thức tính tiền kết thúc sớm [CHỐT 30/12] — làm tròn đến đồng (HALF_UP), không áp MIN_ORDER_FEE. */

@@ -57,6 +57,7 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                    o.quotedTotal = :quotedTotal,
                    o.depositAmount = :depositAmount,
                    o.estimatedFlightKm = :estimatedFlightKm,
+                   o.plannedDays = :plannedDays,
                    o.matchedAt = :matchedAt,
                    o.holdExpiresAt = :holdExpiresAt,
                    o.updatedAt = :now,
@@ -74,9 +75,42 @@ public interface ServiceOrderRepository extends JpaRepository<ServiceOrder, UUID
                           @Param("quotedTotal") BigDecimal quotedTotal,
                           @Param("depositAmount") BigDecimal depositAmount,
                           @Param("estimatedFlightKm") BigDecimal estimatedFlightKm,
+                          @Param("plannedDays") int plannedDays,
                           @Param("matchedAt") Instant matchedAt,
                           @Param("holdExpiresAt") Instant holdExpiresAt,
                           @Param("now") Instant now);
+
+    /** #11: Chặn đặt 2 đơn đang hoạt động cùng thửa ruộng, cùng ngày bay. */
+    @Query("""
+            select count(o) > 0 from ServiceOrder o
+            where o.field.id = :fieldId
+              and o.flightDate = :flightDate
+              and o.status in (
+                  com.droneapp.module.order.enums.OrderStatus.PENDING_PARTNER,
+                  com.droneapp.module.order.enums.OrderStatus.AWAITING_DEPOSIT,
+                  com.droneapp.module.order.enums.OrderStatus.SCHEDULED,
+                  com.droneapp.module.order.enums.OrderStatus.IN_PROGRESS,
+                  com.droneapp.module.order.enums.OrderStatus.PARTIALLY_DONE,
+                  com.droneapp.module.order.enums.OrderStatus.PENDING_ACCEPTANCE,
+                  com.droneapp.module.order.enums.OrderStatus.AWAITING_ACCEPTANCE,
+                  com.droneapp.module.order.enums.OrderStatus.AWAITING_FINAL_PAYMENT
+              )
+            """)
+    boolean existsActiveOrderForFieldOnDate(@Param("fieldId") UUID fieldId,
+                                            @Param("flightDate") LocalDate flightDate);
+
+    /** #13: Lấy các đơn đang giữ lịch của phi công để kiểm tra chồng lịch nhiều ngày. */
+    @Query("""
+            select o from ServiceOrder o
+            where o.partner.userId = :partnerId
+              and o.status in (
+                  com.droneapp.module.order.enums.OrderStatus.AWAITING_DEPOSIT,
+                  com.droneapp.module.order.enums.OrderStatus.SCHEDULED,
+                  com.droneapp.module.order.enums.OrderStatus.IN_PROGRESS,
+                  com.droneapp.module.order.enums.OrderStatus.PARTIALLY_DONE
+              )
+            """)
+    List<ServiceOrder> findActiveScheduledOrdersForPartner(@Param("partnerId") UUID partnerId);
 
     @Query("""
             select coalesce(sum(o.totalAreaHa), 0) from ServiceOrder o

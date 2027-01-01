@@ -249,6 +249,13 @@ public class PartnerProfile {
 
     public void incrementViolationCount(Instant now) {
         this.violationCount += 1;
+        // #9: Đủ 3 vi phạm -> tự động khóa nhận đơn mới 30 ngày
+        if (this.violationCount >= 3) {
+            Instant until = now.plusSeconds(30L * 24 * 3600);
+            if (this.bookingSuspendedUntil == null || this.bookingSuspendedUntil.isBefore(until)) {
+                this.bookingSuspendedUntil = until;
+            }
+        }
         this.updatedAt = now;
     }
 

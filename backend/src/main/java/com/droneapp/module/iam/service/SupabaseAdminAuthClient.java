@@ -51,6 +51,27 @@ public class SupabaseAdminAuthClient {
         return createConfirmedEmailUser(email, role, true);
     }
 
+    /** #20: Rollback xóa user trên Supabase Auth nếu bước lưu storage/DB sau đó bị lỗi. */
+    public void deleteUserById(UUID userId) {
+        if (userId == null || !supabase.hasUrl() || supabase.serviceRoleKey().isEmpty()) {
+            return;
+        }
+        try {
+            URI delUri = URI.create(supabase.url() + "/auth/v1/admin/users/" + userId);
+            HttpRequest delReq = HttpRequest.newBuilder(delUri)
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", "Bearer " + supabase.serviceRoleKey())
+                    .header("apikey", supabase.serviceRoleKey())
+                    .DELETE()
+                    .build();
+            http.send(delReq, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (IOException ex) {
+            log.warn("supabase.admin rollback-delete failed userId={} msg={}", userId, ex.getMessage());
+        }
+    }
+
     private UUID createConfirmedEmailUser(String email, Role role, boolean allowOrphanCleanup) {
         if (!supabase.hasUrl() || supabase.serviceRoleKey().isEmpty()) {
             throw new ApiException(

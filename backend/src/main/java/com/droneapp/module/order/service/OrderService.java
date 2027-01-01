@@ -26,6 +26,7 @@ import com.droneapp.module.order.repository.MatchingOfferRepository;
 import com.droneapp.module.order.repository.ServiceOrderRepository;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerProfile;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.VerificationStatus;
 import com.droneapp.module.partner.repository.DroneRepository;
@@ -140,6 +141,11 @@ public class OrderService {
         if (!farmer.isActive()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "Tài khoản đã bị khóa.");
         }
+        // #8: Chặn khách hàng đang bị khóa đặt đơn do còn nợ thanh toán
+        if (farmer.isOrderBookingLocked()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "BOOKING_LOCKED",
+                    "Tài khoản của bạn đang bị tạm khóa đặt đơn do còn khoản thanh toán chưa hoàn tất.");
+        }
 
         Field field = fields.findById(Objects.requireNonNull(request.fieldId()))
                 .filter(f -> f.getDeletedAt() == null)
@@ -150,6 +156,12 @@ public class OrderService {
         if (field.getReviewStatus() != GardenReviewStatus.APPROVED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "GARDEN_NOT_APPROVED",
                     "Chỉ thửa ruộng đã được duyệt online (APPROVED) mới có thể tạo hợp đồng bay.");
+        }
+
+        // #11: Chặn đặt 2 đơn đang hoạt động cùng thửa ruộng, cùng ngày bay
+        if (orders.existsActiveOrderForFieldOnDate(field.getId(), request.flightDate())) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_ORDER_ON_DATE",
+                    "Thửa ruộng này đã có đơn hàng đang hoạt động vào ngày " + request.flightDate() + ".");
         }
 
         Instant now = clock.instant();
@@ -338,13 +350,15 @@ public class OrderService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DRONE_NOT_FOUND",
                         "Không tìm thấy thiết bị bay phù hợp thuộc sở hữu của bạn."));
 
+        // #10 & #13: Kiểm tra đúng loại cây của vườn, năng suất theo cây, số ngày bay dự kiến & lịch chồng lấn nhiều ngày
         BigDecimal dailyHours = config.getDecimal("DAILY_WORK_HOURS");
-        BigDecimal bookedArea = orders.sumBookedAreaHaForPartnerOnDate(partnerId, snapshot.getFlightDate());
-        if (bookedArea == null) bookedArea = BigDecimal.ZERO;
+        DroneCropType fieldCrop = PartnerMatchingService.resolveDroneCropType(snapshot.getField());
+        int plannedDays = matching.computePlannedDays(drone, fieldCrop, snapshot.getTotalAreaHa(), dailyHours);
+        BigDecimal bookedArea = matching.computeOverlappingBookedArea(partnerId, snapshot.getFlightDate(), plannedDays);
         BigDecimal requiredCapacity = bookedArea.add(snapshot.getTotalAreaHa());
-        if (!matching.isDroneValidForOrder(drone, snapshot.getFlightDate(), requiredCapacity, dailyHours)) {
+        if (!matching.isDroneValidForOrder(drone, fieldCrop, snapshot.getFlightDate(), requiredCapacity, dailyHours)) {
             throw new ApiException(HttpStatus.CONFLICT, "CAPACITY_EXCEEDED",
-                    "Drone chưa được duyệt, giấy đăng ký hết hạn hoặc không còn đủ sức chứa trong ngày bay.");
+                    "Drone chưa được duyệt cho loại cây này, giấy đăng ký hết hạn hoặc không còn đủ lịch trống.");
         }
 
         var quote = pricing.calculate(snapshot.getField(), partner, drone);
@@ -363,6 +377,7 @@ public class OrderService {
                 quote.quotedTotal(),
                 quote.depositAmount(),
                 quote.estimatedFlightKm(),
+                plannedDays,
                 now,
                 holdExpiresAt,
                 now
@@ -442,8 +457,18 @@ public class OrderService {
             orders.save(order);
         }
 
+        // #4: Nếu đã đổi phi công và số tiền cọc thay đổi, hủy giao dịch cọc PENDING cũ để tạo giao dịch mới đúng số tiền
         Payment deposit = payments.findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
                         orderId, PaymentType.DEPOSIT, PaymentStatus.PENDING)
+                .filter(existing -> {
+                    if (existing.getAmount() != null && order.getDepositAmount() != null
+                            && existing.getAmount().compareTo(order.getDepositAmount()) == 0) {
+                        return true;
+                    }
+                    existing.markFailed(null, null, "Hủy giao dịch cọc cũ do số tiền cọc đã thay đổi.", now);
+                    payments.save(existing);
+                    return false;
+                })
                 .orElseGet(() -> {
                     Payment created = Payment.pendingDeposit(
                             order, order.getFarmer(), order.getDepositAmount(), paymentGateway.providerName(), now);
@@ -465,6 +490,54 @@ public class OrderService {
                 deposit.getGatewayRef(),
                 deposit.getCheckoutUrl(),
                 order.getHoldExpiresAt()
+        );
+    }
+
+    /** #2: Khởi tạo hoặc lấy giao dịch thanh toán phần tiền còn thiếu (AWAITING_FINAL_PAYMENT). */
+    @Transactional
+    public OrderDtos.DepositCheckoutResponse initiateFinalPayment(Actor actor, UUID orderId) {
+        UUID uid = Objects.requireNonNull(actor.userId());
+        Instant now = clock.instant();
+        ServiceOrder order = orders.lockById(Objects.requireNonNull(orderId))
+                .orElseThrow(OrderService::orderNotFound);
+        if (!order.getFarmer().getId().equals(uid) && !actor.is(Role.ADMIN)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Chỉ chủ hợp đồng mới có thể thanh toán phần còn lại.");
+        }
+        if (order.getStatus() != OrderStatus.AWAITING_FINAL_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATUS",
+                    "Hợp đồng hiện không ở trạng thái chờ thanh toán phần còn lại.");
+        }
+
+        Payment finalPayment = payments.findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
+                        orderId, PaymentType.FINAL, PaymentStatus.PENDING)
+                .orElseGet(() -> {
+                    BigDecimal remaining = order.getEarlySettlementFinalDue() != null
+                            ? order.getEarlySettlementFinalDue()
+                            : (order.getQuotedTotal() != null && order.getDepositAmount() != null
+                                    ? order.getQuotedTotal().subtract(order.getDepositAmount())
+                                    : BigDecimal.ZERO);
+                    if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new ApiException(HttpStatus.CONFLICT, "NO_BALANCE_DUE",
+                                "Đơn hàng không còn số tiền cần thanh toán.");
+                    }
+                    Payment created = new Payment(order, order.getFarmer(), PaymentType.FINAL,
+                            remaining, paymentGateway.providerName(), PaymentStatus.PENDING,
+                            "Thanh toán phần tiền còn lại của đơn " + order.getOrderCode(), now);
+                    var checkout = paymentGateway.createDepositCheckout(created, order);
+                    created.attachCheckout(checkout.gatewayRef(), checkout.checkoutUrl(), now);
+                    return payments.save(created);
+                });
+
+        return new OrderDtos.DepositCheckoutResponse(
+                finalPayment.getId(),
+                order.getId(),
+                order.getOrderCode(),
+                finalPayment.getAmount(),
+                finalPayment.getProvider(),
+                finalPayment.getGatewayRef(),
+                finalPayment.getCheckoutUrl(),
+                null
         );
     }
 
@@ -525,12 +598,56 @@ public class OrderService {
             return new OrderDtos.WebhookResponse(false, true, "ALREADY_PAID", order.getId(), order.getStatus());
         }
 
-        boolean holdExpired = (order.getStatus() == OrderStatus.CANCELLED && order.getCancelReason() == CancelReason.HOLD_EXPIRED)
+        // #2: Thanh toán phần còn lại (FINAL) cho đơn AWAITING_FINAL_PAYMENT (kết thúc sớm hoặc sau nghiệm thu)
+        if (payment.getType() == PaymentType.FINAL) {
+            if (order.getStatus() != OrderStatus.AWAITING_FINAL_PAYMENT) {
+                throw new ApiException(HttpStatus.CONFLICT, "INVALID_ORDER_STATUS",
+                        "Hợp đồng không ở trạng thái chờ thanh toán phần còn lại.");
+            }
+            payment.markPaid(gatewayRef, payloadHash, rawBody, now, now);
+            payments.save(payment);
+
+            order.completeFinalPayment(now);
+            orders.save(order);
+
+            // Giải tỏa khóa đặt đơn nếu khách vừa trả hết nợ
+            User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+            if (farmer.isOrderBookingLocked()) {
+                farmer.unlockOrderBooking(now);
+                users.save(farmer);
+            }
+
+            // Chuyển các khoản thu nhập HELD của phi công sang RELEASED
+            for (PartnerEarning earning : earnings.findByOrderId(order.getId())) {
+                if (earning.getStatus() == PartnerEarningStatus.HELD) {
+                    earning.release(now);
+                    earnings.save(earning);
+                }
+            }
+
+            writeOrderAudit(null, ActorType.SYSTEM, "ORDER_FINAL_PAYMENT_PAID", order,
+                    "AWAITING_FINAL_PAYMENT", "COMPLETED",
+                    "Đã nhận đủ phần tiền còn lại (" + payment.getAmount() + " VND); hoàn tất đơn hàng.", now);
+            notifier.notifyUser(farmer, "ORDER_COMPLETED",
+                    "Hoàn tất thanh toán đơn " + order.getOrderCode(),
+                    "Cảm ơn bạn đã hoàn tất thanh toán " + payment.getAmount() + " VND. Đơn hàng đã hoàn thành.",
+                    "SERVICE_ORDER", order.getId(), now);
+            if (order.getPartner() != null) {
+                notifier.notifyUser(order.getPartner().getUser(), "ORDER_COMPLETED",
+                        "Đơn " + order.getOrderCode() + " đã quyết toán xong",
+                        "Khách hàng đã thanh toán đủ phần còn lại. Thu nhập của bạn đã được giải ngân.",
+                        "SERVICE_ORDER", order.getId(), now);
+            }
+            return new OrderDtos.WebhookResponse(true, false, "COMPLETED", order.getId(), order.getStatus());
+        }
+
+        // #5 & #6: Tiền cọc về sau khi đơn đã hủy (bất kể lý do) hoặc hết hạn giữ chỗ -> ghi nhận PAID & hoàn thật vào ví khách
+        boolean cancelledOrExpired = order.getStatus() == OrderStatus.CANCELLED
                 || (order.getStatus() == OrderStatus.AWAITING_DEPOSIT
                 && order.getHoldExpiresAt() != null
                 && now.isAfter(order.getHoldExpiresAt()));
 
-        if (holdExpired) {
+        if (cancelledOrExpired) {
             if (order.getStatus() == OrderStatus.AWAITING_DEPOSIT) {
                 order.cancel(CancellationSource.SYSTEM, null, CancelReason.HOLD_EXPIRED,
                         "Quá hạn giữ chỗ 30 phút trước khi webhook cọc về.", now);
@@ -540,19 +657,23 @@ public class OrderService {
             payment.markPaid(gatewayRef, payloadHash, rawBody, now, now);
             payments.save(payment);
 
+            User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+            farmer.creditWallet(payment.getAmount(), now);
+            users.save(farmer);
+
             Payment refund = Payment.completedRefund(
-                    order, order.getFarmer(), payment.getAmount(), provider,
+                    order, farmer, payment.getAmount(), "WALLET",
                     "REF-LATE-" + payment.getId().toString().substring(0, 8).toUpperCase(),
-                    "Hoàn tiền tự động do thanh toán cọc đến muộn sau khi hết hạn giữ chỗ 30 phút.",
+                    "Hoàn tiền vào ví do thanh toán cọc đến muộn sau khi đơn đã hủy hoặc hết hạn giữ chỗ.",
                     now);
             payments.save(refund);
 
             writeOrderAudit(null, ActorType.SYSTEM, "DEPOSIT_LATE_REFUNDED", order,
                     "AWAITING_DEPOSIT", "CANCELLED",
-                    "Webhook cọc đến muộn; đã tự động hoàn " + payment.getAmount() + " VND.", now);
-            notifier.notifyUser(order.getFarmer(), "DEPOSIT_LATE_REFUNDED",
-                    "Hoàn tiền cọc tự động",
-                    "Hợp đồng " + order.getOrderCode() + " đã quá hạn giữ chỗ 30 phút. Hệ thống đã ghi nhận hoàn lại 100% tiền cọc.",
+                    "Webhook cọc đến muộn; đã cộng hoàn " + payment.getAmount() + " VND vào ví khách.", now);
+            notifier.notifyUser(farmer, "DEPOSIT_LATE_REFUNDED",
+                    "Đã hoàn tiền cọc vào ví",
+                    "Hợp đồng " + order.getOrderCode() + " đã hủy hoặc quá hạn giữ chỗ. Hệ thống đã hoàn " + payment.getAmount() + " VND vào ví của bạn.",
                     "SERVICE_ORDER", order.getId(), now);
             return new OrderDtos.WebhookResponse(true, false, "LATE_PAYMENT_REFUNDED", order.getId(), order.getStatus());
         }
@@ -683,10 +804,14 @@ public class OrderService {
 
         if (withinFreeWindow) {
             if (depositAmount.compareTo(BigDecimal.ZERO) > 0) {
+                // #6: Cộng thật tiền hoàn cọc vào ví khách hàng
+                User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+                farmer.creditWallet(depositAmount, now);
+                users.save(farmer);
                 payments.save(Payment.completedRefund(
-                        order, order.getFarmer(), depositAmount, paymentGateway.providerName(),
+                        order, farmer, depositAmount, "WALLET",
                         "REF-CC-" + order.getOrderCode(),
-                        "Hoàn 100% tiền cọc do khách hủy trong vòng " + freeCancelHours + " giờ kể từ khi cọc.",
+                        "Hoàn 100% tiền cọc vào ví do khách hủy trong vòng " + freeCancelHours + " giờ kể từ khi cọc.",
                         now));
             }
             voidActiveContract(order.getId(), "Khách hủy miễn phí trong 24 giờ", now);
@@ -752,13 +877,24 @@ public class OrderService {
 
         voidActiveContract(order.getId(), "Đối tác hủy hợp đồng", now);
 
-        // If deposit was already paid, refund 100% to farmer
+        // #4: Hủy giao dịch cọc PENDING cũ nếu phi công hủy ở bước AWAITING_DEPOSIT
+        payments.findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
+                        order.getId(), PaymentType.DEPOSIT, PaymentStatus.PENDING)
+                .ifPresent(stale -> {
+                    stale.markFailed(null, null, "Hủy giao dịch cọc do đối tác hủy hợp đồng.", now);
+                    payments.save(stale);
+                });
+
+        // #6: Nếu đã thanh toán cọc, hoàn 100% tiền cọc trực tiếp vào ví khách hàng
         if (prevStatus == OrderStatus.SCHEDULED && order.getDepositAmount() != null
                 && order.getDepositAmount().compareTo(BigDecimal.ZERO) > 0) {
+            User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+            farmer.creditWallet(order.getDepositAmount(), now);
+            users.save(farmer);
             payments.save(Payment.completedRefund(
-                    order, order.getFarmer(), order.getDepositAmount(), paymentGateway.providerName(),
+                    order, farmer, order.getDepositAmount(), "WALLET",
                     "REF-PC-" + order.getOrderCode(),
-                    "Hoàn 100% tiền cọc do đối tác hủy hợp đồng.",
+                    "Hoàn 100% tiền cọc vào ví do đối tác hủy hợp đồng.",
                     now));
         }
 

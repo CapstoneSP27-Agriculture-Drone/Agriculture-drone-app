@@ -57,6 +57,12 @@ public class OrderController {
         return orders.confirmAndInitDeposit(Actor.of(auth), orderId, clientIp, userAgent);
     }
 
+    @PostMapping("/{orderId}/final-payment")
+    public OrderDtos.DepositCheckoutResponse initiateFinalPayment(Authentication auth,
+                                                                  @PathVariable UUID orderId) {
+        return orders.initiateFinalPayment(Actor.of(auth), orderId);
+    }
+
     @PostMapping("/{orderId}/cancel")
     public OrderDtos.OrderResponse cancel(Authentication auth,
                                           @PathVariable UUID orderId,

@@ -73,6 +73,12 @@ public class PartnerEarning {
         this.updatedAt = now;
     }
 
+    public void release(Instant now) {
+        this.status = PartnerEarningStatus.RELEASED;
+        this.releasedAt = now;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public ServiceOrder getOrder() { return order; }
     public PartnerProfile getPartner() { return partner; }
