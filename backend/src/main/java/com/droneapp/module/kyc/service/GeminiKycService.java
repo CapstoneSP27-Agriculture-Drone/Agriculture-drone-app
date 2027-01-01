@@ -225,21 +225,42 @@ public class GeminiKycService {
         String prompt = buildCompareFacesPrompt();
         List<Map<String, Object>> parts = List.of(
                 Map.of("text", prompt),
+                Map.of("text", "=== ẢNH 1: THẺ CCCD MẶT TRƯỚC (KHUÔN MẶT GỐC) ==="),
                 inlineImagePart(cccdFrontBytes, cccdMimeType),
+                Map.of("text", "=== ẢNH 2: ẢNH CHÂN DUNG SELFIE CẦN ĐỐI CHIẾU ==="),
                 inlineImagePart(selfieBytes, selfieMimeType)
         );
         String rawJson = callGeminiJson(parts, buildFaceCompareResponseSchema());
         try {
-            KycAiDtos.FaceCompareResult parsed = json.readValue(rawJson, KycAiDtos.FaceCompareResult.class);
-            boolean match = parsed.isMatch() && !parsed.isBothImgIDCard();
-            return new KycAiDtos.FaceCompareResult(
-                    match,
-                    clampScore(parsed.similarity()),
-                    parsed.isBothImgIDCard(),
-                    trimToNull(parsed.reason()) != null
-                            ? parsed.reason().strip()
-                            : (match ? "Khuôn mặt khớp với ảnh trên CCCD." : "Khuôn mặt chưa khớp với ảnh trên CCCD.")
-            );
+            JsonNode node = json.readTree(rawJson);
+            boolean rawMatch = node.path("isMatch").asBoolean(false);
+            double similarity = clampScore(node.path("similarity").asDouble(0.0));
+            boolean bothIdCard = node.path("isBothImgIDCard").asBoolean(false);
+            boolean samePersonBiology = node.path("sameGenderAndAge").asBoolean(true);
+            String differences = trimToNull(node.path("majorDifferences").asText(null));
+            String reason = trimToNull(node.path("reason").asText(null));
+
+            // Nguyên tắc Zero-False-Accept: chỉ chấp nhận khớp khi không có khác biệt cấu trúc lớn,
+            // cùng giới tính/nhóm tuổi, không phải 2 ảnh thẻ, và độ tương đồng >= 90%
+            boolean hasMajorDiff = differences != null
+                    && !differences.equalsIgnoreCase("none")
+                    && !differences.equalsIgnoreCase("không có")
+                    && !differences.equalsIgnoreCase("không");
+            boolean match = rawMatch
+                    && !bothIdCard
+                    && samePersonBiology
+                    && !hasMajorDiff
+                    && similarity >= 90.0;
+            if (!match && similarity >= 90.0) {
+                similarity = Math.min(similarity, 65.0);
+            }
+
+            String finalReason = reason != null
+                    ? reason
+                    : (hasMajorDiff
+                            ? "Phát hiện khác biệt khuôn mặt: " + differences
+                            : (match ? "Khuôn mặt khớp với ảnh trên CCCD." : "Khuôn mặt chưa khớp với ảnh trên CCCD."));
+            return new KycAiDtos.FaceCompareResult(match, similarity, bothIdCard, finalReason);
         } catch (JsonProcessingException ex) {
             log.warn("gemini.face parse failed raw={}", rawJson);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_PARSE_ERROR",
@@ -250,7 +271,7 @@ public class GeminiKycService {
     private String callGeminiJson(List<Map<String, Object>> parts, Map<String, Object> responseSchema) {
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         generationConfig.put("responseMimeType", "application/json");
-        generationConfig.put("temperature", 0.1);
+        generationConfig.put("temperature", 0.0);
         if (responseSchema != null) {
             generationConfig.put("responseSchema", responseSchema);
         }
@@ -427,15 +448,18 @@ public class GeminiKycService {
 
     private static Map<String, Object> buildFaceCompareResponseSchema() {
         Map<String, Object> props = new LinkedHashMap<>();
+        props.put("sameGenderAndAge", Map.of("type", "BOOLEAN"));
+        props.put("majorDifferences", Map.of("type", "STRING", "nullable", true));
+        props.put("isBothImgIDCard", Map.of("type", "BOOLEAN"));
         props.put("isMatch", Map.of("type", "BOOLEAN"));
         props.put("similarity", Map.of("type", "NUMBER"));
-        props.put("isBothImgIDCard", Map.of("type", "BOOLEAN"));
         props.put("reason", Map.of("type", "STRING"));
 
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "OBJECT");
         schema.put("properties", props);
-        schema.put("required", List.of("isMatch", "similarity", "isBothImgIDCard", "reason"));
+        schema.put("required", List.of(
+                "sameGenderAndAge", "majorDifferences", "isBothImgIDCard", "isMatch", "similarity", "reason"));
         return schema;
     }
 
@@ -478,22 +502,25 @@ public class GeminiKycService {
 
     private static String buildCompareFacesPrompt() {
         return """
-                Bạn là chuyên gia xác thực khuôn mặt chống gian lận (eKYC) cho sàn dịch vụ Drone nông nghiệp.
-                Ảnh thứ nhất là ảnh CCCD mặt trước (CCCD_FRONT).
-                Ảnh thứ hai là ảnh chân dung tự chụp (SELFIE) của người dùng.
+                Bạn là hệ thống thẩm định sinh trắc học khuôn mặt eKYC NGHIÊM NGẶT (chính sách Zero-False-Accept: thà từ chối nhầm còn hơn duyệt nhầm 2 người khác nhau).
+                ẢNH 1 là thẻ CCCD mặt trước. ẢNH 2 là ảnh chân dung selfie của người đang đăng ký.
 
-                Yêu cầu bắt buộc:
-                1. So sánh khuôn mặt chân dung trên CCCD (ảnh 1) với khuôn mặt trong ảnh Selfie (ảnh 2).
-                2. Phát hiện dấu hiệu gian lận:
-                   - Nếu CẢ 2 ảnh đều là ảnh thẻ CCCD/CMND (hoặc chụp lại ảnh thẻ thay vì người thật selfie), đặt "isBothImgIDCard": true và "isMatch": false.
-                   - Nếu ảnh Selfie chụp lại qua màn hình điện thoại/máy tính, bị che khuất khuôn mặt hoặc quá mờ không thể đối chiếu, đặt "isMatch": false và giải thích rõ.
-                3. Trả về DUY NHẤT 1 JSON object khớp chính xác schema sau (không kèm markdown hay văn bản thừa):
-                {
-                  "isMatch": true,
-                  "similarity": 92.0,
-                  "isBothImgIDCard": false,
-                  "reason": "Giải thích ngắn gọn bằng tiếng Việt"
-                }
+                NGUYÊN TẮC BẮT BUỘC:
+                1. Mặc định giả định ẢNH 1 và ẢNH 2 là HAI NGƯỜI KHÁC NHAU cho đến khi xác minh được sự trùng khớp rõ ràng về cấu trúc sinh trắc học cố định.
+                2. So sánh từng đặc điểm giải phẫu cố định giữa người trên ẢNH 1 và người trên ẢNH 2:
+                   - Giới tính và nhóm tuổi hợp lý (nếu khác giới tính hoặc chênh lệch tuổi bất hợp lý -> sameGenderAndAge = false, isMatch = false, similarity <= 30).
+                   - Hình dáng xương hàm, cằm, gò má và tỷ lệ khuôn mặt.
+                   - Hình dáng mắt, mí mắt, khoảng cách giữa hai mắt và dáng lông mày.
+                   - Hình dáng sống mũi, đầu mũi và cánh mũi.
+                   - Hình dáng môi, nhân trung và tỷ lệ miệng-mũi.
+                3. Nếu phát hiện BẤT KỲ khác biệt cấu trúc cố định nào cho thấy đây có thể là 2 người khác nhau (dù cùng là người Việt Nam, cùng độ tuổi hay cùng giới tính):
+                   - Ghi rõ các điểm khác nhau vào "majorDifferences" bằng tiếng Việt.
+                   - BẮT BUỘC đặt "isMatch": false và "similarity" từ 0 đến 55 (tuyệt đối KHÔNG chấm trên 70 khi nghi ngờ khác người).
+                4. Chỉ đặt "majorDifferences": null, "isMatch": true và "similarity" từ 90 đến 99 khi CHẮC CHẮN ĐÂY LÀ CÙNG MỘT NGƯỜI (cho phép khác biệt nhỏ về ánh sáng, kiểu tóc, góc chụp nhẹ hoặc chụp cách nhau vài năm).
+                5. Chống gian lận:
+                   - Nếu CẢ 2 ảnh đều là ảnh thẻ CCCD/CMND hoặc ảnh chụp lại thẻ -> "isBothImgIDCard": true, "isMatch": false, "similarity": 0.
+                   - Nếu ảnh Selfie chụp lại qua màn hình, mờ/lóa, đeo khẩu trang/kính râm che mặt hoặc không thấy rõ khuôn mặt -> "isMatch": false, "similarity" <= 40.
+                6. Trả về DUY NHẤT 1 JSON object khớp schema quy định, không kèm markdown hay văn bản thừa.
                 """;
     }
 

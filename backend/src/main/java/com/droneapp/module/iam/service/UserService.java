@@ -42,7 +42,7 @@ import java.util.UUID;
 @Service
 public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
-    public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 85.0;
+    public static final double AUTO_APPROVE_FACE_SIMILARITY_THRESHOLD = 90.0;
     public static final int MAX_FACE_VERIFY_ATTEMPTS = 3;
     public static final List<KycStatus> LOCKED_ID_NUMBER_STATUSES = List.of(KycStatus.PENDING, KycStatus.APPROVED);
 
@@ -54,14 +54,14 @@ public class UserService {
     private final AuditLogRepository auditLogs;
 
     public UserService(UserRepository users, PartnerProfileRepository partners,
-                       ObjectStorage storage, Clock clock) {
+            ObjectStorage storage, Clock clock) {
         this(users, partners, storage, clock, null, null);
     }
 
     @Autowired
     public UserService(UserRepository users, PartnerProfileRepository partners,
-                       ObjectStorage storage, Clock clock,
-                       @Nullable GeminiKycService geminiKyc, @Nullable AuditLogRepository auditLogs) {
+            ObjectStorage storage, Clock clock,
+            @Nullable GeminiKycService geminiKyc, @Nullable AuditLogRepository auditLogs) {
         this.users = users;
         this.partners = partners;
         this.storage = storage;
@@ -168,16 +168,15 @@ public class UserService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "KYC_PENDING_MANUAL_REVIEW",
-                    "Hồ sơ của bạn đang chờ quản trị viên duyệt thủ công. Vui lòng chờ kết quả."
-            );
+                    "Hồ sơ của bạn đang chờ quản trị viên duyệt thủ công. Vui lòng chờ kết quả.");
         }
-        // #18: Chặn người đã xác thực KYC nộp lại để tránh mất trạng thái APPROVED khi sai mặt
+        // #18: Chặn người đã xác thực KYC nộp lại để tránh mất trạng thái APPROVED khi
+        // sai mặt
         if (user.isKycApproved()) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "KYC_ALREADY_APPROVED",
-                    "Tài khoản của bạn đã được xác thực danh tính, không cần nộp lại KYC."
-            );
+                    "Tài khoản của bạn đã được xác thực danh tính, không cần nộp lại KYC.");
         }
 
         String fullName = request.fullName().strip();
@@ -192,8 +191,7 @@ public class UserService {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "KYC_ID_NUMBER_MISMATCH",
-                    "Số CCCD không khớp với số CCCD đã được xác thực của tài khoản này."
-            );
+                    "Số CCCD không khớp với số CCCD đã được xác thực của tài khoản này.");
         }
         boolean duplicateId = users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
                 idNo, user.getRole(), userId, LOCKED_ID_NUMBER_STATUSES);
@@ -203,8 +201,7 @@ public class UserService {
                     HttpStatus.CONFLICT,
                     "DUPLICATE_ID_NUMBER",
                     dupMsg,
-                    Map.of("idNumber", dupMsg)
-            );
+                    Map.of("idNumber", dupMsg));
         }
 
         String phone = request.phone() == null ? user.getPhone() : PhoneNumbers.toE164(request.phone());
@@ -218,22 +215,23 @@ public class UserService {
         validateKycKey(userId, backKey, "Ảnh mặt sau CCCD không hợp lệ.");
         validateKycKey(userId, selfieKey, "Ảnh chân dung xác thực không hợp lệ.");
 
-        // Chống double-submit cùng ảnh selfie vừa thất bại (tránh trừ sai lượt thử của người dùng)
+        // Chống double-submit cùng ảnh selfie vừa thất bại (tránh trừ sai lượt thử của
+        // người dùng)
         if (user.getKycStatus() == KycStatus.RETRY_REQUIRED
                 && selfieKey.equals(user.getKycLastFailedSelfieKey())
                 && frontKey.equals(user.getKycLastFailedFrontKey())) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "NEW_SELFIE_REQUIRED",
-                    "Vui lòng chụp ảnh chân dung mới rõ mặt hơn trước khi thử lại."
-            );
+                    "Vui lòng chụp ảnh chân dung mới rõ mặt hơn trước khi thử lại.");
         }
 
         Instant now = clock.instant();
 
         user.updatePhone(phone, now);
 
-        // Fallback khi môi trường dev/test chưa cấu hình GEMINI_API_KEY: chuyển thẳng PENDING chờ Admin duyệt
+        // Fallback khi môi trường dev/test chưa cấu hình GEMINI_API_KEY: chuyển thẳng
+        // PENDING chờ Admin duyệt
         if (geminiKyc == null || !geminiKyc.isConfigured()) {
             user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
             user.markPendingManualReview(null, now);
@@ -242,11 +240,13 @@ public class UserService {
 
         var actor = new Actor(user.getId(), user.getRole());
 
-        // #19: Nếu dịch vụ AI OCR/so mặt lỗi tạm thời (429/502/503) -> không chặn người dùng, chuyển PENDING duyệt tay
+        // #19: Nếu dịch vụ AI OCR/so mặt lỗi tạm thời (429/502/503) -> không chặn người
+        // dùng, chuyển PENDING duyệt tay
         LocalDate extractedDob;
         com.droneapp.module.kyc.dto.KycAiDtos.FaceCompareResult face;
         try {
-            // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt thử khuôn mặt nếu lệch)
+            // Bước A: Quét OCR CCCD mặt trước & đối chiếu Họ tên + Số CCCD (không trừ lượt
+            // thử khuôn mặt nếu lệch)
             extractedDob = verifyCccdFrontFields(actor, frontKey, fullName, idNo);
             // Bước B: Đối chiếu khuôn mặt CCCD mặt trước vs ảnh chân dung Selfie
             face = geminiKyc.compareFacesFromStorage(actor, frontKey, selfieKey);
@@ -254,7 +254,8 @@ public class UserService {
             if (ex.getStatus().is5xxServerError() || ex.getStatus() == HttpStatus.TOO_MANY_REQUESTS) {
                 log.warn("kyc.ai temporary-error fallback-pending userId={} code={}", user.getId(), ex.getCode());
                 user.recordKycSubmissionDraft(fullName, idNo, frontKey, backKey, selfieKey, null, now);
-                user.markPendingManualReview("Hệ thống đọc CCCD AI tạm thời bận — chuyển Quản trị viên duyệt thủ công.", now);
+                user.markPendingManualReview("Hệ thống đọc CCCD AI tạm thời bận — chuyển Quản trị viên duyệt thủ công.",
+                        now);
                 return toResponse(user);
             }
             throw ex;
@@ -278,8 +279,7 @@ public class UserService {
                     "{\"kycStatus\":\"CHECKING\"}",
                     String.format(Locale.US, "{\"kycStatus\":\"APPROVED\",\"similarity\":%.1f}", face.similarity()),
                     note,
-                    now
-            );
+                    now);
             return toResponse(user);
         }
 
@@ -303,8 +303,7 @@ public class UserService {
                             "{\"kycStatus\":\"PENDING\",\"attempts\":%d,\"similarity\":%.1f}",
                             user.getKycFaceAttempts(), face.similarity()),
                     user.getKycNote(),
-                    now
-            );
+                    now);
         } else {
             log.info("kyc.ai face-retry-required userId={} attempts={}/{} similarity={}",
                     user.getId(), user.getKycFaceAttempts(), MAX_FACE_VERIFY_ATTEMPTS, face.similarity());
@@ -316,8 +315,7 @@ public class UserService {
                             "{\"kycStatus\":\"RETRY_REQUIRED\",\"attempts\":%d,\"similarity\":%.1f}",
                             user.getKycFaceAttempts(), face.similarity()),
                     user.getKycNote(),
-                    now
-            );
+                    now);
         }
 
         return toResponse(user);
@@ -329,7 +327,10 @@ public class UserService {
         }
     }
 
-    /** One phone number may have one customer account and one pilot account, like the CCCD. */
+    /**
+     * One phone number may have one customer account and one pilot account, like
+     * the CCCD.
+     */
     public static ApiException duplicatePhone(Role role) {
         String message = switch (role) {
             case FARMER -> "Số điện thoại này đã có tài khoản Khách hàng. Vui lòng dùng số khác.";
@@ -352,8 +353,7 @@ public class UserService {
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     "KYC_DOCUMENT_UNREADABLE",
                     reason,
-                    Map.of("idFrontKey", reason)
-            );
+                    Map.of("idFrontKey", reason));
         }
 
         var nameMatch = KycFieldMatcher.matchFullName(fullName, ocr.fullName());
@@ -373,8 +373,7 @@ public class UserService {
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     "KYC_DOCUMENT_UNREADABLE",
                     "Ảnh CCCD mặt trước bị mờ, không đọc được đầy đủ Họ tên hoặc Số CCCD. Vui lòng chụp lại rõ nét hơn.",
-                    unreadableErrors
-            );
+                    unreadableErrors);
         }
 
         Map<String, String> mismatchErrors = new LinkedHashMap<>();
@@ -390,8 +389,7 @@ public class UserService {
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     "KYC_FIELD_MISMATCH",
                     summary,
-                    mismatchErrors
-            );
+                    mismatchErrors);
         }
 
         if (nameMatch.level() == KycFieldMatcher.MatchLevel.SOFT_MATCH) {
