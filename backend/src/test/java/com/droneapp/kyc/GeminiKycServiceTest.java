@@ -180,6 +180,7 @@ class GeminiKycServiceTest {
         );
         assertThat(fraudResult.isBothImgIDCard()).isTrue();
         assertThat(fraudResult.isMatch()).isFalse();
+        assertThat(fraudResult.similarity()).isEqualTo(0.0);
         assertThat(fraudResult.reason()).contains("thẻ CCCD");
 
         // Kiểm tra bảo mật: user không thể chạy AI đọc ảnh private của user khác
@@ -208,5 +209,137 @@ class GeminiKycServiceTest {
         assertThat(summary.recommendation()).isEqualTo("RECOMMEND_REJECT");
         assertThat(summary.flags()).isNotEmpty();
         assertThat(recordedAudits).hasSize(1);
+    }
+
+    @Test
+    void compareFacesApprovesSamePersonOn100ScaleWithNaturalCccdVariations() {
+        nextCandidateJson.set("""
+                {
+                  "sameGenderAndAge": true,
+                  "eyeScore": 86.0,
+                  "noseScore": 89.0,
+                  "mouthScore": 83.0,
+                  "jawFaceShapeScore": 85.0,
+                  "eyebrowScore": 76.0,
+                  "majorDifferences": "Không có khác biệt lớn, chỉ khác ánh sáng và kiểu tóc",
+                  "isBothImgIDCard": false,
+                  "isMatch": true,
+                  "similarity": 87.5,
+                  "reason": "Cấu trúc xương hàm, mũi, mắt và tỷ lệ khuôn mặt trùng khớp."
+                }
+                """);
+
+        var result = service.compareFaces(
+                "cccd-bytes".getBytes(StandardCharsets.UTF_8), "image/jpeg",
+                "selfie-bytes".getBytes(StandardCharsets.UTF_8), "image/jpeg"
+        );
+
+        assertThat(result.isMatch()).isTrue();
+        assertThat(result.isBothImgIDCard()).isFalse();
+        assertThat(result.similarity()).isEqualTo(87.5);
+        assertThat(result.reason()).contains("trùng khớp");
+        assertThat(lastRequestBody.get()).contains("jawFaceShapeScore");
+        assertThat(lastRequestBody.get()).contains("isBothImgIDCard");
+        assertThat(lastRequestBody.get()).doesNotContain("ẢNH 1B");
+    }
+
+    @Test
+    void compareFacesNormalizesZeroToOneScaleSimilarity() {
+        nextCandidateJson.set("""
+                {
+                  "sameGenderAndAge": true,
+                  "eyeScore": 0.86,
+                  "noseScore": 0.90,
+                  "mouthScore": 0.84,
+                  "jawFaceShapeScore": 0.87,
+                  "eyebrowScore": 0.80,
+                  "majorDifferences": null,
+                  "isBothImgIDCard": false,
+                  "isMatch": true,
+                  "similarity": 0.88,
+                  "reason": "Cùng một người."
+                }
+                """);
+
+        var result = service.compareFaces(
+                "cccd-bytes".getBytes(StandardCharsets.UTF_8), "image/jpeg",
+                "selfie-bytes".getBytes(StandardCharsets.UTF_8), "image/jpeg"
+        );
+
+        assertThat(result.isMatch()).isTrue();
+        assertThat(result.isBothImgIDCard()).isFalse();
+        assertThat(result.similarity()).isEqualTo(88.0);
+    }
+
+    @Test
+    void compareFacesRejectsDifferentPeopleAndContradictoryScores() {
+        // 1. Hai người khác nhau rõ rệt
+        nextCandidateJson.set("""
+                {
+                  "sameGenderAndAge": true,
+                  "eyeScore": 45.0,
+                  "noseScore": 35.0,
+                  "mouthScore": 40.0,
+                  "jawFaceShapeScore": 38.0,
+                  "eyebrowScore": 42.0,
+                  "majorDifferences": "Khác sống mũi và khung xương hàm",
+                  "isBothImgIDCard": false,
+                  "isMatch": false,
+                  "similarity": 38.0,
+                  "reason": "Hai người khác nhau rõ rệt."
+                }
+                """);
+        var diff = service.compareFaces(
+                "cccd".getBytes(StandardCharsets.UTF_8), "image/jpeg",
+                "selfie".getBytes(StandardCharsets.UTF_8), "image/jpeg"
+        );
+        assertThat(diff.isMatch()).isFalse();
+        assertThat(diff.similarity()).isEqualTo(38.0);
+
+        // 2. AI kết luận mâu thuẫn: isMatch=true, similarity=86 nhưng noseScore quá thấp (42)
+        nextCandidateJson.set("""
+                {
+                  "sameGenderAndAge": true,
+                  "eyeScore": 84.0,
+                  "noseScore": 42.0,
+                  "mouthScore": 82.0,
+                  "jawFaceShapeScore": 80.0,
+                  "eyebrowScore": 81.0,
+                  "majorDifferences": "Khác độ rộng cánh mũi",
+                  "isBothImgIDCard": false,
+                  "isMatch": true,
+                  "similarity": 86.0,
+                  "reason": "Có vẻ giống."
+                }
+                """);
+        var contradictory = service.compareFaces(
+                "cccd".getBytes(StandardCharsets.UTF_8), "image/jpeg",
+                "selfie".getBytes(StandardCharsets.UTF_8), "image/jpeg"
+        );
+        assertThat(contradictory.isMatch()).isFalse();
+        assertThat(contradictory.similarity()).isLessThanOrEqualTo(65.0);
+
+        // 3. Khác giới tính / độ tuổi bất hợp lý
+        nextCandidateJson.set("""
+                {
+                  "sameGenderAndAge": false,
+                  "eyeScore": 85.0,
+                  "noseScore": 85.0,
+                  "mouthScore": 85.0,
+                  "jawFaceShapeScore": 85.0,
+                  "eyebrowScore": 85.0,
+                  "majorDifferences": null,
+                  "isBothImgIDCard": false,
+                  "isMatch": true,
+                  "similarity": 88.0,
+                  "reason": "Không khớp giới tính."
+                }
+                """);
+        var wrongBio = service.compareFaces(
+                "cccd".getBytes(StandardCharsets.UTF_8), "image/jpeg",
+                "selfie".getBytes(StandardCharsets.UTF_8), "image/jpeg"
+        );
+        assertThat(wrongBio.isMatch()).isFalse();
+        assertThat(wrongBio.similarity()).isLessThanOrEqualTo(50.0);
     }
 }

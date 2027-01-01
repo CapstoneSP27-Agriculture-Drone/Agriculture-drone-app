@@ -243,22 +243,36 @@ export async function fetchKycSignedUrl(storageKey: string): Promise<string> {
 export function extractApiErrorMessage(error: unknown, fallback = 'Đã xảy ra lỗi kết nối máy chủ.'): string {
   if (axios.isAxiosError<ApiErrorResponse>(error)) {
     const payload = error.response?.data;
+    if (payload?.message && payload.message.trim().length > 0) {
+      return payload.message.trim();
+    }
     if (payload?.fieldErrors && typeof payload.fieldErrors === 'object') {
-      const entries = Object.entries(payload.fieldErrors).filter(
-        ([, msg]) => typeof msg === 'string' && msg.trim().length > 0,
+      const messages = Object.values(payload.fieldErrors).filter(
+        (msg): msg is string => typeof msg === 'string' && msg.trim().length > 0,
       );
-      if (entries.length > 0) {
-        return entries.map(([field, msg]) => `${field}: ${msg}`).join('\n');
+      if (messages.length > 0) {
+        return messages.join('\n');
       }
     }
-    if (payload?.message) {
-      return payload.message;
-    }
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+    if (status === 401) {
       return 'Vui lòng đăng nhập để thực hiện thao tác này.';
     }
+    if (status === 403) {
+      return 'Bạn không có quyền thực hiện thao tác này.';
+    }
+    if (status === 429) {
+      return 'Bạn thao tác quá nhiều lần. Vui lòng chờ một lát rồi thử lại.';
+    }
+    if (status && status >= 500) {
+      return 'Máy chủ đang bận. Vui lòng thử lại sau giây lát.';
+    }
+    if (!error.response) {
+      return 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.';
+    }
+    return fallback;
   }
-  if (error instanceof Error && error.message) {
+  if (error instanceof Error && error.message && !error.message.startsWith('Request failed with status code')) {
     return error.message;
   }
   return fallback;

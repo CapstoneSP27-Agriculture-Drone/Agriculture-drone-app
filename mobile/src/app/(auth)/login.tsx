@@ -274,8 +274,21 @@ export default function LoginScreen() {
           idNumber: data.fieldErrors?.idNumber,
           front: data.fieldErrors?.idFrontBase64,
         }));
+        setFace({
+          status: 'error',
+          message:
+            data.message ||
+            'Thông tin hoặc ảnh CCCD mặt trước chưa khớp. Vui lòng kiểm tra lại rồi bấm Đối chiếu lại.',
+        });
+        return;
       }
-      setFace({ status: 'error', message: extractApiErrorMessage(err) });
+      setFace({
+        status: 'error',
+        message: extractApiErrorMessage(
+          err,
+          'Chưa thể đối chiếu khuôn mặt lúc này. Vui lòng thử lại.',
+        ),
+      });
     }
   };
 

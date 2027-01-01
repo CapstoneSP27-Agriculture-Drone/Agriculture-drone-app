@@ -15,6 +15,7 @@ import com.droneapp.module.iam.service.SupabaseAdminAuthClient;
 import com.droneapp.module.iam.service.UserService;
 import com.droneapp.module.kyc.dto.KycAiDtos;
 import com.droneapp.module.kyc.enums.KycDocType;
+import com.droneapp.module.kyc.service.FaceVerificationService;
 import com.droneapp.module.kyc.service.GeminiKycService;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.storage.ObjectStorage;
@@ -194,6 +195,68 @@ class PublicRegistrationServiceTest {
                 .isEqualTo(FaceCheckStatus.MANUAL_REVIEW);
         assertThat(service.registerWithKyc(register(Role.FARMER, FRONT, jpeg(10))).kycStatus())
                 .isEqualTo(KycStatus.PENDING);
+    }
+
+    @Test
+    void verifyFaceApprovesSamePersonOn100ScaleAboveThreshold() {
+        when(geminiKyc.compareFaces(any(), any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 86.0, false, "Cùng một người"));
+
+        var res = service.verifyFace(face(Role.FARMER, FRONT, jpeg(20)));
+        assertThat(res.status()).isEqualTo(FaceCheckStatus.PASSED);
+        assertThat(res.remainingAttempts()).isEqualTo(0);
+    }
+
+    @Test
+    void verifyFaceNormalizesZeroToOneSimilarityAndApproves() {
+        when(geminiKyc.compareFaces(any(), any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 0.88, false, "Cùng một người"));
+
+        var res = service.verifyFace(face(Role.FARMER, FRONT, jpeg(21)));
+        assertThat(res.status()).isEqualTo(FaceCheckStatus.PASSED);
+        assertThat(res.remainingAttempts()).isEqualTo(0);
+    }
+
+    @Test
+    void verifyFaceRejectsWhenBothImagesAreIdCards() {
+        when(geminiKyc.compareFaces(any(), any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 95.0, true, "Cả hai đều là thẻ CCCD"));
+
+        var res = service.verifyFace(face(Role.FARMER, FRONT, jpeg(22)));
+        assertThat(res.status()).isEqualTo(FaceCheckStatus.RETRY);
+        assertThat(res.remainingAttempts()).isEqualTo(2);
+        assertThat(res.message()).contains("thẻ CCCD");
+    }
+
+    @Test
+    void verifyFaceRejectsGenuinelyDifferentPerson() {
+        when(geminiKyc.compareFaces(any(), any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(false, 40.0, false, "Hai người khác nhau"));
+
+        var res = service.verifyFace(face(Role.FARMER, FRONT, jpeg(23)));
+        assertThat(res.status()).isEqualTo(FaceCheckStatus.RETRY);
+        assertThat(res.remainingAttempts()).isEqualTo(2);
+        assertThat(res.message()).contains("Hai người khác nhau");
+    }
+
+    @Test
+    void verifyFaceUsesSeparateOnnxFaceServiceWhileGeminiHandlesOcr() {
+        FaceVerificationService mockOnnx = mock(FaceVerificationService.class);
+        when(mockOnnx.isConfigured()).thenReturn(true);
+        when(mockOnnx.compareFaces(any(), any(), any(), any()))
+                .thenReturn(new KycAiDtos.FaceCompareResult(true, 90.0, false, "Khuôn mặt trùng khớp với ảnh CCCD (điểm sinh trắc học 90.0%)."));
+
+        Clock clock = Clock.fixed(Instant.parse("2026-12-31T05:00:00Z"), ZoneOffset.UTC);
+        PublicRegistrationService hybrid = new PublicRegistrationService(
+                users, storage, supabaseAdminAuth,
+                new RegistrationFaceCheckStore(inMemoryChecks(), clock),
+                geminiKyc, mockOnnx, mock(AuditLogRepository.class), clock);
+
+        var res = hybrid.verifyFace(face(Role.FARMER, FRONT, jpeg(30)));
+        assertThat(res.status()).isEqualTo(FaceCheckStatus.PASSED);
+        verify(mockOnnx, times(1)).compareFaces(any(), any(), any(), any());
+        verify(geminiKyc, times(1)).extractDocumentData(any(), eq("image/jpeg"), eq(KycDocType.CCCD_FRONT));
+        verify(geminiKyc, never()).compareFaces(any(), any(), any(), any());
     }
 
     private void faceMatches(boolean match) {

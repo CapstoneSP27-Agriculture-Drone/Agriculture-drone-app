@@ -15,5 +15,9 @@ Thumbs.db
 # Logs
 *.log
 
+# ONNX Face Verification models (downloaded via backend/scripts/download-face-models.ps1)
+models/*.onnx
+backend/models/*.onnx
+
 # (Tùy chọn) Bỏ trùng thư mục junction trên Windows
 .agents/
