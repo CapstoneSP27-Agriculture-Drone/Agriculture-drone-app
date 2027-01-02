@@ -17,6 +17,7 @@ import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.order.service.PlatformConfigService;
 import com.droneapp.module.partner.enums.ReviewDecision;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.util.Actor;
@@ -47,6 +48,7 @@ public class AdminGardenService {
     private final AuditLogRepository auditLogs;
     private final NotificationRepository notifications;
     private final GardenService gardenService;
+    private final PlatformConfigService config;
     private final ObjectMapper json;
     private final Clock clock;
 
@@ -56,6 +58,7 @@ public class AdminGardenService {
                               AuditLogRepository auditLogs,
                               NotificationRepository notifications,
                               GardenService gardenService,
+                              PlatformConfigService config,
                               ObjectMapper json,
                               Clock clock) {
         this.users = users;
@@ -64,6 +67,7 @@ public class AdminGardenService {
         this.auditLogs = auditLogs;
         this.notifications = notifications;
         this.gardenService = gardenService;
+        this.config = config;
         this.json = json;
         this.clock = clock;
     }
@@ -97,6 +101,13 @@ public class AdminGardenService {
                                                   String ipAddress) {
         User admin = users.findById(Objects.requireNonNull(adminActor.userId())).orElseThrow(UserService::notFound);
         Field field = fields.lockById(Objects.requireNonNull(gardenId)).orElseThrow(GardenService::gardenNotFound);
+        if (field.getReviewStatus() != GardenReviewStatus.PENDING_REVIEW) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "GARDEN_NOT_PENDING",
+                    "Vườn không còn chờ duyệt. Danh sách đã thay đổi, hãy tải lại."
+            );
+        }
         Instant now = clock.instant();
         String oldStatus = field.getReviewStatus().name();
 
@@ -104,15 +115,23 @@ public class AdminGardenService {
             List<GeoPolygonMath.Point> vertices = GeoPolygonMath.parsePolygonVertices(json, field.getBoundaryGeojson());
             gardenService.ensureNotIntersectingNoFlyZone(vertices, LocalDate.ofInstant(now, GardenService.VN_ZONE));
 
+            boolean declaredTerrain = field.isDifficultTerrain();
             field.approve(admin, request.confirmedDifficultTerrain(), now);
             fields.save(field);
 
             recordAudit(admin, "GARDEN_APPROVED", "GARDEN", field.getId(),
                     oldStatus, GardenReviewStatus.APPROVED.name(), request.reason(), ipAddress, now);
-            notifyOwner(field.getFarm().getFarmer(), "GARDEN_APPROVED",
-                    "Thửa ruộng đã được duyệt online",
-                    "Vườn \"" + field.getName() + "\" đã được duyệt và sẵn sàng tạo hợp đồng dịch vụ bay.",
-                    field.getId(), now);
+            if (field.isDifficultTerrain() == declaredTerrain) {
+                notifyOwner(field.getFarm().getFarmer(), "GARDEN_APPROVED",
+                        "Thửa ruộng đã được duyệt online",
+                        "Vườn \"" + field.getName() + "\" đã được duyệt và sẵn sàng tạo hợp đồng dịch vụ bay.",
+                        field.getId(), now);
+            } else {
+                notifyOwner(field.getFarm().getFarmer(), GardenService.terrainCorrectedType(field.isDifficultTerrain()),
+                        "Vườn đã duyệt, địa hình được sửa lại",
+                        terrainCorrectedText(field),
+                        field.getId(), now);
+            }
         } else {
             String reason = request.reason() == null ? "" : request.reason().strip();
             if (reason.isEmpty()) {
@@ -209,6 +228,16 @@ public class AdminGardenService {
 
         recordAudit(admin, "NO_FLY_ZONE_DELETED", "NO_FLY_ZONE", zone.getId(),
                 oldState, "DELETED", zone.getName(), ipAddress, now);
+    }
+
+    private String terrainCorrectedText(Field field) {
+        String text = "Vườn \"" + field.getName() + "\" đã được duyệt. Quản lý đã sửa địa hình thành ";
+        if (!field.isDifficultTerrain()) {
+            return text + "bình thường, phí bay không cộng phụ phí địa hình khó.";
+        }
+        String percent = config.getDecimal("TERRAIN_SURCHARGE_RATE").movePointRight(2)
+                .stripTrailingZeros().toPlainString().replace('.', ',');
+        return text + "khó, phí bay cộng thêm " + percent + "%.";
     }
 
     private void recordAudit(User admin, String action, String entityType, UUID entityId,

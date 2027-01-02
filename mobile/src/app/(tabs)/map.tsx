@@ -22,6 +22,10 @@ import {
   type DjiFieldMapCanvasHandle,
   type MapLayerMode,
 } from '../../components/garden/DjiFieldMapCanvas';
+import { checkGardenBoundaryApi, type BoundaryCheckApiResponse } from '../../api/garden';
+import { extractApiErrorMessage } from '../../api/partner';
+import { GardenAreaModal } from '../../components/garden/GardenAreaModal';
+import { GardenAddressModal } from '../../components/garden/GardenAddressModal';
 import { AgriColors } from '../../constants/theme';
 import { useGardenStore } from '../../features/garden/gardenStore';
 import {
@@ -29,9 +33,11 @@ import {
   calculatePolygonAreaM2,
   calculatePolygonPerimeterM,
   formatAreaHaDisplay,
+  verticesToGeoJson,
 } from '../../features/garden/geoUtils';
 import {
   getBestCurrentLocation,
+  locateGardenAddress,
   searchVietnamPlaces,
   type PlaceSuggestion,
 } from '../../features/garden/locationHelper';
@@ -39,6 +45,7 @@ import {
   CROP_GROUP_LABELS,
   GARDEN_STATUS_META,
   MIN_GARDEN_PHOTOS,
+  type GardenAddress,
   type GardenRecord,
   type GardenStatus,
   type LatLngPoint,
@@ -86,9 +93,13 @@ export default function FieldManagementMapTab() {
   const editingBoundaryGardenId = useGardenStore((s) => s.editingBoundaryGardenId);
   const redrawRequestToken = useGardenStore((s) => s.redrawRequestToken);
   const redrawCameFromForm = useGardenStore((s) => s.redrawCameFromForm);
+  const consumeRedrawRequest = useGardenStore((s) => s.consumeRedrawRequest);
+  const pendingDeclaredAreaHa = useGardenStore((s) => s.pendingDeclaredAreaHa);
   const applyBoundaryDraft = useGardenStore((s) => s.applyBoundaryDraft);
   const cancelBoundaryRedraw = useGardenStore((s) => s.cancelBoundaryRedraw);
   const clearPendingDraftVertices = useGardenStore((s) => s.clearPendingDraftVertices);
+
+  const setNewGardenAddress = useGardenStore((s) => s.setNewGardenAddress);
 
   const [layerMode, setLayerMode] = useState<MapLayerMode>('satellite');
   const [drawerExpanded, setDrawerExpanded] = useState(false);
@@ -168,11 +179,22 @@ export default function FieldManagementMapTab() {
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [placeResults, setPlaceResults] = useState<PlaceSuggestion[]>([]);
 
+  const [addressModalVisible, setAddressModalVisible] = useState(false);
+  const [locatingAddress, setLocatingAddress] = useState(false);
+  /** Tăng khi mở hoặc hủy bước nhập địa chỉ, để bỏ qua kết quả tìm vị trí về trễ */
+  const addressRequestRef = useRef(0);
+
+  const [areaModalVisible, setAreaModalVisible] = useState(false);
+  const [checkingBoundary, setCheckingBoundary] = useState(false);
+  const [boundaryResult, setBoundaryResult] = useState<BoundaryCheckApiResponse | null>(null);
+  const [boundaryError, setBoundaryError] = useState<string | null>(null);
+  /** Tăng khi mở hoặc đóng bước xác nhận diện tích, để bỏ qua kết quả kiểm tra ranh về trễ */
+  const boundaryRequestRef = useRef(0);
+
   const [isDrawing, setIsDrawing] = useState(false);
   const [draftVertices, setDraftVertices] = useState<LatLngPoint[]>([]);
   const initialDrawVerticesRef = useRef<LatLngPoint[]>([]);
   const cameFromFormRef = useRef(false);
-  const lastConsumedRedrawTokenRef = useRef(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -182,11 +204,12 @@ export default function FieldManagementMapTab() {
 
   // Khi người dùng bấm "Vẽ lại ranh" từ màn Form (cả tạo mới lẫn sửa ruộng đã duyệt):
   // Tự động nạp sẵn bản sao lưu tạm của đa giác cũ lên bản đồ và căn khung hình đúng thửa ruộng đó
-  useEffect(() => {
-    if (redrawRequestToken === 0 || redrawRequestToken === lastConsumedRedrawTokenRef.current) {
+  // Có thể có nhiều màn Map trong ngăn xếp: chỉ màn đang hiện được nhận, và mỗi yêu cầu chỉ nhận một lần
+  useFocusEffect(useCallback(() => {
+    if (redrawRequestToken === 0) {
       return;
     }
-    lastConsumedRedrawTokenRef.current = redrawRequestToken;
+    consumeRedrawRequest();
 
     const workingCopy = pendingDraftVertices.map((v) => ({ lat: v.lat, lng: v.lng }));
     initialDrawVerticesRef.current = workingCopy.map((v) => ({ lat: v.lat, lng: v.lng }));
@@ -200,7 +223,7 @@ export default function FieldManagementMapTab() {
         mapRef.current?.fitVertices(workingCopy);
       }, 240);
     }
-  }, [redrawRequestToken, redrawCameFromForm, pendingDraftVertices, snapDrawer]);
+  }, [redrawRequestToken, redrawCameFromForm, pendingDraftVertices, snapDrawer, consumeRedrawRequest]));
 
   // Khi mở tab lần đầu: nếu đã có ruộng thì bay tới thửa đầu tiên, nếu chưa có thì thử lấy GPS nhẹ nhàng (nếu đã cấp quyền)
   const initialPositionedRef = useRef(false);
@@ -321,8 +344,38 @@ export default function FieldManagementMapTab() {
     mapRef.current?.flyTo(place.lat, place.lng, 16);
   };
 
-  const handleStartNewDrawing = () => {
+  const handleOpenAddressStep = () => {
+    addressRequestRef.current += 1;
+    setLocatingAddress(false);
+    setPlaceResults([]);
+    setAddressModalVisible(true);
+  };
+
+  const handleCancelAddressStep = () => {
+    addressRequestRef.current += 1;
+    setLocatingAddress(false);
+    setAddressModalVisible(false);
+  };
+
+  const handleSubmitAddress = async (address: GardenAddress) => {
+    const requestId = ++addressRequestRef.current;
+    setLocatingAddress(true);
+    const found = await locateGardenAddress(address);
+    if (requestId !== addressRequestRef.current) return;
+
+    setLocatingAddress(false);
+    setAddressModalVisible(false);
+    startNewDrawing(address);
+    if (found) {
+      mapRef.current?.flyTo(found.lat, found.lng, found.zoom);
+    } else {
+      toast.info('Chưa tìm thấy vị trí theo địa chỉ', 'Bấm GPS nếu bạn đang ở vườn, hoặc tự kéo bản đồ tới vườn.');
+    }
+  };
+
+  const startNewDrawing = (address: GardenAddress) => {
     clearPendingDraftVertices();
+    setNewGardenAddress(address);
     initialDrawVerticesRef.current = [];
     cameFromFormRef.current = false;
     setDraftVertices([]);
@@ -399,8 +452,49 @@ export default function FieldManagementMapTab() {
       toast.warning('Cần tối thiểu 3 điểm góc ruộng', 'Chạm bản đồ hoặc bấm Chấm tâm ngắm đủ 3 đỉnh.');
       return;
     }
+    boundaryRequestRef.current += 1;
+    setCheckingBoundary(false);
+    setBoundaryResult(null);
+    setBoundaryError(null);
+    setAreaModalVisible(true);
+  };
+
+  const handleBackToDrawing = () => {
+    boundaryRequestRef.current += 1;
+    setCheckingBoundary(false);
+    setAreaModalVisible(false);
+  };
+
+  const handleConfirmArea = async (declaredAreaHa: number) => {
+    const requestId = ++boundaryRequestRef.current;
+    setBoundaryError(null);
+    setCheckingBoundary(true);
+    try {
+      const result = await checkGardenBoundaryApi({
+        gardenId: editingBoundaryGardenId,
+        declaredAreaHa,
+        polygonGeoJson: verticesToGeoJson(draftVertices),
+      });
+      if (requestId !== boundaryRequestRef.current) return;
+      if (result.issues.length > 0 || result.areaMismatchFlagged) {
+        setBoundaryResult(result);
+      } else {
+        openFormWithBoundary(declaredAreaHa);
+      }
+    } catch (err) {
+      if (requestId !== boundaryRequestRef.current) return;
+      setBoundaryError(
+        `Chưa kiểm tra được ranh. ${extractApiErrorMessage(err, 'Kiểm tra mạng rồi bấm Xác nhận lại.')}`,
+      );
+    } finally {
+      if (requestId === boundaryRequestRef.current) setCheckingBoundary(false);
+    }
+  };
+
+  const openFormWithBoundary = (declaredAreaHa: number) => {
     const targetGardenId = editingBoundaryGardenId;
-    applyBoundaryDraft(draftVertices, targetGardenId);
+    setAreaModalVisible(false);
+    applyBoundaryDraft(draftVertices, targetGardenId, declaredAreaHa);
     cameFromFormRef.current = false;
     setIsDrawing(false);
     router.push(
@@ -409,6 +503,12 @@ export default function FieldManagementMapTab() {
         : { pathname: '/garden/garden-form', params: { fromMap: '1' } }) as never,
     );
   };
+
+  // Ranh chưa đổi thì giữ số khách đã khai, ranh mới thì gợi ý số vừa đo
+  const suggestedAreaHa =
+    pendingDeclaredAreaHa !== null && areVerticesEqual(draftVertices, pendingDraftVertices)
+      ? pendingDeclaredAreaHa
+      : draftAreaHa;
 
   const handleSelectGardenFromMap = useCallback(
     (gardenId: string) => {
@@ -450,6 +550,26 @@ export default function FieldManagementMapTab() {
         draftVertices={draftVertices}
         onSelectGarden={handleSelectGardenFromMap}
         onChangeDraftVertices={setDraftVertices}
+      />
+
+      <GardenAddressModal
+        visible={addressModalVisible}
+        locating={locatingAddress}
+        onCancel={handleCancelAddressStep}
+        onSubmit={(address) => void handleSubmitAddress(address)}
+      />
+
+      <GardenAreaModal
+        visible={areaModalVisible}
+        measuredAreaHa={draftAreaHa}
+        suggestedAreaHa={suggestedAreaHa}
+        checking={checkingBoundary}
+        result={boundaryResult}
+        error={boundaryError}
+        onRedraw={handleBackToDrawing}
+        onEditArea={() => setBoundaryResult(null)}
+        onConfirm={(declaredAreaHa) => void handleConfirmArea(declaredAreaHa)}
+        onContinue={openFormWithBoundary}
       />
 
       {/* TOP HUD: Khác nhau giữa Chế độ Quản lý & Chế độ Đo vẽ ranh ruộng */}
@@ -583,7 +703,7 @@ export default function FieldManagementMapTab() {
             </View>
 
             <Pressable
-              onPress={handleStartNewDrawing}
+              onPress={handleOpenAddressStep}
               accessibilityRole="button"
               accessibilityLabel="Vẽ ruộng mới trên bản đồ vệ tinh"
               style={({ pressed }) => [styles.primaryDrawFab, pressed && styles.pressed]}
@@ -806,7 +926,7 @@ export default function FieldManagementMapTab() {
                 </Text>
                 {gardens.length === 0 ? (
                   <Pressable
-                    onPress={handleStartNewDrawing}
+                    onPress={handleOpenAddressStep}
                     accessibilityRole="button"
                     accessibilityLabel="Bắt đầu vẽ ranh thửa ruộng đầu tiên"
                     style={({ pressed }) => [styles.emptyCtaBtn, pressed && styles.pressed]}
@@ -894,8 +1014,8 @@ export default function FieldManagementMapTab() {
                       <View style={styles.mismatchBanner}>
                         <Ionicons name="warning-outline" size={15} color="#B45309" />
                         <Text style={styles.mismatchText}>
-                          Lệch {Math.round(g.areaMismatchRatio * 100)}% so với khai báo (
-                          {g.declaredAreaHa} ha) — gắn cờ đối chiếu
+                          Khai {g.declaredAreaHa} ha, lệch {Math.round(g.areaMismatchRatio * 100)}%
+                          so với số đo từ ranh
                         </Text>
                       </View>
                     ) : null}
@@ -906,6 +1026,13 @@ export default function FieldManagementMapTab() {
                         <Text style={styles.rejectText} numberOfLines={2}>
                           Lý do từ chối: {g.rejectionReason}
                         </Text>
+                      </View>
+                    ) : null}
+
+                    {g.terrainNotice ? (
+                      <View style={styles.mismatchBanner}>
+                        <Ionicons name="information-circle-outline" size={15} color="#B45309" />
+                        <Text style={styles.mismatchText}>{g.terrainNotice}</Text>
                       </View>
                     ) : null}
 

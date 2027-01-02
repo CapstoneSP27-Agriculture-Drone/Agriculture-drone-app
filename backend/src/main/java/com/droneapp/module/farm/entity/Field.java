@@ -187,6 +187,10 @@ public class Field {
         this.updatedAt = now;
     }
 
+    public void updateObstacles(String obstaclesGeojson) {
+        this.obstaclesGeojson = obstaclesGeojson;
+    }
+
     public void markPendingReview(Instant now) {
         this.reviewStatus = GardenReviewStatus.PENDING_REVIEW;
         this.rejectionReason = null;

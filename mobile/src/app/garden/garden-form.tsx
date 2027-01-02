@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as Location from 'expo-location';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -18,71 +19,134 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { extractReviewIssues, fetchTerrainSurchargeRate } from '../../api/garden';
 import { extractApiErrorMessage } from '../../api/partner';
-import { fetchMyUser } from '../../api/user';
 import { ImagePreviewModal } from '../../components/ImagePreviewModal';
 import { AgriColors } from '../../constants/theme';
 import { useGardenStore } from '../../features/garden/gardenStore';
+import { captureFieldPhoto } from '../../features/garden/fieldPhoto';
 import {
   calculateCentroid,
   calculatePolygonAreaHa,
   calculatePolygonPerimeterM,
+  distanceToBoundaryMeters,
   evaluateAreaMismatch,
+  formatAreaForInput,
   formatAreaHaDisplay,
+  isPointInsideOrNearPolygon,
+  isValidDeclaredArea,
+  parseAreaInput,
   verticesToGeoJson,
 } from '../../features/garden/geoUtils';
 import {
-  CROP_GROUP_LABELS,
+  CROP_OPTIONS,
   GARDEN_STATUS_META,
   MIN_GARDEN_PHOTOS,
-  type CropGroup,
+  TERRAIN_OBSTACLE_OPTIONS,
   type GardenPhotoItem,
   type LatLngPoint,
+  type TerrainObstacle,
 } from '../../features/garden/types';
-import { pickAndUploadKycDocument } from '../../features/partner/imagePickerUpload';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../../features/partner/kycPreviewCache';
 import { confirm, toast } from '../../ui/feedback';
 import { UI } from '../../ui/tokens';
 
-const CROP_GROUP_OPTIONS: CropGroup[] = [
-  'RICE',
-  'FRUIT_TREE',
-  'INDUSTRIAL_CROP',
-  'VEGETABLE',
-  'OTHER',
-];
+function formatDistance(meters: number): string {
+  return meters < 1000
+    ? `${Math.round(meters)} m`
+    : `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
+}
 
-function formatAreaForInput(areaHa: number): string {
-  if (!Number.isFinite(areaHa) || areaHa <= 0) {
-    return '';
-  }
-  return Number(areaHa.toFixed(4)).toString();
+function ChoiceChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={label}
+      style={[styles.cropGroupChip, selected && styles.cropGroupChipSelected]}
+    >
+      <Text style={[styles.cropGroupChipText, selected && styles.cropGroupChipTextSelected]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function terrainSnapshot(t: {
+  difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  obstacleNote: string;
+}): string {
+  return JSON.stringify(
+    t.difficultTerrain ? [[...t.obstacles].sort(), t.obstacleNote.trim()] : null,
+  );
+}
+
+/** Gom nội dung Form về một chuỗi để biết có gì khác với bản đã lưu */
+function formSnapshot(f: {
+  name: string;
+  cropType: string;
+  declaredAreaHa: number;
+  difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  obstacleNote: string;
+  addressText: string;
+  note: string;
+  vertices: LatLngPoint[];
+  photos: GardenPhotoItem[];
+}): string {
+  return JSON.stringify([
+    f.name.trim(),
+    f.cropType.trim(),
+    Number.isFinite(f.declaredAreaHa) ? f.declaredAreaHa.toFixed(4) : '',
+    terrainSnapshot(f),
+    f.addressText.trim(),
+    f.note.trim(),
+    verticesToGeoJson(f.vertices),
+    f.photos.map((p) => p.storageKey).sort(),
+  ]);
 }
 
 export default function GardenFormScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string; fromMap?: string }>();
-  const gardenId = typeof params.id === 'string' && params.id.length > 0 ? params.id : undefined;
+  const openedId = typeof params.id === 'string' && params.id.length > 0 ? params.id : undefined;
+  /** Vườn mới đã tạo trên máy chủ nhưng bước lưu sau đó bị lỗi (vd mất mạng khi gửi ảnh) */
+  const [createdId, setCreatedId] = useState<string>();
+  const gardenId = openedId ?? createdId;
+  /** Như gardenId nhưng đọc được ngay trong lúc đang lưu, để bước tiếp theo không tạo thêm một vườn trùng */
+  const gardenIdRef = useRef(gardenId);
+  const handleCreated = (id: string) => {
+    gardenIdRef.current = id;
+    setCreatedId(id);
+  };
 
   const gardens = useGardenStore((s) => s.gardens);
   const pendingDraftVertices = useGardenStore((s) => s.pendingDraftVertices);
   const editingBoundaryGardenId = useGardenStore((s) => s.editingBoundaryGardenId);
+  const pendingDeclaredAreaHa = useGardenStore((s) => s.pendingDeclaredAreaHa);
+  const newGardenAddress = useGardenStore((s) => s.newGardenAddress);
   const boundaryDraftRevision = useGardenStore((s) => s.boundaryDraftRevision);
   const requestBoundaryRedraw = useGardenStore((s) => s.requestBoundaryRedraw);
   const clearPendingDraftVertices = useGardenStore((s) => s.clearPendingDraftVertices);
   const upsertGarden = useGardenStore((s) => s.upsertGarden);
   const deleteGarden = useGardenStore((s) => s.deleteGarden);
+  const withdrawGarden = useGardenStore((s) => s.withdrawGarden);
+  const hydrate = useGardenStore((s) => s.hydrate);
 
   const existing = useMemo(
     () => (gardenId ? gardens.find((g) => g.id === gardenId) : undefined),
     [gardenId, gardens],
   );
-
-  const meQuery = useQuery({
-    queryKey: ['user-me'],
-    queryFn: fetchMyUser,
-    retry: false,
-  });
 
   const initialVertices = useMemo(() => {
     const matchesTarget = existing
@@ -95,26 +159,55 @@ export default function GardenFormScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [name, setName] = useState(existing?.name ?? '');
-  const [cropGroup, setCropGroup] = useState<CropGroup>(existing?.cropGroup ?? 'RICE');
-  const [cropType, setCropType] = useState(existing?.cropType ?? '');
+  // Diện tích khách đã xác nhận trên bản đồ (BPMN 3.2), chỉ dùng cho đúng vườn đang vẽ
+  const confirmedAreaHa =
+    initialVertices === pendingDraftVertices ? pendingDeclaredAreaHa : null;
+
+  // Vừa vẽ lại ranh xong: điền lại những gì khách đã nhập và chụp mà chưa lưu
+  const [restored] = useState(() => {
+    const draft = useGardenStore.getState().redrawFormDraft;
+    return draft && draft.gardenId === (gardenId ?? null) ? draft : null;
+  });
+  const initial = restored ?? existing;
+
+  const [name, setName] = useState(initial?.name ?? '');
+  const [cropType, setCropType] = useState(initial?.cropType ?? '');
+  const [isOtherCrop, setIsOtherCrop] = useState(
+    () => Boolean(initial?.cropType) && !CROP_OPTIONS.some((o) => o.cropType === initial?.cropType),
+  );
   const [declaredAreaStr, setDeclaredAreaStr] = useState(() => {
+    if (confirmedAreaHa !== null) {
+      return formatAreaForInput(confirmedAreaHa);
+    }
     if (existing) {
       return String(existing.declaredAreaHa);
     }
     return formatAreaForInput(calculatePolygonAreaHa(initialVertices));
   });
-  const hasManualAreaEditRef = useRef(Boolean(existing));
+  const hasManualAreaEditRef = useRef(Boolean(existing) || confirmedAreaHa !== null);
   const lastAppliedRevisionRef = useRef(boundaryDraftRevision);
-  const [difficultTerrain, setDifficultTerrain] = useState(existing?.difficultTerrain ?? false);
-  const [province, setProvince] = useState(existing?.province ?? '');
-  const [addressText, setAddressText] = useState(existing?.addressText ?? '');
-  const [note, setNote] = useState(existing?.note ?? '');
+  const [difficultTerrain, setDifficultTerrain] = useState(initial?.difficultTerrain ?? false);
+  const [obstacles, setObstacles] = useState<TerrainObstacle[]>(initial?.obstacles ?? []);
+  const [obstacleNote, setObstacleNote] = useState(initial?.obstacleNote ?? '');
+  const surchargeQuery = useQuery({
+    queryKey: ['terrain-surcharge'],
+    queryFn: fetchTerrainSurchargeRate,
+    enabled: difficultTerrain,
+  });
+  const [province, setProvince] = useState(
+    initial ? initial.province : (newGardenAddress?.province ?? ''),
+  );
+  const [addressText, setAddressText] = useState(() => {
+    if (initial) return initial.addressText;
+    return newGardenAddress ? `${newGardenAddress.hamlet}, ${newGardenAddress.commune}` : '';
+  });
+  const [note, setNote] = useState(initial?.note ?? '');
   const [vertices, setVertices] = useState<LatLngPoint[]>(initialVertices);
-  const [photos, setPhotos] = useState<GardenPhotoItem[]>(existing?.photos ?? []);
+  const [photos, setPhotos] = useState<GardenPhotoItem[]>(initial?.photos ?? []);
 
   const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [submittingMode, setSubmittingMode] = useState<'draft' | 'submit' | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -135,9 +228,19 @@ export default function GardenFormScreen() {
     const nextGeoJson = verticesToGeoJson(pendingDraftVertices);
     if (nextGeoJson !== prevGeoJson) {
       setVertices(pendingDraftVertices);
-      hasManualAreaEditRef.current = false;
+      hasManualAreaEditRef.current = pendingDeclaredAreaHa !== null;
     }
-  }, [boundaryDraftRevision, editingBoundaryGardenId, existing, pendingDraftVertices, vertices]);
+    if (pendingDeclaredAreaHa !== null) {
+      setDeclaredAreaStr(formatAreaForInput(pendingDeclaredAreaHa));
+    }
+  }, [
+    boundaryDraftRevision,
+    editingBoundaryGardenId,
+    existing,
+    pendingDeclaredAreaHa,
+    pendingDraftVertices,
+    vertices,
+  ]);
 
   const measuredAreaHa = useMemo(() => calculatePolygonAreaHa(vertices), [vertices]);
   const perimeterM = useMemo(() => calculatePolygonPerimeterM(vertices), [vertices]);
@@ -183,7 +286,7 @@ export default function GardenFormScreen() {
     toast.success('Đã đồng bộ diện tích từ bản đồ', `${measuredAreaHa.toFixed(3)} ha`);
   };
 
-  const declaredNum = Number(declaredAreaStr.replace(',', '.'));
+  const declaredNum = parseAreaInput(declaredAreaStr);
   const mismatch = useMemo(
     () => evaluateAreaMismatch(declaredNum, measuredAreaHa),
     [declaredNum, measuredAreaHa],
@@ -255,20 +358,46 @@ export default function GardenFormScreen() {
     };
   }, [centroid.lat, centroid.lng, vertices.length, province, addressText]);
 
-  const insidePhotosCount = useMemo(
-    () => photos.filter((p) => p.insidePolygon).length,
-    [photos],
+  // Tính lại theo ranh đang hiển thị, vì khách có thể vẽ lại ranh sau khi đã chụp ảnh
+  const checkedPhotos = useMemo(
+    () =>
+      photos.map((p) => ({
+        ...p,
+        insidePolygon:
+          p.lat !== null &&
+          p.lng !== null &&
+          isPointInsideOrNearPolygon(p.lat, p.lng, vertices),
+      })),
+    [photos, vertices],
   );
+  const insidePhotosCount = checkedPhotos.filter((p) => p.insidePolygon).length;
 
   const openRedrawMap = () => {
-    requestBoundaryRedraw(vertices, existing?.id ?? null);
+    requestBoundaryRedraw(
+      vertices,
+      isValidDeclaredArea(declaredNum) ? declaredNum : null,
+      {
+        gardenId: gardenIdRef.current ?? null,
+        name,
+        cropType,
+        difficultTerrain,
+        obstacles,
+        obstacleNote,
+        province,
+        addressText,
+        note,
+        photos,
+      },
+    );
     router.navigate('/(tabs)/map' as never);
   };
 
   const handleRedrawOnMap = async () => {
-    const needsConfirm =
-      existing?.status === 'APPROVED' || existing?.status === 'PENDING_REVIEW';
-    if (!needsConfirm) {
+    if (capturingPhoto) {
+      toast.info('Đang lưu ảnh', 'Chờ ảnh tải lên xong rồi vẽ lại ranh.');
+      return;
+    }
+    if (existing?.status !== 'APPROVED') {
       openRedrawMap();
       return;
     }
@@ -285,12 +414,79 @@ export default function GardenFormScreen() {
     }
   };
 
-  const handleCloseForm = () => {
-    if (!existing) {
+  /** BPMN 7.1: đang chờ duyệt thì chỉ xem, muốn sửa phải rút về nháp */
+  const underReview = existing?.status === 'PENDING_REVIEW';
+  const approved = existing?.status === 'APPROVED';
+  /** BPMN 13.1: đang có đơn thì chỉ sửa được tên và ghi chú */
+  const lockedByOrder = approved && existing.lockedByOrder;
+  const detailsLocked = underReview || lockedByOrder;
+  const terrainChanged =
+    !existing ||
+    terrainSnapshot(existing) !== terrainSnapshot({ difficultTerrain, obstacles, obstacleNote });
+  /** BPMN 13.3: các mục khách đổi làm vườn đã duyệt phải duyệt lại */
+  const reviewTriggers =
+    approved && !lockedByOrder
+      ? [
+          verticesToGeoJson(vertices) !== verticesToGeoJson(existing.vertices) ? 'ranh' : '',
+          cropType.trim() !== existing.cropType.trim() ? 'loại cây' : '',
+          terrainChanged ? 'địa hình' : '',
+        ].filter(Boolean)
+      : [];
+  const saveLabel = approved ? 'Lưu thay đổi' : 'Lưu nháp';
+
+  // Tỉnh không tính vào đây: app tự điền khi ô trống nên khách chưa sửa gì cũng có thể khác bản đã lưu
+  const hasUnsavedChanges =
+    !underReview &&
+    (capturingPhoto ||
+      (existing
+        ? formSnapshot(existing) !==
+          formSnapshot({
+            name,
+            cropType,
+            declaredAreaHa: declaredNum,
+            difficultTerrain,
+            obstacles,
+            obstacleNote,
+            addressText,
+            note,
+            vertices,
+            photos,
+          })
+        : vertices.length >= 3 || name.trim() !== '' || photos.length > 0));
+
+  const handleCloseForm = async () => {
+    if (hasUnsavedChanges) {
+      const leave = await confirm({
+        variant: 'warning',
+        title: existing ? 'Thoát mà chưa lưu thay đổi?' : 'Thoát mà chưa lưu vườn?',
+        message: existing
+          ? `Những gì bạn vừa sửa hoặc ảnh vừa chụp sẽ mất. Bấm "${saveLabel}" ở cuối trang nếu muốn giữ lại.`
+          : 'Ranh và thông tin vừa nhập sẽ mất. Bấm "Lưu nháp" ở cuối trang nếu muốn giữ lại.',
+        cancelText: 'Ở lại',
+        confirmText: 'Thoát, không lưu',
+      });
+      if (!leave) return;
+    }
+    if (!openedId || hasUnsavedChanges) {
       clearPendingDraftVertices();
     }
     router.navigate('/(tabs)/map' as never);
   };
+
+  // Nút quay lại của Android cũng phải hỏi như mũi tên trên màn hình
+  const closeFormRef = useRef(handleCloseForm);
+  useEffect(() => {
+    closeFormRef.current = handleCloseForm;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        void closeFormRef.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
 
   // Tải signed URL xem trước cho các ảnh thực địa đã lưu trên Supabase Storage
   useEffect(() => {
@@ -322,38 +518,51 @@ export default function GardenFormScreen() {
       toast.warning('Chưa có ranh ruộng', 'Vẽ ranh trên bản đồ trước khi chụp ảnh.');
       return;
     }
+    if (!gardenIdRef.current && !(await saveDraftBeforePhotos())) {
+      return;
+    }
 
     try {
       setCapturingPhoto(true);
-      const uploaded = await pickAndUploadKycDocument('camera');
-      if (!uploaded) {
+      const captured = await captureFieldPhoto();
+      if (!captured) {
         return;
       }
 
-      void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
+      void saveKycPreviewUri(captured.storageKey, captured.localUri);
+      const inside = isPointInsideOrNearPolygon(captured.lat, captured.lng, vertices);
 
       const nextItem: GardenPhotoItem = {
         id: `photo-${Date.now()}`,
-        storageKey: uploaded.remoteValue,
-        uri: uploaded.localUri,
-        lat: null,
-        lng: null,
-        takenAt: new Date().toISOString(),
-        insidePolygon: true,
+        storageKey: captured.storageKey,
+        uri: captured.localUri,
+        lat: captured.lat,
+        lng: captured.lng,
+        takenAt: captured.takenAt,
+        insidePolygon: inside,
         persisted: false,
       };
 
       setPhotos((prev) => [...prev, nextItem]);
 
-      toast.success('Đã tải ảnh thửa ruộng');
+      if (inside) {
+        toast.success('Đã lưu ảnh, GPS nằm trong ranh');
+      } else {
+        toast.warning('Ảnh chụp ngoài ranh ruộng', 'Ảnh này không được tính. Hãy vào ruộng rồi chụp lại.');
+      }
     } catch (err) {
       toast.error(
-        'Không thể tải ảnh thửa ruộng',
-        extractApiErrorMessage(err, 'Kiểm tra Camera và kết nối mạng.'),
+        'Chưa lưu được ảnh thửa ruộng',
+        extractApiErrorMessage(err, 'Kiểm tra Camera, GPS và kết nối mạng.'),
       );
     } finally {
       setCapturingPhoto(false);
     }
+  };
+
+  const toggleObstacle = (key: TerrainObstacle) => {
+    setObstacles((prev) => (prev.includes(key) ? prev.filter((o) => o !== key) : [...prev, key]));
+    setFieldErrors(({ obstacles: _removed, ...rest }) => rest);
   };
 
   const handleRemovePhoto = (photoId: string) => {
@@ -365,8 +574,17 @@ export default function GardenFormScreen() {
     if (name.trim().length < 2) {
       errs.name = 'Vui lòng nhập tên thửa ruộng / mảnh vườn (tối thiểu 2 ký tự).';
     }
-    if (cropType.trim().length < 2) {
-      errs.cropType = 'Vui lòng nhập loại cây trồng cụ thể (ví dụ: Lúa ST25, Sầu riêng...).';
+    // Các mục còn lại đang khóa và giữ nguyên như đã duyệt nên không bắt khách điền
+    if (lockedByOrder) {
+      setFieldErrors(errs);
+      return Object.keys(errs).length === 0;
+    }
+    if (!cropType.trim()) {
+      errs.cropType = isOtherCrop ? 'Vui lòng ghi tên loại cây.' : 'Vui lòng chọn loại cây.';
+    }
+    // Quản lý có thể đã chốt "khó" mà không kèm vật cản: khách không đổi địa hình thì không bắt ghi
+    if ((!approved || terrainChanged) && difficultTerrain && obstacles.length === 0 && !obstacleNote.trim()) {
+      errs.obstacles = 'Vui lòng chọn hoặc ghi ít nhất một vật cản.';
     }
     if (!Number.isFinite(declaredNum) || declaredNum <= 0 || declaredNum > 5000) {
       errs.declaredArea = 'Vui lòng nhập diện tích khai báo hợp lệ (ha, lớn hơn 0).';
@@ -381,43 +599,101 @@ export default function GardenFormScreen() {
     return Object.keys(errs).length === 0;
   };
 
+  /** BPMN 6.2: báo mọi mục chưa đạt, rồi đưa khách tới chỗ bổ sung mục đầu tiên */
+  const showReviewIssues = async (issues: Record<string, string>) => {
+    const lines = Object.values(issues).flatMap((text) => text.split('\n'));
+    const needsKyc = 'KYC_REQUIRED' in issues;
+    const needsRedraw = Object.keys(issues).some(
+      (code) => code !== 'KYC_REQUIRED' && code !== 'INSUFFICIENT_GARDEN_PHOTOS',
+    );
+    const ok = await confirm({
+      variant: 'warning',
+      title: `${approved ? 'Chưa lưu được' : 'Chưa gửi duyệt được'}: ${lines.length} mục chưa đạt`,
+      message: `${lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}\n\n${
+        approved
+          ? 'Thay đổi chưa được lưu, vườn vẫn "Đã duyệt" như cũ. Bổ sung xong bạn lưu lại.'
+          : 'Thông tin vườn đã được lưu. Bổ sung xong bạn gửi lại.'
+      }`,
+      cancelText: 'Để sau',
+      confirmText: needsKyc ? 'Xác thực KYC' : needsRedraw ? 'Vẽ lại ranh' : 'Chụp thêm ảnh',
+    });
+    if (!ok) return;
+    if (needsKyc) {
+      router.push('/kyc');
+    } else if (needsRedraw) {
+      await handleRedrawOnMap();
+    } else {
+      await handleCaptureFieldPhoto();
+    }
+  };
+
+  const saveGarden = async (submitForReview: boolean) => {
+    if (lockedByOrder) {
+      return upsertGarden({ ...existing, name, note, submitForReview: false });
+    }
+
+    // Khách tự ghi trùng tên có sẵn (vd "lúa") thì vẫn về đúng nhóm, vì giá bay tính theo nhóm cây
+    const typedCrop = cropType.trim();
+    const keptCrop =
+      existing?.cropType === typedCrop
+        ? { cropGroup: existing.cropGroup, cropType: typedCrop }
+        : undefined;
+    const knownCrop = CROP_OPTIONS.find(
+      (o) => o.cropType.normalize('NFC').toLowerCase() === typedCrop.normalize('NFC').toLowerCase(),
+    );
+    // Vườn đã duyệt mà khách không đổi cây thì gửi lại đúng nhóm cũ, để không bị tính là đổi cây
+    const crop = (approved ? (keptCrop ?? knownCrop) : (knownCrop ?? keptCrop)) ?? {
+      cropGroup: 'OTHER' as const,
+      cropType: typedCrop,
+    };
+
+    return upsertGarden({
+      id: gardenIdRef.current,
+      onCreated: handleCreated,
+      name,
+      cropGroup: crop.cropGroup,
+      cropType: crop.cropType,
+      declaredAreaHa: declaredNum,
+      difficultTerrain,
+      obstacles,
+      obstacleNote,
+      province,
+      addressText,
+      note,
+      vertices,
+      photos: checkedPhotos,
+      submitForReview,
+    });
+  };
+
+  /** BPMN 4.3: vườn mới phải lưu "Nháp" xong rồi mới chụp ảnh, để thoát app giữa chừng không mất ranh. */
+  const saveDraftBeforePhotos = async (): Promise<boolean> => {
+    if (!validateBasicFields()) {
+      toast.error('Chưa chụp ảnh được', 'Điền đủ các mục báo đỏ để lưu nháp vườn trước khi chụp.');
+      return false;
+    }
+    try {
+      setSubmittingMode('draft');
+      await saveGarden(false);
+      toast.success('Đã lưu nháp vườn', 'Giờ bạn chụp ảnh tại ruộng.');
+      return true;
+    } catch (err) {
+      toast.error('Chưa lưu nháp được nên chưa chụp ảnh', extractApiErrorMessage(err));
+      return false;
+    } finally {
+      setSubmittingMode(null);
+    }
+  };
+
   const handleSave = async (submitForReview: boolean) => {
     if (!validateBasicFields()) {
       toast.error('Thông tin chưa đầy đủ', 'Kiểm tra các mục báo đỏ trên biểu mẫu.');
       return;
     }
 
-    if (submitForReview) {
-      if (meQuery.data && meQuery.data.kycStatus !== 'APPROVED') {
-        toast.warning('Cần duyệt KYC trước khi gửi', 'Bạn có thể Lưu nháp và xác thực tại Hồ sơ.');
-        return;
-      }
-
-      if (insidePhotosCount < MIN_GARDEN_PHOTOS) {
-        toast.error(
-          `Chưa đủ ${MIN_GARDEN_PHOTOS} ảnh thực địa`,
-          `Hiện có ${insidePhotosCount}/${MIN_GARDEN_PHOTOS} ảnh hợp lệ.`,
-        );
-        return;
-      }
-    }
-
     try {
       setSubmittingMode(submitForReview ? 'submit' : 'draft');
-      await upsertGarden({
-        id: existing?.id,
-        name,
-        cropGroup,
-        cropType,
-        declaredAreaHa: declaredNum,
-        difficultTerrain,
-        province,
-        addressText,
-        note,
-        vertices,
-        photos,
-        submitForReview,
-      });
+      await saveGarden(submitForReview);
 
       toast.success(
         submitForReview ? 'Đã gửi duyệt thửa ruộng' : 'Đã lưu bản nháp thửa ruộng',
@@ -427,12 +703,82 @@ export default function GardenFormScreen() {
       );
       router.navigate('/(tabs)/map' as never);
     } catch (err) {
+      const issues = extractReviewIssues(err);
+      if (issues) {
+        void showReviewIssues(issues);
+        return;
+      }
       toast.error(
         submitForReview ? 'Gửi duyệt thất bại' : 'Lưu bản nháp thất bại',
         extractApiErrorMessage(err),
       );
+      // Trạng thái vườn có thể đã đổi trên máy chủ (vd đã gửi duyệt nhưng mất mạng lúc nhận trả lời)
+      void hydrate(true);
     } finally {
       setSubmittingMode(null);
+    }
+  };
+
+  /** BPMN 13.1–13.3: vườn đã duyệt thì lưu ngay, trừ khi đổi ranh, cây hoặc địa hình mới phải duyệt lại */
+  const handleSaveApproved = async () => {
+    if (!validateBasicFields()) {
+      toast.error('Thông tin chưa đầy đủ', 'Kiểm tra các mục báo đỏ trên biểu mẫu.');
+      return;
+    }
+    if (reviewTriggers.length > 0) {
+      const ok = await confirm({
+        variant: 'warning',
+        title: 'Lưu và chờ duyệt lại?',
+        message: `Bạn đã đổi ${reviewTriggers.join(', ')}. Vườn sẽ về "Chờ duyệt" và chưa đặt đơn được cho tới khi quản lý duyệt lại.`,
+        cancelText: 'Xem lại',
+        confirmText: 'Lưu và chờ duyệt',
+      });
+      if (!ok) return;
+    }
+
+    try {
+      setSubmittingMode('submit');
+      const saved = await saveGarden(false);
+      if (saved.status === 'PENDING_REVIEW') {
+        toast.success('Đã gửi duyệt lại', 'Quản lý duyệt xong bạn đặt đơn được như trước.');
+      } else {
+        toast.success('Đã lưu thay đổi', 'Vườn vẫn "Đã duyệt".');
+      }
+      router.navigate('/(tabs)/map' as never);
+    } catch (err) {
+      const issues = extractReviewIssues(err);
+      if (issues) {
+        void showReviewIssues(issues);
+      } else {
+        toast.error('Chưa lưu được thay đổi', extractApiErrorMessage(err));
+      }
+      // Vườn có thể vừa có đơn, hoặc ảnh đã gửi xong trước khi lỗi
+      void hydrate(true);
+    } finally {
+      setSubmittingMode(null);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!existing) return;
+    const ok = await confirm({
+      variant: 'warning',
+      title: 'Rút vườn về để sửa?',
+      message: 'Vườn sẽ về "Nháp" và quản lý ngừng duyệt. Sửa xong bạn cần gửi duyệt lại.',
+      cancelText: 'Để chờ duyệt',
+      confirmText: 'Rút về để sửa',
+    });
+    if (!ok) return;
+
+    try {
+      setWithdrawing(true);
+      await withdrawGarden(existing.id);
+      toast.success('Đã rút vườn về nháp', 'Sửa xong nhớ gửi duyệt lại.');
+    } catch (err) {
+      toast.error('Chưa rút được vườn', extractApiErrorMessage(err));
+      void hydrate(true);
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -457,17 +803,22 @@ export default function GardenFormScreen() {
     }
   };
 
+  // Lưu khi ảnh chưa tải xong thì vườn sẽ thiếu ảnh đó
+  const saveLocked = submittingMode !== null || capturingPhoto;
+
   const statusMeta = existing ? GARDEN_STATUS_META[existing.status] : null;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      {/* iPhone: không cho vuốt thoát khi còn thay đổi chưa lưu, để khách đi qua câu hỏi ở mũi tên */}
+      <Stack.Screen options={{ gestureEnabled: !hasUnsavedChanges }} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.topBar}>
           <Pressable
-            onPress={handleCloseForm}
+            onPress={() => void handleCloseForm()}
             accessibilityRole="button"
             accessibilityLabel="Quay lại bản đồ ruộng"
             style={styles.iconBtn}
@@ -513,6 +864,23 @@ export default function GardenFormScreen() {
                   Lý do cần chỉnh sửa: {existing.rejectionReason}
                 </Text>
               ) : null}
+              {existing.terrainNotice ? (
+                <Text style={styles.underReviewBody}>{existing.terrainNotice}</Text>
+              ) : null}
+              {lockedByOrder ? (
+                <Text style={styles.underReviewBody}>
+                  Vườn đang có đơn nên chỉ sửa được tên và ghi chú. Đơn kết thúc rồi bạn sửa các mục khác.
+                </Text>
+              ) : approved ? (
+                <Text style={styles.underReviewBody}>
+                  Đổi ranh, loại cây hoặc địa hình thì vườn phải duyệt lại. Sửa mục khác thì lưu ngay.
+                </Text>
+              ) : null}
+              {underReview ? (
+                <Text style={styles.underReviewBody}>
+                  Quản lý đang xem vườn này nên chưa sửa được. Muốn sửa, bạn rút vườn về nháp rồi gửi duyệt lại.
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
@@ -520,19 +888,21 @@ export default function GardenFormScreen() {
           <View style={styles.card}>
             <View style={styles.cardHeaderRow}>
               <Text style={styles.sectionTitle}>1. Ranh giới đo trên bản đồ vệ tinh</Text>
-              <Pressable
-                onPress={() => {
-                  void handleRedrawOnMap();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Chỉnh sửa ranh ruộng trên bản đồ vệ tinh"
-                style={({ pressed }) => [styles.redrawBtn, pressed && styles.pressed]}
-              >
-                <Ionicons name="map-outline" size={15} color={AgriColors.primary} />
-                <Text style={styles.redrawBtnText}>
-                  {vertices.length >= 3 ? 'Vẽ lại ranh' : 'Mở bản đồ vẽ'}
-                </Text>
-              </Pressable>
+              {detailsLocked ? null : (
+                <Pressable
+                  onPress={() => {
+                    void handleRedrawOnMap();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chỉnh sửa ranh ruộng trên bản đồ vệ tinh"
+                  style={({ pressed }) => [styles.redrawBtn, pressed && styles.pressed]}
+                >
+                  <Ionicons name="map-outline" size={15} color={AgriColors.primary} />
+                  <Text style={styles.redrawBtnText}>
+                    {vertices.length >= 3 ? 'Vẽ lại ranh' : 'Mở bản đồ vẽ'}
+                  </Text>
+                </Pressable>
+              )}
             </View>
 
             <View style={styles.telemetrySummaryBox}>
@@ -562,7 +932,10 @@ export default function GardenFormScreen() {
           </View>
 
           {/* NHÓM 2: THÔNG TIN CANH TÁC & ĐỊA HÌNH */}
-          <View style={styles.card}>
+          <View
+            style={[styles.card, underReview && styles.readOnly]}
+            pointerEvents={underReview ? 'none' : 'auto'}
+          >
             <Text style={styles.sectionTitle}>2. Thông tin thửa ruộng & cây trồng</Text>
 
             <View style={styles.fieldGroup}>
@@ -577,132 +950,181 @@ export default function GardenFormScreen() {
               {fieldErrors.name ? <Text style={styles.errorText}>{fieldErrors.name}</Text> : null}
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Nhóm cây trồng (tính đơn giá phun/ha) *</Text>
-              <View style={styles.cropGroupWrap}>
-                {CROP_GROUP_OPTIONS.map((cg) => {
-                  const selected = cropGroup === cg;
-                  return (
-                    <Pressable
-                      key={cg}
-                      onPress={() => setCropGroup(cg)}
-                      accessibilityRole="button"
-                      accessibilityLabel={CROP_GROUP_LABELS[cg]}
-                      style={[
-                        styles.cropGroupChip,
-                        selected && styles.cropGroupChipSelected,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.cropGroupChipText,
-                          selected && styles.cropGroupChipTextSelected,
-                        ]}
-                      >
-                        {CROP_GROUP_LABELS[cg]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Loại / Giống cây cụ thể *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Lúa ST25, Sầu riêng Ri6, Xoài cát..."
-                placeholderTextColor="#9CA3AF"
-                value={cropType}
-                onChangeText={setCropType}
-              />
-              {fieldErrors.cropType ? (
-                <Text style={styles.errorText}>{fieldErrors.cropType}</Text>
-              ) : null}
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Diện tích khai báo (ha) *</Text>
-              <View style={styles.areaInputRow}>
-                <TextInput
-                  style={[styles.input, styles.areaInputFlex]}
-                  placeholder="Tự điền từ bản đồ hoặc nhập (ha)"
-                  placeholderTextColor="#9CA3AF"
-                  keyboardType="decimal-pad"
-                  value={declaredAreaStr}
-                  onChangeText={handleChangeDeclaredArea}
-                />
-                {measuredAreaHa > 0 ? (
-                  <Pressable
-                    onPress={handleSyncAreaFromMap}
-                    accessibilityRole="button"
-                    accessibilityLabel="Lấy lại diện tích đo từ bản đồ"
-                    style={({ pressed }) => [styles.syncAreaBtn, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="sync-outline" size={16} color={AgriColors.primary} />
-                    <Text style={styles.syncAreaBtnText}>Lấy theo bản đồ</Text>
-                  </Pressable>
+            <View
+              style={[styles.lockableGroup, lockedByOrder && styles.readOnly]}
+              pointerEvents={lockedByOrder ? 'none' : 'auto'}
+            >
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Loại cây *</Text>
+                <View style={styles.cropGroupWrap}>
+                  {CROP_OPTIONS.map((option) => (
+                    <ChoiceChip
+                      key={option.cropType}
+                      label={option.cropType}
+                      selected={!isOtherCrop && cropType === option.cropType}
+                      onPress={() => {
+                        setIsOtherCrop(false);
+                        setCropType(option.cropType);
+                        setFieldErrors(({ cropType: _removed, ...rest }) => rest);
+                      }}
+                    />
+                  ))}
+                  <ChoiceChip
+                    label="Cây khác"
+                    selected={isOtherCrop}
+                    onPress={() => {
+                      if (isOtherCrop) return;
+                      setIsOtherCrop(true);
+                      setCropType('');
+                      setFieldErrors(({ cropType: _removed, ...rest }) => rest);
+                    }}
+                  />
+                </View>
+                {isOtherCrop ? (
+                  <TextInput
+                    style={[styles.input, { marginTop: 8 }]}
+                    placeholder="Ví dụ: Mít, thanh long, cà phê..."
+                    placeholderTextColor="#9CA3AF"
+                    accessibilityLabel="Ghi tên loại cây"
+                    maxLength={120}
+                    value={cropType}
+                    onChangeText={(text) => {
+                      setCropType(text);
+                      setFieldErrors(({ cropType: _removed, ...rest }) => rest);
+                    }}
+                  />
+                ) : null}
+                {fieldErrors.cropType ? (
+                  <Text style={styles.errorText}>{fieldErrors.cropType}</Text>
                 ) : null}
               </View>
-              {measuredAreaHa > 0 ? (
-                <Text style={styles.areaMeasureHint}>
-                  Số đo từ ranh bản đồ: {measuredAreaHa.toFixed(3)} ha
-                </Text>
-              ) : null}
-              {fieldErrors.declaredArea ? (
-                <Text style={styles.errorText}>{fieldErrors.declaredArea}</Text>
-              ) : null}
 
-              {mismatch.flagged ? (
-                <View style={styles.mismatchWarningBox}>
-                  <Ionicons name="warning-outline" size={18} color="#B45309" />
-                  <Text style={styles.mismatchWarningText}>
-                    Diện tích đo từ ranh vệ tinh ({measuredAreaHa.toFixed(3)} ha) đang lệch{' '}
-                    {Math.round(mismatch.ratio * 100)}% so với diện tích khai báo (vượt ngưỡng 20%).
-                    Bạn vẫn gửi được nhưng hồ sơ sẽ gắn cờ để Quản lý kiểm tra lại ranh.
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Diện tích khai báo (ha) *</Text>
+                <View style={styles.areaInputRow}>
+                  <TextInput
+                    style={[styles.input, styles.areaInputFlex]}
+                    placeholder="Tự điền từ bản đồ hoặc nhập (ha)"
+                    placeholderTextColor="#9CA3AF"
+                    keyboardType="decimal-pad"
+                    value={declaredAreaStr}
+                    onChangeText={handleChangeDeclaredArea}
+                  />
+                  {measuredAreaHa > 0 ? (
+                    <Pressable
+                      onPress={handleSyncAreaFromMap}
+                      accessibilityRole="button"
+                      accessibilityLabel="Lấy lại diện tích đo từ bản đồ"
+                      style={({ pressed }) => [styles.syncAreaBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="sync-outline" size={16} color={AgriColors.primary} />
+                      <Text style={styles.syncAreaBtnText}>Lấy theo bản đồ</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {measuredAreaHa > 0 ? (
+                  <Text style={styles.areaMeasureHint}>
+                    Số đo từ ranh bản đồ: {measuredAreaHa.toFixed(3)} ha
+                  </Text>
+                ) : null}
+                {fieldErrors.declaredArea ? (
+                  <Text style={styles.errorText}>{fieldErrors.declaredArea}</Text>
+                ) : null}
+
+                {mismatch.flagged ? (
+                  <View style={styles.mismatchWarningBox}>
+                    <Ionicons name="warning-outline" size={18} color="#B45309" />
+                    <Text style={styles.mismatchWarningText}>
+                      Diện tích khai báo đang lệch {Math.round(mismatch.ratio * 100)}% so với số đo từ
+                      ranh vệ tinh ({measuredAreaHa.toFixed(3)} ha), vượt ngưỡng 20%.
+                      Bạn vẫn gửi được nhưng hồ sơ sẽ gắn cờ để Quản lý kiểm tra lại ranh.
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.terrainSwitchBox}>
+                <View style={styles.terrainTextWrap}>
+                  <Text style={styles.terrainTitle}>Địa hình khó bay</Text>
+                  <Text style={styles.terrainDesc}>
+                    Bật nếu ruộng có dây điện, cây cao, kênh mương hoặc nằm sát nhà dân.
                   </Text>
                 </View>
-              ) : null}
-            </View>
-
-            <View style={styles.terrainSwitchBox}>
-              <View style={styles.terrainTextWrap}>
-                <Text style={styles.terrainTitle}>Địa hình khó bay</Text>
-                <Text style={styles.terrainDesc}>
-                  Bật nếu ruộng nằm trên đồi dốc, xen nhiều cây cổ thụ cao hoặc có đường dây điện cắt ngang ranh bay.
-                </Text>
+                <Switch
+                  accessibilityLabel="Địa hình khó bay"
+                  value={difficultTerrain}
+                  onValueChange={setDifficultTerrain}
+                  trackColor={{ false: '#CBD5E1', true: '#2DD4BF' }}
+                  thumbColor={difficultTerrain ? '#0F766E' : '#F8FAFC'}
+                />
               </View>
-              <Switch
-                value={difficultTerrain}
-                onValueChange={setDifficultTerrain}
-                trackColor={{ false: '#CBD5E1', true: '#2DD4BF' }}
-                thumbColor={difficultTerrain ? '#0F766E' : '#F8FAFC'}
-              />
-            </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Tỉnh / Thành phố</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Tự động điền từ tọa độ ruộng hoặc tự nhập"
-                placeholderTextColor="#9CA3AF"
-                value={province}
-                onChangeText={setProvince}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Địa chỉ xã / ấp / vị trí ruộng *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ấp / Xã / Huyện hoặc điểm nhận diện bờ kênh"
-                placeholderTextColor="#9CA3AF"
-                value={addressText}
-                onChangeText={setAddressText}
-              />
-              {fieldErrors.addressText ? (
-                <Text style={styles.errorText}>{fieldErrors.addressText}</Text>
+              {difficultTerrain ? (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Ruộng có vật cản nào? (chọn hoặc tự ghi) *</Text>
+                  <View style={styles.cropGroupWrap}>
+                    {TERRAIN_OBSTACLE_OPTIONS.map((option) => (
+                      <ChoiceChip
+                        key={option.key}
+                        label={option.label}
+                        selected={obstacles.includes(option.key)}
+                        onPress={() => toggleObstacle(option.key)}
+                      />
+                    ))}
+                  </View>
+                  <TextInput
+                    style={[styles.input, styles.multilineInput]}
+                    placeholder="Ghi rõ vật cản, ví dụ: dây điện chạy ngang góc phía đông, trụ viễn thông giữa ruộng"
+                    placeholderTextColor="#9CA3AF"
+                    accessibilityLabel="Ghi rõ vật cản"
+                    multiline
+                    maxLength={300}
+                    value={obstacleNote}
+                    onChangeText={(text) => {
+                      setObstacleNote(text);
+                      setFieldErrors(({ obstacles: _removed, ...rest }) => rest);
+                    }}
+                  />
+                  {fieldErrors.obstacles ? (
+                    <Text style={styles.errorText}>{fieldErrors.obstacles}</Text>
+                  ) : null}
+                  <View style={styles.mismatchWarningBox}>
+                    <Ionicons name="cash-outline" size={18} color="#B45309" />
+                    <Text style={styles.mismatchWarningText}>
+                      {surchargeQuery.data !== undefined
+                        ? `Phụ phí dự kiến ${Math.round(surchargeQuery.data * 100)}% phí bay. `
+                        : 'Ruộng khó bay có thêm phụ phí, tính theo phí bay. '}
+                      Quản lý sẽ xem ảnh và xác nhận trước khi tính.
+                    </Text>
+                  </View>
+                </View>
               ) : null}
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Tỉnh / Thành phố</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Tự động điền từ tọa độ ruộng hoặc tự nhập"
+                  placeholderTextColor="#9CA3AF"
+                  value={province}
+                  onChangeText={setProvince}
+                />
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Địa chỉ xã / ấp / vị trí ruộng *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ấp / Xã / Huyện hoặc điểm nhận diện bờ kênh"
+                  placeholderTextColor="#9CA3AF"
+                  value={addressText}
+                  onChangeText={setAddressText}
+                />
+                {fieldErrors.addressText ? (
+                  <Text style={styles.errorText}>{fieldErrors.addressText}</Text>
+                ) : null}
+              </View>
+
             </View>
 
             <View style={styles.fieldGroup}>
@@ -726,30 +1148,38 @@ export default function GardenFormScreen() {
                 3. Ảnh chụp thực địa ({insidePhotosCount}/{MIN_GARDEN_PHOTOS} ảnh)
               </Text>
             </View>
-            <Text style={styles.photoRuleHint}>
-              Chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh thực tế thửa ruộng bằng Camera của ứng dụng để quản lý đối chiếu khi duyệt.
-            </Text>
+            {detailsLocked ? null : (
+              <>
+                <Text style={styles.photoRuleHint}>
+                  Đứng trong ruộng và chụp tối thiểu {MIN_GARDEN_PHOTOS} ảnh. Nhớ bật GPS: chỉ ảnh chụp trong ranh mới được tính.
+                </Text>
 
-            <Pressable
-              disabled={capturingPhoto}
-              onPress={() => void handleCaptureFieldPhoto()}
-              accessibilityRole="button"
-              accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera"
-              style={({ pressed }) => [styles.cameraCaptureBtn, pressed && styles.pressed]}
-            >
-              {capturingPhoto ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Ionicons name="camera" size={20} color="#FFFFFF" />
-              )}
-              <Text style={styles.cameraCaptureText}>
-                {capturingPhoto ? 'Đang tải ảnh lên hệ thống...' : 'Mở Camera chụp ảnh thực địa'}
-              </Text>
-            </Pressable>
+                <Pressable
+                  disabled={saveLocked}
+                  onPress={() => void handleCaptureFieldPhoto()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chụp ảnh thực địa thửa ruộng bằng Camera"
+                  style={({ pressed }) => [styles.cameraCaptureBtn, pressed && styles.pressed]}
+                >
+                  {capturingPhoto ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="camera" size={20} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.cameraCaptureText}>
+                    {capturingPhoto
+                      ? 'Đang lấy GPS và tải ảnh lên...'
+                      : submittingMode === 'draft'
+                        ? 'Đang lưu nháp vườn...'
+                        : 'Mở Camera chụp ảnh thực địa'}
+                  </Text>
+                </Pressable>
+              </>
+            )}
 
             {photos.length > 0 ? (
               <View style={styles.photoList}>
-                {photos.map((photo, index) => (
+                {checkedPhotos.map((photo, index) => (
                   <View key={photo.id} style={styles.photoRow}>
                     <Pressable
                       onPress={() => setPreviewUri(photo.uri)}
@@ -761,12 +1191,23 @@ export default function GardenFormScreen() {
 
                     <View style={styles.photoMetaWrap}>
                       <View style={styles.photoBadgeRow}>
-                        <View style={[styles.gpsCheckBadge, styles.gpsInsideBadge]}>
-                          <Ionicons name="checkmark-circle" size={13} color="#0F766E" />
-                          <Text style={[styles.gpsCheckText, { color: '#0F766E' }]}>
-                            Ảnh thực địa hợp lệ
-                          </Text>
-                        </View>
+                        {photo.insidePolygon ? (
+                          <View style={[styles.gpsCheckBadge, styles.gpsInsideBadge]}>
+                            <Ionicons name="checkmark-circle" size={13} color="#0F766E" />
+                            <Text style={[styles.gpsCheckText, { color: '#0F766E' }]}>Trong ranh</Text>
+                          </View>
+                        ) : (
+                          <View style={[styles.gpsCheckBadge, styles.gpsOutsideBadge]}>
+                            <Ionicons name="close-circle" size={13} color="#B91C1C" />
+                            <Text style={[styles.gpsCheckText, { color: '#B91C1C' }]}>
+                              {photo.lat !== null && photo.lng !== null && vertices.length >= 3
+                                ? `Ngoài ranh, cách ${formatDistance(
+                                    distanceToBoundaryMeters(photo.lat, photo.lng, vertices),
+                                  )}`
+                                : 'Chưa có GPS'}
+                            </Text>
+                          </View>
+                        )}
                       </View>
 
                       <Text style={styles.photoTimeText}>
@@ -774,15 +1215,17 @@ export default function GardenFormScreen() {
                       </Text>
                     </View>
 
-                    <Pressable
-                      onPress={() => handleRemovePhoto(photo.id)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Xóa ảnh thực địa ${index + 1}`}
-                      style={styles.removePhotoBtn}
-                    >
-                      <Ionicons name="close-circle" size={22} color="#94A3B8" />
-                    </Pressable>
+                    {detailsLocked ? null : (
+                      <Pressable
+                        onPress={() => handleRemovePhoto(photo.id)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xóa ảnh thực địa ${index + 1}`}
+                        style={styles.removePhotoBtn}
+                      >
+                        <Ionicons name="close-circle" size={22} color="#94A3B8" />
+                      </Pressable>
+                    )}
                   </View>
                 ))}
               </View>
@@ -790,37 +1233,82 @@ export default function GardenFormScreen() {
           </View>
 
           {/* CỤM NÚT LƯU NHÁP & GỬI DUYỆT ONLINE */}
-          <View style={styles.bottomActionsRow}>
+          {underReview ? (
             <Pressable
-              disabled={submittingMode !== null}
-              onPress={() => void handleSave(false)}
+              disabled={withdrawing}
+              onPress={() => void handleWithdraw()}
               accessibilityRole="button"
-              accessibilityLabel="Lưu bản nháp thửa ruộng"
-              style={({ pressed }) => [styles.draftBtn, pressed && styles.pressed]}
+              accessibilityLabel="Rút vườn đang chờ duyệt về nháp"
+              style={({ pressed }) => [styles.draftBtn, styles.withdrawBtn, pressed && styles.pressed]}
             >
-              {submittingMode === 'draft' ? (
+              {withdrawing ? (
                 <ActivityIndicator size="small" color={AgriColors.primary} />
               ) : (
-                <Ionicons name="bookmark-outline" size={18} color={AgriColors.primary} />
+                <Ionicons name="arrow-undo-outline" size={18} color={AgriColors.primary} />
               )}
-              <Text style={styles.draftBtnText}>Lưu nháp</Text>
+              <Text style={styles.draftBtnText}>Rút về để sửa</Text>
             </Pressable>
-
+          ) : approved ? (
             <Pressable
-              disabled={submittingMode !== null}
-              onPress={() => void handleSave(true)}
+              disabled={saveLocked}
+              onPress={() => void handleSaveApproved()}
               accessibilityRole="button"
-              accessibilityLabel="Gửi hồ sơ ruộng chờ duyệt online"
-              style={({ pressed }) => [styles.submitReviewBtn, pressed && styles.pressed]}
+              accessibilityLabel="Lưu thay đổi vườn đã duyệt"
+              style={({ pressed }) => [
+                styles.submitReviewBtn,
+                styles.withdrawBtn,
+                pressed && styles.pressed,
+                capturingPhoto && styles.saveLocked,
+              ]}
             >
-              {submittingMode === 'submit' ? (
+              {submittingMode !== null ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Ionicons name="paper-plane-outline" size={18} color="#FFFFFF" />
+                <Ionicons name="save-outline" size={18} color="#FFFFFF" />
               )}
-              <Text style={styles.submitReviewText}>Gửi duyệt online</Text>
+              <Text style={styles.submitReviewText}>{saveLabel}</Text>
             </Pressable>
-          </View>
+          ) : (
+            <View style={styles.bottomActionsRow}>
+              <Pressable
+                disabled={saveLocked}
+                onPress={() => void handleSave(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Lưu bản nháp thửa ruộng"
+                style={({ pressed }) => [
+                  styles.draftBtn,
+                  pressed && styles.pressed,
+                  capturingPhoto && styles.saveLocked,
+                ]}
+              >
+                {submittingMode === 'draft' ? (
+                  <ActivityIndicator size="small" color={AgriColors.primary} />
+                ) : (
+                  <Ionicons name="bookmark-outline" size={18} color={AgriColors.primary} />
+                )}
+                <Text style={styles.draftBtnText}>Lưu nháp</Text>
+              </Pressable>
+
+              <Pressable
+                disabled={saveLocked}
+                onPress={() => void handleSave(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Gửi hồ sơ ruộng chờ duyệt online"
+                style={({ pressed }) => [
+                  styles.submitReviewBtn,
+                  pressed && styles.pressed,
+                  capturingPhoto && styles.saveLocked,
+                ]}
+              >
+                {submittingMode === 'submit' ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Ionicons name="paper-plane-outline" size={18} color="#FFFFFF" />
+                )}
+                <Text style={styles.submitReviewText}>Gửi duyệt online</Text>
+              </Pressable>
+            </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -1174,6 +1662,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: 4,
+  },
+  underReviewBody: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 18,
+    color: UI.color.text,
+  },
+  lockableGroup: {
+    gap: 12,
+  },
+  readOnly: {
+    opacity: 0.7,
+  },
+  withdrawBtn: {
+    flex: 0,
+  },
+  saveLocked: {
+    opacity: 0.5,
   },
   draftBtn: {
     flex: 1,

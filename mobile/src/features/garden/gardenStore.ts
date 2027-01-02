@@ -11,15 +11,18 @@ import {
   fetchMyGardens,
   mapGardenApiToRecord,
   submitGardenForReviewApi,
+  withdrawGardenApi,
   updateGardenApi,
   type SaveGardenPayload,
 } from '../../api/garden';
 import { verticesToGeoJson } from './geoUtils';
 import type {
   CropGroup,
+  GardenAddress,
   GardenPhotoItem,
   GardenRecord,
   LatLngPoint,
+  TerrainObstacle,
 } from './types';
 
 const BOUNDARY_DRAFT_STORAGE_KEY = 'agridrone.garden.boundaryDraft.v1';
@@ -66,13 +69,31 @@ async function loadPersistedBoundaryDraft(): Promise<PersistedBoundaryDraft | nu
   }
 }
 
+/** Nội dung Form chưa lưu, giữ lại trong lúc khách sang bản đồ vẽ lại ranh */
+export interface GardenFormDraft {
+  gardenId: string | null;
+  name: string;
+  cropType: string;
+  difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  obstacleNote: string;
+  province: string;
+  addressText: string;
+  note: string;
+  photos: GardenPhotoItem[];
+}
+
 export interface UpsertGardenInput {
   id?: string;
+  /** Gọi ngay khi vườn mới đã có trên máy chủ, để lần lưu lại sau lỗi không tạo thêm vườn */
+  onCreated?: (id: string) => void;
   name: string;
   cropGroup: CropGroup;
   cropType: string;
   declaredAreaHa: number;
   difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  obstacleNote: string;
   province: string;
   addressText: string;
   note: string;
@@ -88,20 +109,39 @@ interface GardenState {
   /** Bộ đệm đỉnh đa giác lưu tạm dùng chung giữa màn hình Form và Bản đồ */
   pendingDraftVertices: LatLngPoint[];
   editingBoundaryGardenId: string | null;
-  /** Tăng mỗi khi người dùng bấm "Vẽ lại ranh" từ màn Form để kích hoạt chế độ sửa trên Map */
+  /** Diện tích khách đã xác nhận cho ranh đang lưu tạm */
+  pendingDeclaredAreaHa: number | null;
+  /** Địa chỉ nhập trước khi vẽ vườn mới, để Form điền sẵn */
+  newGardenAddress: GardenAddress | null;
+  setNewGardenAddress: (address: GardenAddress) => void;
+  /** Khác 0 khi Form yêu cầu "Vẽ lại ranh" mà chưa màn Map nào nhận; Map nhận xong thì trả về 0 */
   redrawRequestToken: number;
+  consumeRedrawRequest: () => void;
   redrawCameFromForm: boolean;
+  redrawFormDraft: GardenFormDraft | null;
   /** Tăng mỗi khi người dùng bấm "Áp dụng / Tiếp tục" trên Map để Form đồng bộ ranh mới */
   boundaryDraftRevision: number;
   hydrate: (force?: boolean) => Promise<void>;
   setPendingDraftVertices: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
-  requestBoundaryRedraw: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
-  applyBoundaryDraft: (vertices: LatLngPoint[], editingGardenId?: string | null) => void;
+  requestBoundaryRedraw: (
+    vertices: LatLngPoint[],
+    declaredAreaHa: number | null,
+    form: GardenFormDraft,
+  ) => void;
+  applyBoundaryDraft: (
+    vertices: LatLngPoint[],
+    editingGardenId: string | null,
+    declaredAreaHa: number,
+  ) => void;
   cancelBoundaryRedraw: () => void;
   clearPendingDraftVertices: () => void;
   upsertGarden: (input: UpsertGardenInput) => Promise<GardenRecord>;
+  withdrawGarden: (id: string) => Promise<void>;
   deleteGarden: (id: string) => Promise<void>;
 }
+
+/** Số lần vườn đã đổi trên máy chủ từ app này, để bỏ danh sách tải chậm mang trạng thái cũ */
+let gardenWrites = 0;
 
 export const useGardenStore = create<GardenState>((set, get) => ({
   gardens: [],
@@ -109,14 +149,18 @@ export const useGardenStore = create<GardenState>((set, get) => ({
   loading: false,
   pendingDraftVertices: [],
   editingBoundaryGardenId: null,
+  pendingDeclaredAreaHa: null,
+  newGardenAddress: null,
   redrawRequestToken: 0,
   redrawCameFromForm: false,
+  redrawFormDraft: null,
   boundaryDraftRevision: 0,
 
   hydrate: async (force = false) => {
     if (get().loading) return;
     if (get().hydrated && !force) return;
     set({ loading: true });
+    const writesBefore = gardenWrites;
     try {
       const prevMap = new Map<string, string>();
       for (const g of get().gardens) {
@@ -134,7 +178,7 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       ]);
       const records = list.map((dto) => mapGardenApiToRecord(dto, prevMap));
       set((state) => ({
-        gardens: records,
+        gardens: writesBefore === gardenWrites ? records : state.gardens,
         hydrated: true,
         loading: false,
         pendingDraftVertices:
@@ -151,6 +195,8 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     }
   },
 
+  setNewGardenAddress: (address) => set({ newGardenAddress: address }),
+
   setPendingDraftVertices: (vertices, editingGardenId = null) => {
     const cloned = cloneVertices(vertices);
     set({
@@ -162,22 +208,28 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     );
   },
 
-  requestBoundaryRedraw: (vertices, editingGardenId = null) => {
+  requestBoundaryRedraw: (vertices, declaredAreaHa, form) => {
     const cloned = cloneVertices(vertices);
+    const editingGardenId = form.gardenId;
     set((state) => ({
+      pendingDeclaredAreaHa: declaredAreaHa,
       pendingDraftVertices: cloned,
       editingBoundaryGardenId: editingGardenId,
       redrawRequestToken: state.redrawRequestToken + 1,
       redrawCameFromForm: true,
+      redrawFormDraft: form,
     }));
     void persistBoundaryDraft(
       cloned.length > 0 ? { vertices: cloned, editingBoundaryGardenId: editingGardenId } : null,
     );
   },
 
-  applyBoundaryDraft: (vertices, editingGardenId = null) => {
+  consumeRedrawRequest: () => set({ redrawRequestToken: 0 }),
+
+  applyBoundaryDraft: (vertices, editingGardenId, declaredAreaHa) => {
     const cloned = cloneVertices(vertices);
     set((state) => ({
+      pendingDeclaredAreaHa: declaredAreaHa,
       pendingDraftVertices: cloned,
       editingBoundaryGardenId: editingGardenId,
       redrawCameFromForm: false,
@@ -196,7 +248,10 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     set({
       pendingDraftVertices: [],
       editingBoundaryGardenId: null,
+      pendingDeclaredAreaHa: null,
+      newGardenAddress: null,
       redrawCameFromForm: false,
+      redrawFormDraft: null,
     });
     void persistBoundaryDraft(null);
   },
@@ -209,6 +264,8 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       cropType: input.cropType.trim(),
       declaredAreaHa: Number(input.declaredAreaHa.toFixed(4)),
       difficultTerrain: input.difficultTerrain,
+      obstacles: input.difficultTerrain ? input.obstacles : [],
+      obstacleNote: (input.difficultTerrain && input.obstacleNote.trim()) || null,
       province: input.province.trim() || null,
       addressText: input.addressText.trim(),
       note: input.note.trim() || null,
@@ -219,34 +276,58 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       ? get().gardens.find((g) => g.id === input.id)
       : undefined;
 
+    // Vườn đã có thì gửi ảnh trước rồi mới cập nhật: cập nhật vườn đã duyệt sẽ chuyển nó sang chờ duyệt
+    // và khóa sửa. Máy chủ tự tính lại ảnh trong/ngoài ranh khi ranh đổi.
     let savedDto = existingRecord
-      ? await updateGardenApi(existingRecord.id, payload)
+      ? await fetchMyGarden(existingRecord.id)
       : await createGardenDraftApi(payload);
+
+    if (!existingRecord) {
+      const created = mapGardenApiToRecord(savedDto);
+      set((state) => ({ gardens: [created, ...state.gardens] }));
+      input.onCreated?.(created.id);
+    }
+
+    // So với ảnh đang có trên máy chủ, vì lần lưu trước có thể đã gửi hoặc xóa được một phần rồi mới lỗi
+    const serverPhotos = savedDto.photos ?? [];
 
     // Xóa các ảnh cũ người dùng đã gỡ bỏ trên giao diện
     if (existingRecord) {
-      const keptIds = new Set(input.photos.filter((p) => p.persisted).map((p) => p.id));
-      for (const oldPhoto of existingRecord.photos) {
-        if (oldPhoto.persisted && !keptIds.has(oldPhoto.id)) {
-          await deleteGardenPhotoApi(savedDto.id, oldPhoto.id);
+      const knownIds = new Set(existingRecord.photos.map((p) => p.id));
+      const keptKeys = new Set(input.photos.map((p) => p.storageKey));
+      for (const photo of serverPhotos) {
+        if (knownIds.has(photo.id) && !keptKeys.has(photo.storageKey)) {
+          await deleteGardenPhotoApi(savedDto.id, photo.id);
         }
       }
     }
 
     // Gắn các ảnh thực địa mới chụp (đã upload lên private bucket /uploads/kyc) vào vườn
+    const sentKeys = new Set(serverPhotos.map((p) => p.storageKey));
     const localUriByKey = new Map<string, string>();
     for (const photo of input.photos) {
       if (photo.storageKey && photo.uri) {
         localUriByKey.set(photo.storageKey, photo.uri);
       }
-      if (!photo.persisted && photo.storageKey) {
-        await addGardenPhotoApi(savedDto.id, {
+      if (!photo.persisted && photo.storageKey && !sentKeys.has(photo.storageKey)) {
+        const saved = await addGardenPhotoApi(savedDto.id, {
           storageKey: photo.storageKey,
           lat: photo.lat,
           lng: photo.lng,
           takenAt: photo.takenAt,
         });
+        const gardenId = savedDto.id;
+        const sentPhoto: GardenPhotoItem = { ...photo, id: saved.id, persisted: true };
+        set((state) => ({
+          gardens: state.gardens.map((g) =>
+            g.id === gardenId ? { ...g, photos: [...g.photos, sentPhoto] } : g,
+          ),
+        }));
       }
+    }
+
+    if (existingRecord) {
+      savedDto = await updateGardenApi(existingRecord.id, payload);
     }
 
     // Nếu người dùng bấm "Gửi duyệt online" -> gọi endpoint /submit để BE kiểm tra NoFlyZone & >= 2 ảnh trong ranh
@@ -257,19 +338,29 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     }
 
     const record = mapGardenApiToRecord(savedDto, localUriByKey);
-    const existingList = get().gardens;
-    const nextList = existingRecord
-      ? existingList.map((g) => (g.id === record.id ? record : g))
-      : [record, ...existingList];
 
+    gardenWrites += 1;
     set({
-      gardens: nextList,
+      gardens: get().gardens.map((g) => (g.id === record.id ? record : g)),
       pendingDraftVertices: [],
       editingBoundaryGardenId: null,
+      pendingDeclaredAreaHa: null,
+      newGardenAddress: null,
       redrawCameFromForm: false,
+      redrawFormDraft: null,
     });
     void persistBoundaryDraft(null);
     return record;
+  },
+
+  withdrawGarden: async (id) => {
+    const dto = await withdrawGardenApi(id);
+    gardenWrites += 1;
+    set((state) => ({
+      gardens: state.gardens.map((g) =>
+        g.id === id ? { ...mapGardenApiToRecord(dto), photos: g.photos } : g,
+      ),
+    }));
   },
 
   deleteGarden: async (id) => {

@@ -175,6 +175,28 @@ public final class GeoPolygonMath {
         return false;
     }
 
+    /** Ranh tự cắt chéo (hình số 8) không có diện tích đúng và bị ràng buộc ST_IsValid của bảng fields từ chối. */
+    public static boolean isSelfIntersecting(List<Point> polygon) {
+        List<Point> ring = new ArrayList<>();
+        for (Point p : polygon) {
+            if (ring.isEmpty() || !samePoint(ring.get(ring.size() - 1), p)) {
+                ring.add(p);
+            }
+        }
+        int n = ring.size();
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 2; j < n; j++) {
+                if (i == 0 && j == n - 1) {
+                    continue;
+                }
+                if (segmentsIntersect(ring.get(i), ring.get(i + 1), ring.get(j), ring.get((j + 1) % n))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean rayCastInside(double lat, double lng, List<Point> polygon) {
         boolean inside = false;
         int n = polygon.size();
