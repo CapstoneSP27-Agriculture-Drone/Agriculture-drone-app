@@ -39,9 +39,13 @@ import com.droneapp.module.payment.enums.PaymentType;
 import com.droneapp.module.payment.repository.PartnerEarningRepository;
 import com.droneapp.module.payment.repository.PaymentRepository;
 import com.droneapp.module.payment.service.PaymentGateway;
+import com.droneapp.module.wallet.enums.WalletTxCategory;
+import com.droneapp.module.wallet.service.WalletService;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.util.Actor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,6 +82,7 @@ public class OrderExecutionService {
     private final NotificationDispatchService notifier;
     private final ObjectMapper json;
     private final Clock clock;
+    private final WalletService walletService;
 
     public OrderExecutionService(ServiceOrderRepository orders,
                                  ExecutionLogRepository logs,
@@ -95,6 +100,28 @@ public class OrderExecutionService {
                                  NotificationDispatchService notifier,
                                  ObjectMapper json,
                                  Clock clock) {
+        this(orders, logs, users, partners, drones, violations, noFlyZones, payments, earnings,
+                matching, config, paymentGateway, auditLogs, notifier, json, clock, null);
+    }
+
+    @Autowired
+    public OrderExecutionService(ServiceOrderRepository orders,
+                                 ExecutionLogRepository logs,
+                                 UserRepository users,
+                                 PartnerProfileRepository partners,
+                                 DroneRepository drones,
+                                 PartnerViolationRepository violations,
+                                 NoFlyZoneRepository noFlyZones,
+                                 PaymentRepository payments,
+                                 PartnerEarningRepository earnings,
+                                 PartnerMatchingService matching,
+                                 PlatformConfigService config,
+                                 PaymentGateway paymentGateway,
+                                 AuditLogRepository auditLogs,
+                                 NotificationDispatchService notifier,
+                                 ObjectMapper json,
+                                 Clock clock,
+                                 @Nullable WalletService walletService) {
         this.orders = orders;
         this.logs = logs;
         this.users = users;
@@ -111,6 +138,7 @@ public class OrderExecutionService {
         this.notifier = notifier;
         this.json = json;
         this.clock = clock;
+        this.walletService = walletService;
     }
 
     @Transactional(readOnly = true)
@@ -516,8 +544,14 @@ public class OrderExecutionService {
 
         if (calc.finalDue().compareTo(BigDecimal.ZERO) > 0) {
             // Bước 8 [CHỐT 30/12]: Trừ ví trước. Ví đủ -> COMPLETED ngay; thiếu -> trừ hết ví, AWAITING_FINAL_PAYMENT
+            BigDecimal beforeDebit = farmer.getWalletBalance();
             walletDeducted = farmer.debitWalletUpTo(calc.finalDue(), now);
             users.save(farmer);
+            if (walletService != null && walletDeducted.compareTo(BigDecimal.ZERO) > 0) {
+                walletService.recordCustomerWalletDebitLedger(farmer, walletDeducted, beforeDebit,
+                        WalletTxCategory.ORDER_FINAL, "SERVICE_ORDER", order.getId(),
+                        "Trừ ví quyết toán kết thúc sớm đơn " + order.getOrderCode(), now);
+            }
             bankRemaining = calc.finalDue().subtract(walletDeducted);
             if (bankRemaining.compareTo(BigDecimal.ZERO) == 0) {
                 nextStatus = OrderStatus.COMPLETED;
@@ -540,8 +574,14 @@ public class OrderExecutionService {
             nextStatus = OrderStatus.COMPLETED;
             if (calc.finalDue().compareTo(BigDecimal.ZERO) < 0) {
                 refundedToWallet = calc.finalDue().abs();
+                BigDecimal beforeCredit = farmer.getWalletBalance();
                 farmer.creditWallet(refundedToWallet, now);
                 users.save(farmer);
+                if (walletService != null) {
+                    walletService.recordCustomerWalletCreditLedger(farmer, refundedToWallet, beforeCredit,
+                            WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                            "Hoàn cọc dư kết thúc sớm đơn " + order.getOrderCode(), now);
+                }
                 payments.save(Payment.completedRefund(order, farmer, refundedToWallet, "WALLET",
                         "REFUND-EARLY-" + order.getOrderCode(), "Hoàn cọc dư kết thúc sớm", now));
             }
@@ -569,6 +609,13 @@ public class OrderExecutionService {
                 "Kết thúc sớm: đã phun " + req.confirmedSprayedAreaHa() + "/" + measuredArea + " ha",
                 now
         ));
+        if (earningStatus == PartnerEarningStatus.RELEASED && walletService != null && order.getPartner() != null) {
+            walletService.creditPartnerWallet(order.getPartner().getUserId(), calc.partnerEarning(),
+                    WalletTxCategory.EARNING_RELEASE, admin, "SERVICE_ORDER", order.getId(),
+                    "Giải ngân kết thúc sớm đơn " + order.getOrderCode(), now);
+            walletService.creditPlatformCommission(calc.commission(), admin, "SERVICE_ORDER", order.getId(),
+                    "Hoa hồng sàn kết thúc sớm đơn " + order.getOrderCode(), now);
+        }
 
         auditLogs.save(new AuditLog(
                 admin, ActorType.ADMIN, "ORDER_EARLY_SETTLED", "SERVICE_ORDER", order.getId(),
@@ -658,8 +705,14 @@ public class OrderExecutionService {
         OrderStatus nextStatus;
 
         if (finalDue.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal beforeDebit = farmer.getWalletBalance();
             walletDeducted = farmer.debitWalletUpTo(finalDue, now);
             users.save(farmer);
+            if (walletService != null && walletDeducted.compareTo(BigDecimal.ZERO) > 0) {
+                walletService.recordCustomerWalletDebitLedger(farmer, walletDeducted, beforeDebit,
+                        WalletTxCategory.ORDER_FINAL, "SERVICE_ORDER", order.getId(),
+                        "Trừ ví thanh toán sau nghiệm thu đơn " + order.getOrderCode(), now);
+            }
             bankRemaining = finalDue.subtract(walletDeducted);
             if (bankRemaining.compareTo(BigDecimal.ZERO) == 0) {
                 nextStatus = OrderStatus.COMPLETED;
@@ -694,6 +747,13 @@ public class OrderExecutionService {
             earnings.save(new PartnerEarning(
                     order, order.getPartner(), total, commission, partnerEarning,
                     earningStatus, "Thu nhập hoàn thành đơn " + order.getOrderCode(), now));
+            if (earningStatus == PartnerEarningStatus.RELEASED && walletService != null) {
+                walletService.creditPartnerWallet(order.getPartner().getUserId(), partnerEarning,
+                        WalletTxCategory.EARNING_RELEASE, farmer, "SERVICE_ORDER", order.getId(),
+                        "Giải ngân thu nhập đơn " + order.getOrderCode(), now);
+                walletService.creditPlatformCommission(commission, farmer, "SERVICE_ORDER", order.getId(),
+                        "Hoa hồng sàn đơn " + order.getOrderCode(), now);
+            }
         }
 
         recordAudit(farmer, ActorType.FARMER, "ORDER_ACCEPTED", order.getId(),
@@ -755,8 +815,14 @@ public class OrderExecutionService {
         OrderStatus nextStatus;
 
         if (finalDue.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal beforeDebit = farmer.getWalletBalance();
             walletDeducted = farmer.debitWalletUpTo(finalDue, now);
             users.save(farmer);
+            if (walletService != null && walletDeducted.compareTo(BigDecimal.ZERO) > 0) {
+                walletService.recordCustomerWalletDebitLedger(farmer, walletDeducted, beforeDebit,
+                        WalletTxCategory.ORDER_FINAL, "SERVICE_ORDER", order.getId(),
+                        "Trừ ví thanh toán sau nghiệm thu đơn " + order.getOrderCode(), now);
+            }
             bankRemaining = finalDue.subtract(walletDeducted);
             if (bankRemaining.compareTo(BigDecimal.ZERO) == 0) {
                 nextStatus = OrderStatus.COMPLETED;
@@ -778,8 +844,14 @@ public class OrderExecutionService {
             nextStatus = OrderStatus.COMPLETED;
             refundedToWallet = finalDue.abs().max(explicitRefund);
             if (refundedToWallet.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal beforeCredit = farmer.getWalletBalance();
                 farmer.creditWallet(refundedToWallet, now);
                 users.save(farmer);
+                if (walletService != null) {
+                    walletService.recordCustomerWalletCreditLedger(farmer, refundedToWallet, beforeCredit,
+                            WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                            "Hoàn tiền giải quyết khiếu nại đơn " + order.getOrderCode(), now);
+                }
                 payments.save(Payment.completedRefund(order, farmer, refundedToWallet, "WALLET",
                         "REF-DISPUTE-" + order.getOrderCode(), "Hoàn tiền vào ví sau giải quyết khiếu nại", now));
             }
@@ -800,6 +872,13 @@ public class OrderExecutionService {
             earnings.save(new PartnerEarning(
                     order, order.getPartner(), finalTotal, commission, partnerEarning,
                     earningStatus, "Giải quyết khiếu nại: " + req.resolutionNote(), now));
+            if (earningStatus == PartnerEarningStatus.RELEASED && walletService != null) {
+                walletService.creditPartnerWallet(order.getPartner().getUserId(), partnerEarning,
+                        WalletTxCategory.EARNING_RELEASE, admin, "SERVICE_ORDER", order.getId(),
+                        "Giải ngân sau giải quyết khiếu nại đơn " + order.getOrderCode(), now);
+                walletService.creditPlatformCommission(commission, admin, "SERVICE_ORDER", order.getId(),
+                        "Hoa hồng sàn sau giải quyết khiếu nại đơn " + order.getOrderCode(), now);
+            }
         }
 
         auditLogs.save(new AuditLog(
@@ -896,8 +975,14 @@ public class OrderExecutionService {
         User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
         BigDecimal deposit = order.getDepositAmount() != null ? order.getDepositAmount() : BigDecimal.ZERO;
         if (deposit.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal beforeCredit = farmer.getWalletBalance();
             farmer.creditWallet(deposit, now);
             users.save(farmer);
+            if (walletService != null) {
+                walletService.recordCustomerWalletCreditLedger(farmer, deposit, beforeCredit,
+                        WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                        "Hoàn 100% cọc do phi công không đến đơn " + order.getOrderCode(), now);
+            }
             payments.save(Payment.completedRefund(order, farmer, deposit, "WALLET",
                     "REF-NOSHOW-" + order.getOrderCode(),
                     "Hoàn 100% tiền cọc vào ví do phi công không đến: " + req.reason(), now));

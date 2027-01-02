@@ -42,11 +42,15 @@ import com.droneapp.module.payment.repository.PartnerEarningRepository;
 import com.droneapp.module.payment.repository.PaymentRepository;
 import com.droneapp.module.payment.service.MockPaymentGateway;
 import com.droneapp.module.payment.service.PaymentGateway;
+import com.droneapp.module.wallet.enums.WalletTxCategory;
+import com.droneapp.module.wallet.service.WalletService;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.util.Actor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -96,6 +100,7 @@ public class OrderService {
     private final PaymentGateway paymentGateway;
     private final ObjectMapper json;
     private final Clock clock;
+    private final WalletService walletService;
 
     public OrderService(UserRepository users,
                         FieldRepository fields,
@@ -115,6 +120,30 @@ public class OrderService {
                         PaymentGateway paymentGateway,
                         ObjectMapper json,
                         Clock clock) {
+        this(users, fields, noFlyZones, partners, drones, orders, offers, contracts, payments, earnings,
+                auditLogs, notifier, matching, pricing, config, paymentGateway, json, clock, null);
+    }
+
+    @Autowired
+    public OrderService(UserRepository users,
+                        FieldRepository fields,
+                        NoFlyZoneRepository noFlyZones,
+                        PartnerProfileRepository partners,
+                        DroneRepository drones,
+                        ServiceOrderRepository orders,
+                        MatchingOfferRepository offers,
+                        ContractRepository contracts,
+                        PaymentRepository payments,
+                        PartnerEarningRepository earnings,
+                        AuditLogRepository auditLogs,
+                        NotificationDispatchService notifier,
+                        PartnerMatchingService matching,
+                        OrderPricingService pricing,
+                        PlatformConfigService config,
+                        PaymentGateway paymentGateway,
+                        ObjectMapper json,
+                        Clock clock,
+                        @Nullable WalletService walletService) {
         this.users = users;
         this.fields = fields;
         this.noFlyZones = noFlyZones;
@@ -133,6 +162,7 @@ public class OrderService {
         this.paymentGateway = paymentGateway;
         this.json = json;
         this.clock = clock;
+        this.walletService = walletService;
     }
 
     @Transactional
@@ -617,11 +647,24 @@ public class OrderService {
                 users.save(farmer);
             }
 
-            // Chuyển các khoản thu nhập HELD của phi công sang RELEASED
+            // Chuyển các khoản thu nhập HELD của phi công sang RELEASED + cộng ví phi công & hoa hồng ví sàn
+            if (walletService != null) {
+                walletService.creditPlatformEscrow(payment.getAmount(), farmer, "SERVICE_ORDER", order.getId(),
+                        "Khách thanh toán phần còn lại đơn " + order.getOrderCode(), now);
+            }
             for (PartnerEarning earning : earnings.findByOrderId(order.getId())) {
                 if (earning.getStatus() == PartnerEarningStatus.HELD) {
                     earning.release(now);
                     earnings.save(earning);
+                    if (walletService != null) {
+                        walletService.creditPartnerWallet(
+                                earning.getPartner().getUserId(), earning.getNetAmount(),
+                                WalletTxCategory.EARNING_RELEASE, null, "SERVICE_ORDER", order.getId(),
+                                "Giải ngân thu nhập đơn " + order.getOrderCode(), now);
+                        walletService.creditPlatformCommission(
+                                earning.getCommissionAmount(), null, "SERVICE_ORDER", order.getId(),
+                                "Hoa hồng sàn đơn " + order.getOrderCode(), now);
+                    }
                 }
             }
 
@@ -658,8 +701,14 @@ public class OrderService {
             payments.save(payment);
 
             User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+            BigDecimal before = farmer.getWalletBalance();
             farmer.creditWallet(payment.getAmount(), now);
             users.save(farmer);
+            if (walletService != null) {
+                walletService.recordCustomerWalletCreditLedger(farmer, payment.getAmount(), before,
+                        WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                        "Hoàn cọc đến muộn đơn " + order.getOrderCode(), now);
+            }
 
             Payment refund = Payment.completedRefund(
                     order, farmer, payment.getAmount(), "WALLET",
@@ -685,6 +734,11 @@ public class OrderService {
 
         payment.markPaid(gatewayRef, payloadHash, rawBody, now, now);
         payments.save(payment);
+
+        if (walletService != null) {
+            walletService.creditPlatformEscrow(payment.getAmount(), order.getFarmer(), "SERVICE_ORDER", order.getId(),
+                    "Nhận tiền cọc 50% đơn " + order.getOrderCode(), now);
+        }
 
         order.markScheduled(now, now);
         orders.save(order);
@@ -806,8 +860,14 @@ public class OrderService {
             if (depositAmount.compareTo(BigDecimal.ZERO) > 0) {
                 // #6: Cộng thật tiền hoàn cọc vào ví khách hàng
                 User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+                BigDecimal before = farmer.getWalletBalance();
                 farmer.creditWallet(depositAmount, now);
                 users.save(farmer);
+                if (walletService != null) {
+                    walletService.recordCustomerWalletCreditLedger(farmer, depositAmount, before,
+                            WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                            "Hoàn 100% cọc do hủy trong " + freeCancelHours + " giờ đơn " + order.getOrderCode(), now);
+                }
                 payments.save(Payment.completedRefund(
                         order, farmer, depositAmount, "WALLET",
                         "REF-CC-" + order.getOrderCode(),
@@ -889,8 +949,14 @@ public class OrderService {
         if (prevStatus == OrderStatus.SCHEDULED && order.getDepositAmount() != null
                 && order.getDepositAmount().compareTo(BigDecimal.ZERO) > 0) {
             User farmer = users.lockById(order.getFarmer().getId()).orElse(order.getFarmer());
+            BigDecimal before = farmer.getWalletBalance();
             farmer.creditWallet(order.getDepositAmount(), now);
             users.save(farmer);
+            if (walletService != null) {
+                walletService.recordCustomerWalletCreditLedger(farmer, order.getDepositAmount(), before,
+                        WalletTxCategory.ORDER_REFUND, "SERVICE_ORDER", order.getId(),
+                        "Hoàn 100% cọc do phi công hủy đơn " + order.getOrderCode(), now);
+            }
             payments.save(Payment.completedRefund(
                     order, farmer, order.getDepositAmount(), "WALLET",
                     "REF-PC-" + order.getOrderCode(),

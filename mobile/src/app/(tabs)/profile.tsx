@@ -20,6 +20,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchMyNotifications } from '../../api/notifications';
 import { fetchMyPartnerProfile } from '../../api/partner';
 import { fetchMyUser } from '../../api/user';
+import { fetchMyWalletApi } from '../../api/wallet';
+import { formatVND } from '../../domain/money';
 import { AgriColors } from '../../constants/theme';
 import { FontFamilies } from '../../constants/typography';
 import { useAuth } from '../../features/auth/AuthProvider';
@@ -87,7 +89,15 @@ export default function ProfileTab() {
     retry: false,
   });
 
+  const walletQuery = useQuery({
+    queryKey: ['my-wallet'],
+    queryFn: fetchMyWalletApi,
+    enabled: isAuthenticated,
+    retry: false,
+  });
+
   const unreadNotifCount = notificationsQuery.data?.unreadCount ?? 0;
+  const walletBalance = walletQuery.data?.availableBalance ?? 0;
 
   const me = meQuery.data;
   const partner = partnerQuery.data;
@@ -172,6 +182,13 @@ export default function ProfileTab() {
   }, [me?.kycStatus, router]);
 
   const utilityItems: UtilityRowItem[] = [
+    {
+      key: 'wallet',
+      title: 'Ví của tôi',
+      icon: 'wallet-outline',
+      rightText: formatVND(walletBalance),
+      onPress: () => router.push('/wallet' as never),
+    },
     {
       key: 'notifications',
       title: 'Thông báo của tôi',

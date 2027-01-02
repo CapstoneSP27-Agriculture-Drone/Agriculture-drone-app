@@ -278,6 +278,35 @@ public class PartnerProfile {
         return this.bookingSuspendedUntil != null && this.bookingSuspendedUntil.isAfter(now);
     }
 
+    public void creditWallet(BigDecimal amount, Instant now) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
+        BigDecimal current = this.walletBalance == null ? BigDecimal.ZERO : this.walletBalance;
+        this.walletBalance = current.add(amount);
+        this.updatedAt = now;
+    }
+
+    public void debitWallet(BigDecimal amount, Instant now) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
+        BigDecimal current = this.walletBalance == null ? BigDecimal.ZERO : this.walletBalance;
+        if (current.compareTo(amount) < 0) {
+            throw new com.droneapp.shared.exception.ApiException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "INSUFFICIENT_WALLET_BALANCE",
+                    "Số dư khả dụng trong ví không đủ.");
+        }
+        this.walletBalance = current.subtract(amount);
+        this.updatedAt = now;
+    }
+
+    public void updateBankAccount(String bankCode, String bankName, String accountNumber,
+                                  String accountHolder, Instant now) {
+        this.bankCode = normalize(bankCode);
+        this.bankName = normalize(bankName);
+        this.bankAccountNumber = normalize(accountNumber);
+        this.bankAccountHolder = normalize(accountHolder);
+        this.updatedAt = now;
+    }
+
     public Instant getBookingSuspendedUntil() { return bookingSuspendedUntil; }
 
     public UUID getUserId() { return userId; }
