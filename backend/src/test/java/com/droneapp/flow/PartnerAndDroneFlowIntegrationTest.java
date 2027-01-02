@@ -53,8 +53,8 @@ class PartnerAndDroneFlowIntegrationTest extends FlowTestSupport {
                         .header("Authorization", userBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"fullName":"Chủ Drone","idNumber":"%s","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
-                                """.formatted(idNumber, k1, k2, k3)))
+                                {"fullName":"Chủ Drone","idNumber":"%s","phone":"09%s","idFrontKey":"%s","idBackKey":"%s","selfieKey":"%s"}
+                                """.formatted(idNumber, idNumber.substring(idNumber.length() - 8), k1, k2, k3)))
                 .andExpect(status().isOk());
         mvc.perform(post("/api/v1/admin/users/" + userId + "/kyc-review")
                         .header("Authorization", adminBearer)

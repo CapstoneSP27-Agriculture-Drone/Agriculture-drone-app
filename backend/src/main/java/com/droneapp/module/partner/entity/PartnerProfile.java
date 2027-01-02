@@ -138,6 +138,9 @@ public class PartnerProfile {
     @Column(name = "violation_count", nullable = false)
     private int violationCount;
 
+    @Column(name = "booking_suspended_until")
+    private Instant bookingSuspendedUntil;
+
     @Column(name = "commission_rate_override", precision = 5, scale = 4)
     private BigDecimal commissionRateOverride;
 
@@ -246,12 +249,36 @@ public class PartnerProfile {
 
     public void incrementViolationCount(Instant now) {
         this.violationCount += 1;
+        // #9: Đủ 3 vi phạm -> tự động khóa nhận đơn mới 30 ngày
+        if (this.violationCount >= 3) {
+            Instant until = now.plusSeconds(30L * 24 * 3600);
+            if (this.bookingSuspendedUntil == null || this.bookingSuspendedUntil.isBefore(until)) {
+                this.bookingSuspendedUntil = until;
+            }
+        }
         this.updatedAt = now;
     }
 
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }
+
+    public void recordViolation(long violationsInLast90Days, Instant now) {
+        this.violationCount = this.violationCount + 1;
+        if (violationsInLast90Days >= 3) {
+            Instant until = now.plusSeconds(30L * 24 * 3600);
+            if (this.bookingSuspendedUntil == null || this.bookingSuspendedUntil.isBefore(until)) {
+                this.bookingSuspendedUntil = until;
+            }
+        }
+        this.updatedAt = now;
+    }
+
+    public boolean isBookingSuspended(Instant now) {
+        return this.bookingSuspendedUntil != null && this.bookingSuspendedUntil.isAfter(now);
+    }
+
+    public Instant getBookingSuspendedUntil() { return bookingSuspendedUntil; }
 
     public UUID getUserId() { return userId; }
     public User getUser() { return user; }

@@ -44,6 +44,11 @@ public class PartnerController {
         return partners.listMyDrones(Actor.of(auth));
     }
 
+    @GetMapping("/drones/eligibility")
+    public PartnerDtos.DroneEligibilityResponse droneEligibility(Authentication auth) {
+        return partners.checkDroneEligibility(Actor.of(auth));
+    }
+
     @PostMapping("/drones")
     @ResponseStatus(HttpStatus.CREATED)
     public PartnerDtos.DroneResponse addDrone(Authentication auth,

@@ -94,7 +94,7 @@ class PartnerRegistrationFlowTest {
         notifications = mock(NotificationRepository.class);
         storage = new InMemoryStorage();
 
-        applicant = new User(UUID.randomUUID(), Role.FARMER, "Nguyễn Văn A", "0901234567", "a@agridrone.vn", FIXED_NOW);
+        applicant = new User(UUID.randomUUID(), Role.PARTNER, "Nguyễn Văn A", "0901234567", "a@agridrone.vn", FIXED_NOW);
         admin = new User(UUID.randomUUID(), Role.ADMIN, "Admin", "0909999999", "admin@agridrone.vn", FIXED_NOW);
         applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
         userStore.put(applicant.getId(), applicant);
@@ -121,6 +121,21 @@ class PartnerRegistrationFlowTest {
                     Collection<KycStatus> statuses = inv.getArgument(2);
                     return userStore.values().stream()
                             .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getDeletedAt() == null
+                                    && u.getKycIdNumber() != null
+                                    && u.getKycIdNumber().equalsIgnoreCase(idNo)
+                                    && statuses.contains(u.getKycStatus()));
+                });
+        when(users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    String idNo = inv.getArgument(0);
+                    Role role = inv.getArgument(1);
+                    UUID excludeId = inv.getArgument(2);
+                    Collection<KycStatus> statuses = inv.getArgument(3);
+                    return userStore.values().stream()
+                            .anyMatch(u -> !u.getId().equals(excludeId)
+                                    && u.getRole() == role
                                     && u.getDeletedAt() == null
                                     && u.getKycIdNumber() != null
                                     && u.getKycIdNumber().equalsIgnoreCase(idNo)
@@ -293,11 +308,10 @@ class PartnerRegistrationFlowTest {
         assertThat(submitted.serviceAreaGeojson()).isNotBlank();
         assertThat(submitted.serviceAreaGeojson()).startsWith("{\"type\":\"Polygon\",\"coordinates\":[[");
         assertThat(submitted.eligibleForOrders()).isFalse();
-        // Chưa được Admin duyệt thì vẫn giữ nguyên role FARMER
-        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
 
         // Bước 3: Thêm drone >= 2 kg với giấy phép EQUIPMENT_CONTROL -> SUBMITTED
-        var partnerActor = new Actor(applicant.getId(), Role.FARMER);
+        var partnerActor = new Actor(applicant.getId(), Role.PARTNER);
         var addedDrone = partnerService.addDrone(partnerActor, validDroneRequest(
                 "SN-T50-001", "VN-UAV-001", new BigDecimal("92.5"), TODAY.plusYears(1), regDocKey));
         assertThat(addedDrone.stateLabel()).isEqualTo("SUBMITTED");
@@ -391,16 +405,16 @@ class PartnerRegistrationFlowTest {
                 "127.0.0.1");
         assertThat(rejected.stateLabel()).isEqualTo("DOC_REJECTED");
         assertThat(rejected.verificationNote()).isEqualTo("Ảnh bằng lái bị mờ");
-        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
 
         // Đối tác cập nhật ảnh mới và gửi lại -> SUBMITTED, xóa ghi chú từ chối cũ
         String newLicenseKey = putPrivateKyc(applicant.getId());
         var resubmitted = partnerService.submitFlightProfile(
-                new Actor(applicant.getId(), Role.FARMER),
+                new Actor(applicant.getId(), Role.PARTNER),
                 validProfileRequest(LocalDate.of(1996, 3, 15), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), newLicenseKey));
         assertThat(resubmitted.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(resubmitted.verificationNote()).isNull();
-        assertThat(applicant.getRole()).isEqualTo(Role.FARMER);
+        assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
     }
 
     @Test
@@ -489,7 +503,7 @@ class PartnerRegistrationFlowTest {
                 "SN-OWN-001", "VN-OWN-001", new BigDecimal("50.0"), TODAY.plusYears(1), regDocKeyA));
 
         // Đối tác B cố tình xem hoặc sửa drone của Đối tác A -> trả đúng 403 FORBIDDEN
-        User userB = new User(UUID.randomUUID(), Role.FARMER, "Đối tác B", "0908887777", "b@agridrone.vn", FIXED_NOW);
+        User userB = new User(UUID.randomUUID(), Role.PARTNER, "Đối tác B", "0908887777", "b@agridrone.vn", FIXED_NOW);
         userB.approveKyc(admin, "Duyệt KYC", FIXED_NOW);
         userStore.put(userB.getId(), userB);
         partnerService.submitFlightProfile(
@@ -648,11 +662,22 @@ class PartnerRegistrationFlowTest {
                 ownCccd
         );
 
-        // Cùng tài khoản Farmer -> nâng cấp sang Partner với chính CCCD của mình phải thành công
-        var registered = partnerService.submitFlightProfile(new Actor(applicant.getId(), Role.FARMER), reqWithOwnCccd);
+        // Cùng tài khoản Partner -> nộp hồ sơ bay với chính CCCD của mình phải thành công, giữ nguyên role PARTNER
+        var registered = partnerService.submitFlightProfile(new Actor(applicant.getId(), Role.PARTNER), reqWithOwnCccd);
         assertThat(registered.registered()).isTrue();
         assertThat(registered.stateLabel()).isEqualTo("SUBMITTED");
         assertThat(applicant.getRole()).isEqualTo(Role.PARTNER);
+
+        // Tài khoản FARMER không thể nộp hồ sơ đối tác (vai trò cố định từ lúc đăng ký)
+        User pureFarmer = new User(UUID.randomUUID(), Role.FARMER, "Khách Hàng", "0907776666", "farmer@agridrone.vn", FIXED_NOW);
+        pureFarmer.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
+        userStore.put(pureFarmer.getId(), pureFarmer);
+        assertThatThrownBy(() -> partnerService.submitFlightProfile(
+                new Actor(pureFarmer.getId(), Role.FARMER),
+                validProfileRequest(LocalDate.of(1992, 5, 10), LicenseClass.EQUIPMENT_CONTROL, TODAY.plusYears(2), putPrivateKyc(pureFarmer.getId()))))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("FARMER_CANNOT_REGISTER_PARTNER");
+        assertThat(pureFarmer.getRole()).isEqualTo(Role.FARMER);
 
         // Cùng tài khoản nhưng gửi CCCD khác với CCCD đã duyệt -> 400 KYC_ID_NUMBER_MISMATCH
         var reqWithDifferentCccd = new PartnerDtos.SubmitFlightProfileRequest(
@@ -690,7 +715,7 @@ class PartnerRegistrationFlowTest {
                 putPrivateKyc(applicant.getId()), putPrivateKyc(applicant.getId()), FIXED_NOW);
         applicant.approveKyc(admin, "KYC đã duyệt", FIXED_NOW);
 
-        User userB = new User(UUID.randomUUID(), Role.FARMER, "Trần Văn B", "0907778889", "b@agridrone.vn", FIXED_NOW);
+        User userB = new User(UUID.randomUUID(), Role.PARTNER, "Trần Văn B", "0907778889", "b@agridrone.vn", FIXED_NOW);
         userB.approveKyc(admin, "KYC giả định chưa có số CCCD", FIXED_NOW);
         userStore.put(userB.getId(), userB);
 
@@ -718,7 +743,7 @@ class PartnerRegistrationFlowTest {
         );
 
         assertThatThrownBy(() -> partnerService.submitFlightProfile(
-                new Actor(userB.getId(), Role.FARMER), reqWithUserACccd))
+                new Actor(userB.getId(), Role.PARTNER), reqWithUserACccd))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("DUPLICATE_ID_NUMBER");

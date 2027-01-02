@@ -54,7 +54,7 @@ public class PartnerDocumentExpiryScheduler {
         this.clock = clock;
     }
 
-    @Scheduled(cron = "0 15 2 * * *", zone = "Asia/Ho_Chi_Minh")
+    @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
     public void scheduledSweep() {
         var summary = runDailyCheck();
@@ -139,8 +139,8 @@ public class PartnerDocumentExpiryScheduler {
                     "DRONE",
                     drone.getId(),
                     "{\"status\":\"ACTIVE\"}",
-                    "{\"status\":\"INACTIVE\"}",
-                    "Tự động ngừng hoạt động do giấy chứng nhận đăng ký hết hạn.",
+                    "{\"status\":\"INACTIVE\",\"reason\":\"REGISTRATION_EXPIRED\"}",
+                    "Tự động ngừng hoạt động (Hết giấy phép) do giấy chứng nhận đăng ký hết hạn.",
                     null,
                     now
             ));

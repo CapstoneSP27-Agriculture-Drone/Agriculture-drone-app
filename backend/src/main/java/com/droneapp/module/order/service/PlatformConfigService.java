@@ -3,10 +3,12 @@ package com.droneapp.module.order.service;
 import com.droneapp.module.farm.enums.CropGroup;
 import com.droneapp.module.iam.entity.SystemSetting;
 import com.droneapp.module.iam.repository.SystemSettingRepository;
+import com.droneapp.module.partner.enums.DroneCropType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.EnumMap;
 import java.util.Map;
 
 /**
@@ -31,7 +33,15 @@ public class PlatformConfigService {
             Map.entry("PRICE_PER_HA.VEGETABLE", BigDecimal.valueOf(300000)),
             Map.entry("PRICE_PER_HA.INDUSTRIAL_CROP", BigDecimal.valueOf(350000)),
             Map.entry("PRICE_PER_HA.FRUIT_TREE", BigDecimal.valueOf(450000)),
-            Map.entry("PRICE_PER_HA.OTHER", BigDecimal.valueOf(300000))
+            Map.entry("PRICE_PER_HA.OTHER", BigDecimal.valueOf(300000)),
+            Map.entry("PRODUCTIVITY_FACTOR.RICE", new BigDecimal("1.00")),
+            Map.entry("PRODUCTIVITY_FACTOR.DURIAN", new BigDecimal("0.10")),
+            Map.entry("PRODUCTIVITY_FACTOR.MANGO", new BigDecimal("0.15")),
+            Map.entry("RESUME_MAX_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNFINISHED_REPLY_HOURS", BigDecimal.valueOf(24)),
+            Map.entry("MAX_SPRAY_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNPAID_LOCK_DAYS", BigDecimal.valueOf(3)),
+            Map.entry("UNPAID_RELEASE_DAYS", BigDecimal.valueOf(7))
     );
 
     private final SystemSettingRepository settings;
@@ -58,6 +68,23 @@ public class PlatformConfigService {
     public BigDecimal getPricePerHa(CropGroup cropGroup) {
         String key = "PRICE_PER_HA." + (cropGroup == null ? CropGroup.OTHER.name() : cropGroup.name());
         return getDecimal(key);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getProductivityFactor(DroneCropType cropType) {
+        if (cropType == null) {
+            return BigDecimal.ONE;
+        }
+        return getDecimal("PRODUCTIVITY_FACTOR." + cropType.name());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<DroneCropType, BigDecimal> getProductivityFactors() {
+        Map<DroneCropType, BigDecimal> map = new EnumMap<>(DroneCropType.class);
+        for (DroneCropType type : DroneCropType.values()) {
+            map.put(type, getProductivityFactor(type));
+        }
+        return map;
     }
 
     private static BigDecimal parseOrNull(String raw) {

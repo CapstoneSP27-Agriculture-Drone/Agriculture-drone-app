@@ -22,9 +22,16 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where u.id = :id")
     Optional<User> lockById(UUID id);
 
-    Optional<User> findByPhoneAndDeletedAtIsNull(String phone);
+    /** Phone numbers are unique per role only (V11), so a phone alone does not identify one account. */
+    Optional<User> findByPhoneAndRoleAndDeletedAtIsNull(String phone, Role role);
+
+    boolean existsByPhoneAndRoleAndDeletedAtIsNull(String phone, Role role);
+
+    boolean existsByPhoneAndRoleAndIdNotAndDeletedAtIsNull(String phone, Role role, UUID excludeUserId);
 
     Optional<User> findByEmailIgnoreCaseAndDeletedAtIsNull(String email);
+
+    boolean existsByIdAndDeletedAtIsNull(UUID id);
 
     boolean existsByRole(Role role);
 
@@ -33,6 +40,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     boolean existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
             String kycIdNumber, UUID excludeUserId, Collection<KycStatus> statuses);
+
+    boolean existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+            String kycIdNumber, Role role, UUID excludeUserId, Collection<KycStatus> statuses);
+
+    boolean existsByKycIdNumberIgnoreCaseAndRoleAndDeletedAtIsNullAndKycStatusIn(
+            String kycIdNumber, Role role, Collection<KycStatus> statuses);
 
     Page<User> findAllByOrderByCreatedAtDescIdAsc(Pageable pageable);
 

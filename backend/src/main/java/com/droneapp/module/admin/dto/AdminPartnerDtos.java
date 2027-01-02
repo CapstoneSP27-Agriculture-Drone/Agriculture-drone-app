@@ -2,11 +2,14 @@ package com.droneapp.module.admin.dto;
 
 import com.droneapp.module.partner.dto.PartnerDtos;
 import com.droneapp.module.partner.enums.DocumentReviewStatus;
+import com.droneapp.module.partner.enums.DroneCropType;
 import com.droneapp.module.partner.enums.LicenseClass;
 import com.droneapp.module.partner.enums.OperationalStatus;
 import com.droneapp.module.partner.enums.PartnerDocumentType;
 import com.droneapp.module.partner.enums.ReviewDecision;
 import com.droneapp.module.partner.enums.VerificationStatus;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -64,10 +67,20 @@ public final class AdminPartnerDtos {
             List<PartnerDocumentRow> documents
     ) { }
 
+    public record CropRejection(
+            @NotNull DroneCropType cropType,
+            @NotBlank @Size(max = 500) String reason
+    ) { }
+
     public record ReviewRequest(
             @NotNull ReviewDecision decision,
-            @Size(max = 1000) String reason
-    ) { }
+            @Size(max = 1000) String reason,
+            @Valid List<CropRejection> rejectedCrops
+    ) {
+        public ReviewRequest(ReviewDecision decision, String reason) {
+            this(decision, reason, null);
+        }
+    }
 
     public record UpdateOperationalStatusRequest(
             @NotNull OperationalStatus operationalStatus,

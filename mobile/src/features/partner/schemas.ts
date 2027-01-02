@@ -150,6 +150,10 @@ export const flightProfileSchema = z.object({
 
 export type FlightProfileFormValues = z.infer<typeof flightProfileSchema>;
 
+function parseLocaleDecimal(raw: string): number {
+  return Number(raw.trim().replace(',', '.'));
+}
+
 export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null) {
   return z
     .object({
@@ -174,23 +178,23 @@ export function createDroneFormSchema(partnerLicenseClass?: LicenseClass | null)
       maxTakeoffWeightKg: z
         .string()
         .trim()
-        .refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, 'Khối lượng cất cánh phải > 0 kg.'),
+        .refine((v) => !Number.isNaN(parseLocaleDecimal(v)) && parseLocaleDecimal(v) > 0, 'Khối lượng cất cánh phải > 0 kg.'),
       tankCapacityL: z
         .string()
         .trim()
-        .refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, 'Dung tích bình phải > 0 lít.'),
+        .refine((v) => !Number.isNaN(parseLocaleDecimal(v)) && parseLocaleDecimal(v) > 0, 'Dung tích bình phải > 0 lít.'),
       swathWidthM: z
         .string()
         .trim()
-        .refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, 'Bề rộng phun phải > 0 mét.'),
+        .refine((v) => !Number.isNaN(parseLocaleDecimal(v)) && parseLocaleDecimal(v) > 0, 'Bề rộng phun phải > 0 mét.'),
       productivityHaPerHour: z
         .string()
         .trim()
-        .refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, 'Năng suất phải > 0 ha/giờ.'),
+        .refine((v) => !Number.isNaN(parseLocaleDecimal(v)) && parseLocaleDecimal(v) > 0, 'Năng suất phải > 0 ha/giờ.'),
       imageUrl: z.string().trim().min(1, 'Vui lòng tải lên ảnh thực tế của máy bay.'),
     })
     .superRefine((values, ctx) => {
-      const weight = Number(values.maxTakeoffWeightKg);
+      const weight = parseLocaleDecimal(values.maxTakeoffWeightKg);
       if (!Number.isNaN(weight) && weight >= 2 && partnerLicenseClass === 'BASIC_UNDER_2KG') {
         ctx.addIssue({
           code: 'custom',

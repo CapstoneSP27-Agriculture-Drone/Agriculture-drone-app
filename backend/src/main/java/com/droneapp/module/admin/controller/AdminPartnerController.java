@@ -98,6 +98,16 @@ public class AdminPartnerController {
         return adminPartners.reviewDroneCrop(Actor.of(auth), droneId, cropType, request, ip);
     }
 
+    @PostMapping("/drones/{droneId}/registration/review")
+    public PartnerDtos.DroneResponse reviewDroneRegistration(
+            Authentication auth,
+            @PathVariable UUID droneId,
+            @Valid @RequestBody AdminPartnerDtos.ReviewRequest request,
+            HttpServletRequest http) {
+        String ip = ClientIp.resolve(http, authProperties.trustedProxyHops());
+        return adminPartners.reviewDroneRegistration(Actor.of(auth), droneId, request, ip);
+    }
+
     @GetMapping("/documents/view")
     public ResponseEntity<byte[]> viewDocument(@RequestParam("key") @NotBlank String key) {
         var obj = adminPartners.readPrivateDocument(key);

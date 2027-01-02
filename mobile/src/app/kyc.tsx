@@ -2,7 +2,7 @@ import axios from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -27,9 +27,11 @@ import { extractApiErrorMessage } from '../api/partner';
 import { fetchMyUser, submitMyKyc, type KycStatus } from '../api/user';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { AgriColors } from '../constants/theme';
-import { kycFormSchema, type KycFormValues } from '../features/auth/schema';
+import { kycFormSchema, normalizeVnPhoneE164, type KycFormValues } from '../features/auth/schema';
 import { pickAndUploadKycDocument, type PickSource } from '../features/partner/imagePickerUpload';
+import { formatPhoneForDisplay } from '../features/profile/schema';
 import { resolveKycPreviewUri, saveKycPreviewUri } from '../features/partner/kycPreviewCache';
+import { supabase } from '../lib/supabase';
 import { toast } from '../ui/feedback';
 import { UI } from '../ui/tokens';
 
@@ -80,13 +82,24 @@ function kycStatusBannerMeta(status?: KycStatus, remainingAttempts?: number, max
   }
 }
 
+/** Phiên bản 0.2 (31/12/2026) · M_Đăng kí khách hàng v0.8, M_Đăng kí phi công v0.10. */
 export default function KycVerificationScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ onboarding?: string | string[] }>();
+  const rawOnboarding = Array.isArray(params.onboarding) ? params.onboarding[0] : params.onboarding;
+  const isOnboarding = rawOnboarding === '1';
+
+  const handleOnboardingSignOut = async () => {
+    await supabase.auth.signOut();
+    queryClient.clear();
+    router.replace('/(auth)/login');
+  };
 
   const [uploadingSlot, setUploadingSlot] = useState<'front' | 'back' | 'selfie' | null>(null);
   const [aiBusyLabel, setAiBusyLabel] = useState<string | null>(null);
   const [frontOcrResult, setFrontOcrResult] = useState<OcrDocumentResult | null>(null);
+  const [duplicateIdError, setDuplicateIdError] = useState<string | null>(null);
   const [previewUris, setPreviewUris] = useState<{
     front: string | null;
     back: string | null;
@@ -111,6 +124,7 @@ export default function KycVerificationScreen() {
     handleSubmit,
     reset,
     setError,
+    clearErrors,
     setValue,
     watch,
     formState: { errors },
@@ -119,6 +133,7 @@ export default function KycVerificationScreen() {
     defaultValues: {
       fullName: '',
       idNumber: '',
+      phone: '',
       idFrontKey: '',
       idBackKey: '',
       selfieKey: '',
@@ -131,6 +146,7 @@ export default function KycVerificationScreen() {
     reset({
       fullName: me.fullName ?? '',
       idNumber: me.kycIdNumber ?? '',
+      phone: formatPhoneForDisplay(me.phone),
       idFrontKey: me.kycFrontKey ?? '',
       idBackKey: me.kycBackKey ?? '',
       selfieKey: mustRetakeSelfie ? '' : (me.kycSelfieKey ?? ''),
@@ -159,6 +175,7 @@ export default function KycVerificationScreen() {
       submitMyKyc({
         fullName: values.fullName.trim(),
         idNumber: values.idNumber.trim(),
+        phone: normalizeVnPhoneE164(values.phone),
         idFrontKey: values.idFrontKey.trim(),
         idBackKey: values.idBackKey.trim(),
         selfieKey: values.selfieKey.trim(),
@@ -168,7 +185,11 @@ export default function KycVerificationScreen() {
       await queryClient.invalidateQueries({ queryKey: ['partner-me'] });
       if (updated.kycStatus === 'APPROVED') {
         toast.success('Xác thực danh tính thành công', 'Hồ sơ của bạn đã được tự động duyệt.');
-        router.back();
+        if (isOnboarding) {
+          router.replace('/(tabs)');
+        } else {
+          router.back();
+        }
         return;
       }
       if (updated.kycStatus === 'RETRY_REQUIRED') {
@@ -187,7 +208,11 @@ export default function KycVerificationScreen() {
           ? 'Bạn đã hết 3 lần xác thực tự động. Hồ sơ đã được gửi Quản trị viên kiểm tra.'
           : 'Hồ sơ đã được gửi lên Quản trị viên kiểm tra và duyệt sớm.',
       );
-      router.back();
+      if (isOnboarding) {
+        router.replace('/(tabs)');
+      } else {
+        router.back();
+      }
     },
     onError: (err) => {
       if (axios.isAxiosError(err)) {
@@ -200,6 +225,7 @@ export default function KycVerificationScreen() {
           const validFields: Array<keyof KycFormValues> = [
             'fullName',
             'idNumber',
+            'phone',
             'idFrontKey',
             'idBackKey',
             'selfieKey',
@@ -210,6 +236,20 @@ export default function KycVerificationScreen() {
               setError(key, { type: 'server', message: msg });
             }
           }
+        }
+        if (data?.code === 'DUPLICATE_ID_NUMBER') {
+          const dupMsg =
+            (data.fieldErrors && !Array.isArray(data.fieldErrors) ? data.fieldErrors.idNumber : undefined) ||
+            data.message ||
+            'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
+          setDuplicateIdError(dupMsg);
+          setError('idNumber', { type: 'server', message: dupMsg });
+          toast.error('CCCD đã được đăng ký', dupMsg);
+          return;
+        }
+        if (data?.code === 'DUPLICATE_PHONE') {
+          toast.error('Số điện thoại đã được dùng', data.message);
+          return;
         }
         if (data?.code === 'KYC_FIELD_MISMATCH') {
           toast.error('Thông tin chưa khớp CCCD', data.message || 'Vui lòng kiểm tra lại Họ tên và Số CCCD.');
@@ -237,18 +277,28 @@ export default function KycVerificationScreen() {
   ) => {
     try {
       setUploadingSlot(slot);
-      const uploaded = await pickAndUploadKycDocument(source);
+      const uploaded = await pickAndUploadKycDocument(source, { frontCamera: slot === 'selfie' });
       if (!uploaded) {
         return;
       }
       setValue(fieldName, uploaded.remoteValue, { shouldValidate: true });
       setPreviewUris((prev) => ({ ...prev, [slot]: uploaded.localUri }));
       void saveKycPreviewUri(uploaded.remoteValue, uploaded.localUri);
+
+      // Chụp chân dung xong là đối chiếu luôn, không cần bấm nút gửi
+      if (slot === 'selfie') {
+        await handleSubmit((vals) => submitMutation.mutate(vals))();
+        return;
+      }
       toast.success('Tải ảnh thành công');
 
       // Tự động gọi Gemini OCR cho CCCD mặt trước / mặt sau để điền sẵn Họ tên & Số CCCD
       if (slot === 'front' || slot === 'back') {
         try {
+          if (slot === 'front') {
+            setDuplicateIdError(null);
+            clearErrors('idNumber');
+          }
           setAiBusyLabel(
             slot === 'front'
               ? 'Hệ thống đang đọc thông tin CCCD mặt trước...'
@@ -281,8 +331,25 @@ export default function KycVerificationScreen() {
               'Kiểm tra lại thông tin trước khi gửi.',
             );
           }
-        } catch {
-          // Cho phép người dùng nhập tay nếu AI đang bận
+        } catch (ocrErr) {
+          if (axios.isAxiosError(ocrErr)) {
+            const data = ocrErr.response?.data as {
+              code?: string;
+              message?: string;
+              fieldErrors?: Record<string, string>;
+            } | undefined;
+            if (data?.code === 'DUPLICATE_ID_NUMBER') {
+              const dupMsg =
+                data.fieldErrors?.idNumber ||
+                data.message ||
+                'CCCD này đã có tài khoản cùng vai trò. Hãy đăng nhập tài khoản đó.';
+              setDuplicateIdError(dupMsg);
+              setError('idNumber', { type: 'server', message: dupMsg });
+              toast.error('CCCD đã được đăng ký', dupMsg);
+              return;
+            }
+          }
+          // Cho phép người dùng nhập tay nếu hệ thống OCR đang bận
         } finally {
           setAiBusyLabel(null);
         }
@@ -306,6 +373,14 @@ export default function KycVerificationScreen() {
   const frontKey = watch('idFrontKey');
   const backKey = watch('idBackKey');
   const selfieKey = watch('selfieKey');
+  // Chân dung được gửi đối chiếu ngay khi chụp, nên các mục khác phải xong trước
+  const canTakeSelfie =
+    kycFormSchema.omit({ selfieKey: true }).safeParse(watch()).success &&
+    !duplicateIdError &&
+    !aiBusyLabel &&
+    frontOcrResult?.is_valid_format !== false &&
+    !isPendingManualReview &&
+    !submitMutation.isPending;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -314,11 +389,29 @@ export default function KycVerificationScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={22} color={UI.color.text} />
-          </Pressable>
-          <Text style={styles.topBarTitle}>Xác thực danh tính (CCCD)</Text>
-          <View style={{ width: 40 }} />
+          {isOnboarding ? (
+            <View style={{ width: 84 }} />
+          ) : (
+            <Pressable onPress={() => router.back()} style={styles.backBtn}>
+              <Ionicons name="arrow-back" size={22} color={UI.color.text} />
+            </Pressable>
+          )}
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {isOnboarding ? 'Hoàn tất xác thực CCCD' : 'Xác thực danh tính (CCCD)'}
+          </Text>
+          {isOnboarding ? (
+            <Pressable
+              onPress={() => void handleOnboardingSignOut()}
+              style={styles.logoutTopBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Đăng xuất"
+            >
+              <Ionicons name="log-out-outline" size={16} color={UI.color.danger} />
+              <Text style={styles.logoutTopBtnText}>Đăng xuất</Text>
+            </Pressable>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
         </View>
 
         <ScrollView
@@ -390,12 +483,59 @@ export default function KycVerificationScreen() {
                       editable={me?.kycStatus !== 'APPROVED'}
                       value={value}
                       onBlur={onBlur}
-                      onChangeText={onChange}
+                      onChangeText={(text) => {
+                        if (duplicateIdError) {
+                          setDuplicateIdError(null);
+                          clearErrors('idNumber');
+                        }
+                        onChange(text);
+                      }}
                     />
                   )}
                 />
                 {errors.idNumber?.message ? (
                   <Text style={styles.fieldError}>{errors.idNumber.message}</Text>
+                ) : null}
+                {duplicateIdError ? (
+                  <Pressable
+                    onPress={async () => {
+                      await supabase.auth.signOut();
+                      queryClient.clear();
+                      router.replace('/(auth)/login' as never);
+                    }}
+                    style={styles.switchAccountBtn}
+                  >
+                    <Ionicons name="log-in-outline" size={16} color={AgriColors.primary} />
+                    <Text style={styles.switchAccountBtnText}>Đăng nhập tài khoản cũ</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={styles.fieldWrap}>
+                <Text style={styles.fieldLabel}>Số điện thoại *</Text>
+                <Controller
+                  control={control}
+                  name="phone"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="0901234567"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="phone-pad"
+                      autoComplete="tel"
+                      textContentType="telephoneNumber"
+                      maxLength={16}
+                      value={value}
+                      onBlur={onBlur}
+                      onChangeText={(text) => {
+                        clearErrors('phone');
+                        onChange(text);
+                      }}
+                    />
+                  )}
+                />
+                {errors.phone?.message ? (
+                  <Text style={styles.fieldError}>{errors.phone.message}</Text>
                 ) : null}
               </View>
             </View>
@@ -434,13 +574,19 @@ export default function KycVerificationScreen() {
               />
 
               <KycPhotoSlot
-                label="3. Ảnh chân dung chụp thẳng rõ mặt *"
+                label="3. Ảnh chân dung chụp trực tiếp *"
                 uploaded={Boolean(selfieKey)}
                 previewUri={previewUris.selfie}
-                loading={uploadingSlot === 'selfie'}
+                loading={uploadingSlot === 'selfie' || submitMutation.isPending}
+                loadingLabel={submitMutation.isPending ? 'Đang đối chiếu khuôn mặt…' : undefined}
+                disabled={!canTakeSelfie}
+                hint={
+                  canTakeSelfie || isPendingManualReview
+                    ? undefined
+                    : 'Điền đủ thông tin và chụp 2 mặt CCCD trước khi chụp chân dung.'
+                }
                 error={errors.selfieKey?.message}
                 onCamera={() => void handleUploadSlot('selfie', 'selfieKey', 'camera')}
-                onLibrary={() => void handleUploadSlot('selfie', 'selfieKey', 'library')}
                 onPreview={() => {
                   if (previewUris.selfie) {
                     setViewerImage({ uri: previewUris.selfie, title: 'Ảnh chân dung xác thực' });
@@ -466,7 +612,12 @@ export default function KycVerificationScreen() {
             </View>
 
             <Pressable
-              disabled={isPendingManualReview || submitMutation.isPending || uploadingSlot !== null}
+              disabled={
+                isPendingManualReview ||
+                Boolean(duplicateIdError) ||
+                submitMutation.isPending ||
+                uploadingSlot !== null
+              }
               onPress={() => void handleSubmit((vals) => submitMutation.mutate(vals))()}
               style={[
                 styles.submitBtn,
@@ -510,6 +661,9 @@ function KycPhotoSlot({
   uploaded,
   previewUri,
   loading,
+  loadingLabel,
+  disabled = false,
+  hint,
   error,
   onCamera,
   onLibrary,
@@ -519,9 +673,13 @@ function KycPhotoSlot({
   uploaded: boolean;
   previewUri: string | null;
   loading: boolean;
+  loadingLabel?: string;
+  disabled?: boolean;
+  hint?: string;
   error?: string;
   onCamera: () => void;
-  onLibrary: () => void;
+  /** Left out for the selfie, which must be taken live. */
+  onLibrary?: () => void;
   onPreview: () => void;
 }) {
   return (
@@ -535,20 +693,30 @@ function KycPhotoSlot({
             color={uploaded ? AgriColors.primary : UI.color.textSubtle}
           />
           <Text style={styles.uploadStatusText}>
-            {uploaded ? 'Đã tải ảnh lên kho bảo mật' : 'Chưa có ảnh'}
+            {loadingLabel ?? (uploaded ? 'Đã tải ảnh lên kho bảo mật' : 'Chưa có ảnh')}
           </Text>
           {loading ? <ActivityIndicator size="small" color={AgriColors.primary} /> : null}
         </View>
 
+        {hint ? <Text style={styles.uploadHint}>{hint}</Text> : null}
+
         <View style={styles.uploadActions}>
-          <Pressable disabled={loading} onPress={onCamera} style={styles.uploadBtn}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading || disabled }}
+            disabled={loading || disabled}
+            onPress={onCamera}
+            style={[styles.uploadBtn, loading || disabled ? styles.uploadBtnDisabled : null]}
+          >
             <Ionicons name="camera-outline" size={16} color={UI.color.text} />
             <Text style={styles.uploadBtnText}>Chụp ảnh</Text>
           </Pressable>
-          <Pressable disabled={loading} onPress={onLibrary} style={styles.uploadBtn}>
-            <Ionicons name="images-outline" size={16} color={UI.color.text} />
-            <Text style={styles.uploadBtnText}>Thư viện</Text>
-          </Pressable>
+          {onLibrary ? (
+            <Pressable disabled={loading} onPress={onLibrary} style={styles.uploadBtn}>
+              <Ionicons name="images-outline" size={16} color={UI.color.text} />
+              <Text style={styles.uploadBtnText}>Thư viện</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {previewUri ? (
@@ -671,6 +839,46 @@ const styles = StyleSheet.create({
   fieldError: {
     fontSize: 12,
     color: UI.color.dangerText,
+  },
+  switchAccountBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#2DD4BF',
+  },
+  switchAccountBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F766E',
+  },
+  logoutTopBtn: {
+    minWidth: 84,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    paddingHorizontal: 6,
+  },
+  logoutTopBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: UI.color.danger,
+  },
+  uploadBtnDisabled: {
+    opacity: 0.45,
+  },
+  uploadHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: UI.color.textMuted,
   },
   uploadBox: {
     borderRadius: 12,

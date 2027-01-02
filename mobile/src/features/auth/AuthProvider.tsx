@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -23,8 +24,11 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   isLoading: boolean;
-  signOut: () => Promise<void>;
+  /** Pass a role to land on the sign-up tab with that role selected instead of the login tab. */
+  signOut: (signUpRole?: 'PARTNER') => Promise<void>;
 }
+
+const LOGIN_ROUTE = '/(auth)/login';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -35,6 +39,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Both signOut and the guard below redirect after a sign-out, so they must share the destination
+  const signUpRoleRef = useRef<'PARTNER' | undefined>(undefined);
+
+  const goToLogin = useCallback(() => {
+    const role = signUpRoleRef.current;
+    router.replace(
+      role ? { pathname: LOGIN_ROUTE, params: { mode: 'register', role } } : LOGIN_ROUTE,
+    );
+  }, [router]);
 
   useEffect(() => {
     let active = true;
@@ -82,22 +95,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const inAuthGroup = firstSegment === '(auth)';
 
     if (!session && !inAuthGroup) {
-      router.replace('/(auth)/login');
+      goToLogin();
     } else if (session && inAuthGroup) {
+      signUpRoleRef.current = undefined;
       router.replace('/(tabs)');
     }
-  }, [isLoading, session, segments, router]);
+  }, [isLoading, session, segments, router, goToLogin]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (signUpRole?: 'PARTNER') => {
+    signUpRoleRef.current = signUpRole;
     try {
       await supabase.auth.signOut();
     } finally {
       resetRegisteredPushTokenCache();
       setSession(null);
       queryClient.clear();
-      router.replace('/(auth)/login');
+      goToLogin();
     }
-  }, [queryClient, router]);
+  }, [queryClient, goToLogin]);
 
   // Story #2: Mobile App chỉ dành cho Khách hàng (FARMER) và Đối tác (PARTNER / PILOT); chặn tài khoản Quản lý (ADMIN)
   useEffect(() => {

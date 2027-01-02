@@ -115,6 +115,57 @@ public class ServiceOrder {
     @Column(name = "estimated_flight_km", precision = 8, scale = 2)
     private BigDecimal estimatedFlightKm;
 
+    @Column(name = "planned_days", nullable = false)
+    private int plannedDays = 1;
+
+    @Column(name = "trip_fee", precision = 14, scale = 0)
+    private BigDecimal tripFee;
+
+    @Column(name = "extra_trip_fee", nullable = false, precision = 14, scale = 0)
+    private BigDecimal extraTripFee = BigDecimal.ZERO;
+
+    @Column(name = "sprayed_area_ha", nullable = false, precision = 10, scale = 4)
+    private BigDecimal sprayedAreaHa = BigDecimal.ZERO;
+
+    @Column(name = "days_flown", nullable = false)
+    private int daysFlown = 0;
+
+    @Column(name = "resume_date")
+    private LocalDate resumeDate;
+
+    @Column(name = "proposed_resume_date")
+    private LocalDate proposedResumeDate;
+
+    @Column(name = "resume_deadline")
+    private LocalDate resumeDeadline;
+
+    @Column(name = "first_unplanned_partial_at")
+    private Instant firstUnplannedPartialAt;
+
+    @Column(name = "progress_reminded_at")
+    private Instant progressRemindedAt;
+
+    @Column(name = "admin_contact_escalated_at")
+    private Instant adminContactEscalatedAt;
+
+    @Column(name = "early_settlement_total", precision = 14, scale = 0)
+    private BigDecimal earlySettlementTotal;
+
+    @Column(name = "early_settlement_final_due", precision = 14, scale = 0)
+    private BigDecimal earlySettlementFinalDue;
+
+    @Column(name = "early_settlement_confirmed_at")
+    private Instant earlySettlementConfirmedAt;
+
+    @Column(name = "early_settlement_dispute_note", columnDefinition = "TEXT")
+    private String earlySettlementDisputeNote;
+
+    @Column(name = "final_payment_due_at")
+    private Instant finalPaymentDueAt;
+
+    @Column(name = "partner_advance_released_at")
+    private Instant partnerAdvanceReleasedAt;
+
     @Column(name = "contact_name", length = 100)
     private String contactName;
 
@@ -301,6 +352,140 @@ public class ServiceOrder {
         this.updatedAt = now;
     }
 
+    public void startSpraying(Instant now) {
+        this.status = OrderStatus.IN_PROGRESS;
+        if (this.startedAt == null) {
+            this.startedAt = now;
+        }
+        this.progressRemindedAt = null;
+        this.adminContactEscalatedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void markPendingAcceptance(BigDecimal totalSprayedHa, Instant now) {
+        this.sprayedAreaHa = totalSprayedHa;
+        this.daysFlown = Math.max(1, this.daysFlown + 1);
+        this.status = OrderStatus.PENDING_ACCEPTANCE;
+        this.resumeDate = null;
+        this.proposedResumeDate = null;
+        this.updatedAt = now;
+    }
+
+    public void returnToScheduledForReschedule(Instant now) {
+        this.status = OrderStatus.SCHEDULED;
+        this.progressRemindedAt = null;
+        this.adminContactEscalatedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void markPartiallyDone(BigDecimal newTotalSprayedHa, boolean unplanned, LocalDate deadlineIfFirstUnplanned,
+                                  Instant now) {
+        this.sprayedAreaHa = newTotalSprayedHa;
+        this.daysFlown = this.daysFlown + 1;
+        this.status = OrderStatus.PARTIALLY_DONE;
+        this.proposedResumeDate = null;
+        this.progressRemindedAt = null;
+        this.adminContactEscalatedAt = null;
+        if (unplanned && this.firstUnplannedPartialAt == null) {
+            this.firstUnplannedPartialAt = now;
+            this.resumeDeadline = deadlineIfFirstUnplanned;
+        }
+        this.updatedAt = now;
+    }
+
+    public void proposeResumeDate(LocalDate proposedDate, Instant now) {
+        this.proposedResumeDate = proposedDate;
+        this.updatedAt = now;
+    }
+
+    public void confirmResumeDate(LocalDate confirmedDate, Instant now) {
+        this.resumeDate = confirmedDate;
+        this.proposedResumeDate = null;
+        this.updatedAt = now;
+    }
+
+    public void resumeSpraying(Drone selectedDrone, Instant now) {
+        if (selectedDrone != null) {
+            this.drone = selectedDrone;
+        }
+        this.status = OrderStatus.IN_PROGRESS;
+        this.progressRemindedAt = null;
+        this.adminContactEscalatedAt = null;
+        this.updatedAt = now;
+    }
+
+    public void applyEarlySettlement(BigDecimal confirmedSprayedHa, BigDecimal earlyTotal, BigDecimal finalDue,
+                                     OrderStatus nextStatus, Instant now) {
+        this.sprayedAreaHa = confirmedSprayedHa;
+        this.earlySettlementTotal = earlyTotal;
+        this.earlySettlementFinalDue = finalDue;
+        this.earlySettlementConfirmedAt = now;
+        this.earlySettlementDisputeNote = null;
+        this.status = nextStatus;
+        if (nextStatus == OrderStatus.COMPLETED) {
+            this.completedAt = now;
+        } else if (nextStatus == OrderStatus.AWAITING_FINAL_PAYMENT) {
+            this.finalPaymentDueAt = now;
+        }
+        this.updatedAt = now;
+    }
+
+    public void completeFinalPayment(Instant now) {
+        this.status = OrderStatus.COMPLETED;
+        this.completedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markAccepted(User acceptedBy, boolean autoAccepted, String comment, OrderStatus nextStatus, Instant now) {
+        this.acceptedBy = acceptedBy;
+        this.acceptedIsAuto = autoAccepted;
+        this.acceptanceComment = comment == null || comment.isBlank() ? null : comment.strip();
+        this.acceptedAt = now;
+        this.status = nextStatus;
+        if (nextStatus == OrderStatus.COMPLETED) {
+            this.completedAt = now;
+        } else if (nextStatus == OrderStatus.AWAITING_FINAL_PAYMENT) {
+            this.finalPaymentDueAt = now;
+        }
+        this.updatedAt = now;
+    }
+
+    public void rescheduleFlightDate(LocalDate newFlightDate, Instant now) {
+        this.flightDate = newFlightDate;
+        this.preferredStartDate = newFlightDate;
+        this.preferredEndDate = newFlightDate;
+        this.resumeDate = null;
+        this.proposedResumeDate = null;
+        this.updatedAt = now;
+    }
+
+    public void disputeEarlySettlement(String reason, Instant now) {
+        this.status = OrderStatus.DISPUTED;
+        this.earlySettlementDisputeNote = reason == null || reason.isBlank() ? null : reason.strip();
+        this.updatedAt = now;
+    }
+
+    public void markProgressReminded(Instant now) {
+        this.progressRemindedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markAdminContactEscalated(Instant now) {
+        this.adminContactEscalatedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void markPartnerAdvanceReleased(Instant now) {
+        this.partnerAdvanceReleasedAt = now;
+        this.updatedAt = now;
+    }
+
+    public void configurePlanForTest(int plannedDays, BigDecimal tripFee, BigDecimal extraTripFee) {
+        this.plannedDays = Math.max(1, plannedDays);
+        this.tripFee = tripFee;
+        this.extraTripFee = extraTripFee == null ? BigDecimal.ZERO : extraTripFee;
+    }
+
     public void cancel(CancellationSource source, User cancelledBy, CancelReason cancelReason,
                        String reasonNote, Instant now) {
         this.status = OrderStatus.CANCELLED;
@@ -362,6 +547,23 @@ public class ServiceOrder {
     public BigDecimal getQuotedTotal() { return quotedTotal; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public BigDecimal getEstimatedFlightKm() { return estimatedFlightKm; }
+    public int getPlannedDays() { return plannedDays; }
+    public BigDecimal getTripFee() { return tripFee != null ? tripFee : (travelFee != null ? travelFee : BigDecimal.ZERO); }
+    public BigDecimal getExtraTripFee() { return extraTripFee == null ? BigDecimal.ZERO : extraTripFee; }
+    public BigDecimal getSprayedAreaHa() { return sprayedAreaHa == null ? BigDecimal.ZERO : sprayedAreaHa; }
+    public int getDaysFlown() { return daysFlown; }
+    public LocalDate getResumeDate() { return resumeDate; }
+    public LocalDate getProposedResumeDate() { return proposedResumeDate; }
+    public LocalDate getResumeDeadline() { return resumeDeadline; }
+    public Instant getFirstUnplannedPartialAt() { return firstUnplannedPartialAt; }
+    public Instant getProgressRemindedAt() { return progressRemindedAt; }
+    public Instant getAdminContactEscalatedAt() { return adminContactEscalatedAt; }
+    public BigDecimal getEarlySettlementTotal() { return earlySettlementTotal; }
+    public BigDecimal getEarlySettlementFinalDue() { return earlySettlementFinalDue; }
+    public Instant getEarlySettlementConfirmedAt() { return earlySettlementConfirmedAt; }
+    public String getEarlySettlementDisputeNote() { return earlySettlementDisputeNote; }
+    public Instant getFinalPaymentDueAt() { return finalPaymentDueAt; }
+    public Instant getPartnerAdvanceReleasedAt() { return partnerAdvanceReleasedAt; }
     public String getContactName() { return contactName; }
     public String getContactPhone() { return contactPhone; }
     public String getNote() { return note; }

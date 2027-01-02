@@ -105,6 +105,12 @@ public class User {
     @Column(name = "kyc_date_of_birth")
     private LocalDate kycDateOfBirth;
 
+    @Column(name = "wallet_balance", nullable = false, precision = 14, scale = 0)
+    private BigDecimal walletBalance = BigDecimal.ZERO;
+
+    @Column(name = "order_booking_locked", nullable = false)
+    private boolean orderBookingLocked = false;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -147,6 +153,10 @@ public class User {
         this.avatarUrl = normalize(avatarUrl);
         this.province = normalize(province);
         this.addressText = normalize(addressText);
+        this.updatedAt = now;
+    }
+    public void updatePhone(String phone, Instant now) {
+        this.phone = normalize(phone);
         this.updatedAt = now;
     }
     public void submitKyc(String fullName, String idNumber, String frontKey, String backKey, String selfieKey, Instant now) {
@@ -243,6 +253,36 @@ public class User {
     public void changeStatus(AccountStatus status) { this.status = status; }
     public void lock(String reason, Instant now) { this.status = AccountStatus.LOCKED; this.lockedReason = reason; this.updatedAt = now; }
     public void softDelete(Instant now) { this.deletedAt = now; this.updatedAt = now; }
+
+    public BigDecimal getWalletBalance() { return walletBalance == null ? BigDecimal.ZERO : walletBalance; }
+    public boolean isOrderBookingLocked() { return orderBookingLocked; }
+
+    public void creditWallet(BigDecimal amount, Instant now) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return;
+        this.walletBalance = getWalletBalance().add(amount);
+        this.updatedAt = now;
+    }
+
+    public BigDecimal debitWalletUpTo(BigDecimal amount, Instant now) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return BigDecimal.ZERO;
+        BigDecimal current = getWalletBalance();
+        BigDecimal deducted = current.min(amount);
+        if (deducted.compareTo(BigDecimal.ZERO) > 0) {
+            this.walletBalance = current.subtract(deducted);
+            this.updatedAt = now;
+        }
+        return deducted;
+    }
+
+    public void lockOrderBooking(Instant now) {
+        this.orderBookingLocked = true;
+        this.updatedAt = now;
+    }
+
+    public void unlockOrderBooking(Instant now) {
+        this.orderBookingLocked = false;
+        this.updatedAt = now;
+    }
 
     public UUID getId() { return id; }
     public String getFullName() { return fullName; }

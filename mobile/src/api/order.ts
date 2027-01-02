@@ -14,6 +14,7 @@ export type OrderStatus =
   | 'AWAITING_DEPOSIT'
   | 'SCHEDULED'
   | 'IN_PROGRESS'
+  | 'PARTIALLY_DONE'
   | 'AWAITING_ACCEPTANCE'
   | 'PENDING_ACCEPTANCE'
   | 'AWAITING_FINAL_PAYMENT'
@@ -308,6 +309,13 @@ export async function confirmAndInitDepositApi(orderId: string): Promise<Deposit
   return data;
 }
 
+export async function initiateFinalPaymentApi(orderId: string): Promise<DepositCheckoutResponse> {
+  const { data } = await apiClient.post<DepositCheckoutResponse>(
+    `/orders/${orderId}/final-payment`,
+  );
+  return data;
+}
+
 export async function cancelOrderApi(
   orderId: string,
   payload?: CancelOrderRequest,
@@ -335,6 +343,145 @@ export async function acceptPartnerOfferApi(
 export async function completeMockDepositApi(paymentId: string): Promise<WebhookResponse> {
   const { data } = await apiClient.post<WebhookResponse>(
     `/payments/mock/${paymentId}/complete`,
+  );
+  return data;
+}
+
+export interface ExecutionLogItem {
+  id: string;
+  droneId: string | null;
+  flightDate: string;
+  sprayedAreaHa: number;
+  unfinishedReason: string | null;
+  flightLogPhotoUrl: string | null;
+  plannedContinuation: boolean;
+  createdAt: string;
+}
+
+export interface ExecutionStateResponse {
+  orderId: string;
+  orderCode: string;
+  status: OrderStatus;
+  plannedDays: number;
+  daysFlown: number;
+  measuredAreaHa: number;
+  sprayedAreaHa: number;
+  remainingAreaHa: number;
+  resumeDate: string | null;
+  proposedResumeDate: string | null;
+  resumeDeadline: string | null;
+  earlySettlementTotal: number | null;
+  earlySettlementFinalDue: number | null;
+  walletDeducted: number;
+  bankRemainingDue: number;
+  refundedToWallet: number;
+  commissionAmount: number | null;
+  partnerEarningAmount: number | null;
+  checkoutUrl: string | null;
+  logs: ExecutionLogItem[];
+}
+
+export async function fetchOrderExecution(orderId: string): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.get<ExecutionStateResponse>(`/orders/${orderId}/execution`);
+  return data;
+}
+
+export async function startOrderSpraying(orderId: string): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(`/orders/${orderId}/execution/start`);
+  return data;
+}
+
+export async function reportOrderProgress(
+  orderId: string,
+  payload: {
+    completed: boolean;
+    sprayedAreaHa: number;
+    unfinishedReason?: string | null;
+    flightLogPhotoUrl?: string | null;
+  },
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/report-progress`,
+    payload,
+  );
+  return data;
+}
+
+export async function proposeOrderResumeDate(
+  orderId: string,
+  resumeDate: string,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/propose-resume`,
+    { resumeDate },
+  );
+  return data;
+}
+
+export async function respondOrderResumeDate(
+  orderId: string,
+  accept: boolean,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/respond-resume`,
+    { accept },
+  );
+  return data;
+}
+
+export async function resumeOrderSpraying(
+  orderId: string,
+  droneId?: string | null,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/resume`,
+    droneId ? { droneId } : {},
+  );
+  return data;
+}
+
+export async function disputeOrderEarlySettlement(
+  orderId: string,
+  reason: string,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/dispute-early-settlement`,
+    { reason },
+  );
+  return data;
+}
+
+export async function acceptOrderExecutionApi(
+  orderId: string,
+  accepted: boolean,
+  comment?: string | null,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/accept`,
+    { accepted, comment: comment ?? null },
+  );
+  return data;
+}
+
+export async function rescheduleOrderExecutionApi(
+  orderId: string,
+  newFlightDate: string,
+  reason?: string | null,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/reschedule`,
+    { newFlightDate, reason: reason ?? null },
+  );
+  return data;
+}
+
+export async function reportOrderNoShowApi(
+  orderId: string,
+  reason: string,
+): Promise<ExecutionStateResponse> {
+  const { data } = await apiClient.post<ExecutionStateResponse>(
+    `/orders/${orderId}/execution/report-no-show`,
+    { reason },
   );
   return data;
 }

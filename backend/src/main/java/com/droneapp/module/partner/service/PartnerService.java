@@ -5,6 +5,8 @@ import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.UserService;
+import com.droneapp.module.order.repository.ServiceOrderRepository;
+import com.droneapp.module.order.service.PlatformConfigService;
 import com.droneapp.module.partner.dto.PartnerDtos;
 import com.droneapp.module.partner.entity.Drone;
 import com.droneapp.module.partner.entity.PartnerDocument;
@@ -27,11 +29,14 @@ import com.droneapp.shared.util.Actor;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -61,10 +66,21 @@ public class PartnerService {
     private final ObjectStorage storage;
     private final ObjectMapper json;
     private final Clock clock;
+    private final ServiceOrderRepository orders;
+    private final PlatformConfigService platformConfig;
 
     public PartnerService(UserRepository users, PartnerProfileRepository partners,
                           PartnerDocumentRepository documents, DroneRepository drones,
                           ObjectStorage storage, ObjectMapper json, Clock clock) {
+        this(users, partners, documents, drones, storage, json, clock, null, null);
+    }
+
+    @Autowired
+    public PartnerService(UserRepository users, PartnerProfileRepository partners,
+                          PartnerDocumentRepository documents, DroneRepository drones,
+                          ObjectStorage storage, ObjectMapper json, Clock clock,
+                          @Nullable ServiceOrderRepository orders,
+                          @Nullable PlatformConfigService platformConfig) {
         this.users = users;
         this.partners = partners;
         this.documents = documents;
@@ -72,6 +88,8 @@ public class PartnerService {
         this.storage = storage;
         this.json = json;
         this.clock = clock;
+        this.orders = orders;
+        this.platformConfig = platformConfig;
     }
 
     @Transactional(readOnly = true)
@@ -113,6 +131,7 @@ public class PartnerService {
         UUID userId = Objects.requireNonNull(actor.userId());
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
+        ensurePilotOrPartnerRole(user);
         if (!user.isKycApproved()) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
@@ -241,6 +260,57 @@ public class PartnerService {
     }
 
     @Transactional(readOnly = true)
+    public PartnerDtos.DroneEligibilityResponse checkDroneEligibility(Actor actor) {
+        UUID userId = Objects.requireNonNull(actor.userId());
+        User user = users.findById(userId).orElseThrow(UserService::notFound);
+        if (!user.isActive()) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "ACCOUNT_LOCKED", "Tài khoản của bạn đã bị khóa.", null);
+        }
+        if (user.getRole() == Role.ADMIN) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "ADMIN_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản quản trị viên không thể đăng ký máy bay.", null);
+        }
+        if (user.getRole() == Role.FARMER) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "FARMER_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản Khách hàng không thể đổi thành Phi công. Vui lòng tạo tài khoản Phi công riêng (có thể dùng cùng số CCCD).",
+                    null);
+        }
+        if (!user.isKycApproved()) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "KYC_REQUIRED",
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC trước khi thêm máy bay.", null);
+        }
+        PartnerProfile profile = partners.findById(userId)
+                .filter(p -> p.getDeletedAt() == null)
+                .orElse(null);
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElse(null);
+        if (profile == null || licenseDoc == null) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "PARTNER_PROFILE_REQUIRED",
+                    "Bạn cần nộp hồ sơ bay (kèm giấy phép điều khiển) trước khi thêm máy bay.", null);
+        }
+        if (profile.getVerificationStatus() == VerificationStatus.REJECTED) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "PARTNER_PROFILE_REJECTED",
+                    "Hồ sơ bay của bạn đang bị từ chối. Vui lòng sửa và gửi lại hồ sơ bay trước khi thêm máy bay.",
+                    profile.getVerificationNote());
+        }
+        if (profile.getOperationalStatus() == OperationalStatus.SUSPENDED) {
+            return new PartnerDtos.DroneEligibilityResponse(
+                    false, "PARTNER_SUSPENDED",
+                    "Hồ sơ đối tác đang bị tạm khóa, không thể thêm máy bay lúc này.",
+                    profile.getVerificationNote());
+        }
+        return new PartnerDtos.DroneEligibilityResponse(true, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
     public List<PartnerDtos.DroneResponse> listMyDrones(Actor actor) {
         UUID userId = Objects.requireNonNull(actor.userId());
         if (partners.findById(userId).filter(p -> p.getDeletedAt() == null).isEmpty()) {
@@ -248,7 +318,7 @@ public class PartnerService {
         }
         LocalDate today = currentDate();
         return drones.findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId).stream()
-                .map(d -> toDroneResponse(d, today))
+                .map(d -> toDroneResponseLive(d, today))
                 .toList();
     }
 
@@ -262,7 +332,7 @@ public class PartnerService {
         if (!drone.getPartner().getUserId().equals(userId)) {
             throw forbiddenDroneAccess();
         }
-        return toDroneResponse(drone, currentDate());
+        return toDroneResponseLive(drone, currentDate());
     }
 
     @Transactional
@@ -274,25 +344,19 @@ public class PartnerService {
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
 
-        // Tạm thời cho phép thêm drone để test khi chưa nộp hồ sơ bay (tự tạo hồ sơ đối tác khung)
-        PartnerProfile profile = partners.lockById(userId).orElseGet(() -> {
-            String displayName = (user.getFullName() != null && !user.getFullName().isBlank())
-                    ? user.getFullName().strip()
-                    : "Đối tác bay";
-            String phone = (user.getPhone() != null && !user.getPhone().isBlank())
-                    ? user.getPhone().strip()
-                    : "+84000000000";
-            PartnerProfile created = new PartnerProfile(user, PartnerType.INDIVIDUAL, displayName, phone, now);
-            return partners.save(created);
-        });
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
+        // Bước 1.1 [CHỐT 30/12]: KYC phải APPROVED, hồ sơ bay đã nộp kèm giấy phép, không bị từ chối / khóa.
+        var eligibility = requireEligibleForDroneMutation(user, userId);
+        PartnerProfile profile = eligibility.profile();
+        PartnerDocument licenseDoc = eligibility.licenseDoc();
 
-        validateDroneInput(userId, null, licenseDoc, request, today);
+        List<DroneCropType> selectedCrops = resolveSelectedCropTypes(request);
+        validateDroneInput(userId, null, licenseDoc, request, selectedCrops, today);
 
         Drone drone = new Drone(profile, request.brand(), request.modelName(), request.serialNumber(), now);
+        List<PartnerDtos.CropCapabilityResponse> initialCrops = selectedCrops.stream()
+                .map(ct -> new PartnerDtos.CropCapabilityResponse(
+                        ct, request.swathWidthM(), request.productivityHaPerHour(), "SUBMITTED", null))
+                .toList();
         drone.submitSpecs(
                 request.brand(),
                 request.modelName(),
@@ -306,11 +370,17 @@ public class PartnerService {
                 request.swathWidthM(),
                 request.productivityHaPerHour(),
                 request.imageUrl(),
-                buildSprayingModulesJson(request),
+                buildSprayingModulesJson(
+                        request.tankCapacityL(),
+                        request.swathWidthM(),
+                        request.productivityHaPerHour(),
+                        initialCrops,
+                        null
+                ),
                 now
         );
         drones.save(drone);
-        return toDroneResponse(drone, today);
+        return toDroneResponseLive(drone, today);
     }
 
     @Transactional
@@ -319,11 +389,8 @@ public class PartnerService {
         User user = users.lockById(userId).orElseThrow(UserService::notFound);
         ensureActiveNonAdmin(user);
 
-        partners.lockById(userId).orElseThrow(PartnerService::partnerProfileRequired);
-        PartnerDocument licenseDoc = documents
-                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
-                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
-                .orElse(null);
+        var eligibility = requireEligibleForDroneMutation(user, userId);
+        PartnerDocument licenseDoc = eligibility.licenseDoc();
 
         Drone drone = drones.lockById(Objects.requireNonNull(droneId))
                 .filter(d -> d.getDeletedAt() == null)
@@ -334,9 +401,109 @@ public class PartnerService {
 
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, VN_ZONE);
+        List<DroneCropType> selectedCrops = resolveSelectedCropTypes(request);
 
-        validateDroneInput(userId, droneId, licenseDoc, request, today);
+        // Bước 10 [CHỐT 30/12]: Phân 3 mức thay đổi khi sửa drone ĐÃ DUYỆT (hoặc Hết giấy phép)
+        if (drone.getReviewStatus() == VerificationStatus.APPROVED) {
+            boolean specsChanged = hasTechnicalSpecsChanged(drone, request);
+            if (specsChanged) {
+                // Mức nặng (thông số): chặn nếu drone đang có đơn hoạt động (Bước 10.2)
+                if (orders != null && orders.existsActiveOrderForDrone(drone.getId())) {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            "DRONE_HAS_ACTIVE_ORDER",
+                            "Không thể sửa thông số khi máy bay đang có đơn hoạt động. Vui lòng thử lại sau khi hoàn tất hoặc hủy đơn."
+                    );
+                }
+                // Bước 10.3 -> 3.1 -> 4: kiểm tra đủ 9 luật rồi mới đưa cả drone về SUBMITTED
+                validateDroneInput(userId, droneId, licenseDoc, request, selectedCrops, today);
+                List<PartnerDtos.CropCapabilityResponse> resetCrops = selectedCrops.stream()
+                        .map(ct -> new PartnerDtos.CropCapabilityResponse(
+                                ct, request.swathWidthM(), request.productivityHaPerHour(), "SUBMITTED", null))
+                        .toList();
+                drone.submitSpecs(
+                        request.brand(),
+                        request.modelName(),
+                        request.serialNumber(),
+                        request.registrationNo(),
+                        request.registrationExpiryDate(),
+                        request.registrationDocKey(),
+                        request.nickname(),
+                        request.maxTakeoffWeightKg(),
+                        request.tankCapacityL(),
+                        request.swathWidthM(),
+                        request.productivityHaPerHour(),
+                        request.imageUrl(),
+                        buildSprayingModulesJson(
+                                request.tankCapacityL(),
+                                request.swathWidthM(),
+                                request.productivityHaPerHour(),
+                                resetCrops,
+                                null
+                        ),
+                        now
+                );
+                drones.save(drone);
+                return toDroneResponseLive(drone, today);
+            }
 
+            // Mức vừa (thêm cây mới / gia hạn giấy đăng ký) hoặc Mức nhẹ (tên, ảnh, bớt cây)
+            if (selectedCrops.isEmpty()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "DRONE_CROP_REQUIRED",
+                        "Vui lòng chọn ít nhất 1 loại cây trồng máy bay nhận phun.",
+                        Map.of("cropTypes", "Vui lòng chọn ít nhất 1 loại cây trồng máy bay nhận phun.")
+                );
+            }
+
+            List<PartnerDtos.CropCapabilityResponse> existingCrops = parseCropCapabilities(drone.getModules());
+            Map<DroneCropType, PartnerDtos.CropCapabilityResponse> existingByType = new LinkedHashMap<>();
+            for (var c : existingCrops) {
+                existingByType.put(c.cropType(), c);
+            }
+            List<PartnerDtos.CropCapabilityResponse> mergedCrops = new ArrayList<>();
+            for (DroneCropType ct : selectedCrops) {
+                PartnerDtos.CropCapabilityResponse prev = existingByType.get(ct);
+                if (prev != null && "APPROVED".equals(prev.state())) {
+                    mergedCrops.add(prev);
+                } else {
+                    // Cây mới thêm (hoặc cây từng bị từ chối được chọn lại) -> chỉ cây này SUBMITTED
+                    mergedCrops.add(new PartnerDtos.CropCapabilityResponse(
+                            ct, drone.getSwathWidthM(), drone.getProductivityHaPerHour(), "SUBMITTED", null));
+                }
+            }
+
+            PartnerDtos.PendingRegistrationResponse pendingReg = parsePendingRegistration(drone.getModules());
+            if (hasRegistrationChanged(drone, request)) {
+                validateRegistrationRenewal(userId, droneId, request, today);
+                pendingReg = new PartnerDtos.PendingRegistrationResponse(
+                        request.registrationNo().strip(),
+                        request.registrationExpiryDate(),
+                        request.registrationDocKey().strip(),
+                        "SUBMITTED",
+                        null
+                );
+            }
+
+            String updatedModules = buildSprayingModulesJson(
+                    drone.getTankCapacityL(),
+                    drone.getSwathWidthM(),
+                    drone.getProductivityHaPerHour(),
+                    mergedCrops,
+                    pendingReg
+            );
+            drone.updateLightMetadata(request.nickname(), request.imageUrl(), updatedModules, now);
+            drones.save(drone);
+            return toDroneResponseLive(drone, today);
+        }
+
+        // Drone đang SUBMITTED hoặc DOC_REJECTED: sửa và gửi lại toàn bộ
+        validateDroneInput(userId, droneId, licenseDoc, request, selectedCrops, today);
+        List<PartnerDtos.CropCapabilityResponse> resetCrops = selectedCrops.stream()
+                .map(ct -> new PartnerDtos.CropCapabilityResponse(
+                        ct, request.swathWidthM(), request.productivityHaPerHour(), "SUBMITTED", null))
+                .toList();
         drone.submitSpecs(
                 request.brand(),
                 request.modelName(),
@@ -350,11 +517,17 @@ public class PartnerService {
                 request.swathWidthM(),
                 request.productivityHaPerHour(),
                 request.imageUrl(),
-                buildSprayingModulesJson(request),
+                buildSprayingModulesJson(
+                        request.tankCapacityL(),
+                        request.swathWidthM(),
+                        request.productivityHaPerHour(),
+                        resetCrops,
+                        null
+                ),
                 now
         );
         drones.save(drone);
-        return toDroneResponse(drone, today);
+        return toDroneResponseLive(drone, today);
     }
 
     public PartnerDtos.PartnerMeResponse toPartnerMeResponse(PartnerProfile profile) {
@@ -376,7 +549,7 @@ public class PartnerService {
         List<PartnerDtos.DroneResponse> droneDtos = drones
                 .findByPartnerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(partnerId)
                 .stream()
-                .map(d -> toDroneResponse(d, today))
+                .map(d -> toDroneResponseLive(d, today))
                 .toList();
 
         List<String> warnings = new ArrayList<>();
@@ -487,11 +660,26 @@ public class PartnerService {
         );
     }
 
+    public PartnerDtos.DroneResponse toDroneResponseLive(Drone drone, LocalDate today) {
+        Map<DroneCropType, BigDecimal> factors = platformConfig != null
+                ? platformConfig.getProductivityFactors()
+                : defaultProductivityFactors();
+        return toDroneResponse(drone, today, factors);
+    }
+
     public static PartnerDtos.DroneResponse toDroneResponse(Drone drone, LocalDate today) {
+        return toDroneResponse(drone, today, defaultProductivityFactors());
+    }
+
+    public static PartnerDtos.DroneResponse toDroneResponse(
+            Drone drone, LocalDate today, Map<DroneCropType, BigDecimal> factors) {
         LocalDate expiry = drone.getRegistrationExpiryDate();
         long days = expiry == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(today, expiry);
         boolean expired = expiry != null && expiry.isBefore(today);
         boolean expiringSoon = !expired && expiry != null && days <= EXPIRY_WARNING_DAYS;
+        String inactiveReason = (drone.getStatus() == DroneStatus.INACTIVE && expired)
+                ? "REGISTRATION_EXPIRED"
+                : null;
         return new PartnerDtos.DroneResponse(
                 drone.getId(),
                 drone.getBrand(),
@@ -506,18 +694,58 @@ public class PartnerService {
                 drone.getSwathWidthM(),
                 drone.getProductivityHaPerHour(),
                 drone.getImageUrl(),
-                parseCropCapabilities(drone.getModules()),
+                computeCropCapabilities(drone, factors),
                 drone.getStatus(),
                 drone.getReviewStatus(),
                 droneStateLabel(drone),
+                inactiveReason,
                 drone.getReviewNote(),
                 drone.getReviewedAt(),
+                parsePendingRegistration(drone.getModules()),
                 expiringSoon,
                 expired,
                 expiry == null ? -1 : days,
                 drone.getCreatedAt(),
                 drone.getUpdatedAt()
         );
+    }
+
+    public static Map<DroneCropType, BigDecimal> defaultProductivityFactors() {
+        return Map.of(
+                DroneCropType.RICE, new BigDecimal("1.00"),
+                DroneCropType.DURIAN, new BigDecimal("0.10"),
+                DroneCropType.MANGO, new BigDecimal("0.15")
+        );
+    }
+
+    public static List<PartnerDtos.CropCapabilityResponse> computeCropCapabilities(
+            Drone drone, Map<DroneCropType, BigDecimal> factors) {
+        List<PartnerDtos.CropCapabilityResponse> stored = parseCropCapabilities(drone.getModules());
+        BigDecimal baseRiceProd = drone.getProductivityHaPerHour();
+        BigDecimal swath = drone.getSwathWidthM();
+        List<PartnerDtos.CropCapabilityResponse> computed = new ArrayList<>(stored.size());
+        for (var c : stored) {
+            BigDecimal factor = factors.getOrDefault(c.cropType(), BigDecimal.ONE);
+            BigDecimal effectiveProd;
+            if (baseRiceProd != null && baseRiceProd.compareTo(BigDecimal.ZERO) > 0
+                    && factor != null && factor.compareTo(BigDecimal.ZERO) > 0) {
+                effectiveProd = baseRiceProd.multiply(factor).setScale(2, RoundingMode.HALF_UP);
+            } else {
+                effectiveProd = c.productivityHaPerHour() != null ? c.productivityHaPerHour() : BigDecimal.ZERO;
+            }
+            BigDecimal hoursPerHa = effectiveProd.compareTo(BigDecimal.ZERO) > 0
+                    ? BigDecimal.ONE.divide(effectiveProd, 2, RoundingMode.HALF_UP)
+                    : null;
+            computed.add(new PartnerDtos.CropCapabilityResponse(
+                    c.cropType(),
+                    swath != null ? swath : c.swathWidthM(),
+                    effectiveProd,
+                    hoursPerHa,
+                    c.state(),
+                    c.reviewNote()
+            ));
+        }
+        return List.copyOf(computed);
     }
 
     public static String partnerStateLabel(PartnerProfile profile) {
@@ -557,12 +785,14 @@ public class PartnerService {
         }
 
         String effectiveId = verifiedId != null ? verifiedId : incomingId;
-        if (effectiveId != null && users.existsByKycIdNumberIgnoreCaseAndIdNotAndDeletedAtIsNullAndKycStatusIn(
-                effectiveId, user.getId(), UserService.LOCKED_ID_NUMBER_STATUSES)) {
+        if (effectiveId != null && users.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                effectiveId, user.getRole(), user.getId(), UserService.LOCKED_ID_NUMBER_STATUSES)) {
+            String dupMsg = UserService.duplicateCccdMessageForRole(user.getRole());
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "DUPLICATE_ID_NUMBER",
-                    "Số CCCD này đã được đăng ký bởi một tài khoản khác."
+                    dupMsg,
+                    Map.of("idNumber", dupMsg)
             );
         }
     }
@@ -643,13 +873,124 @@ public class PartnerService {
         }
     }
 
-    private void validateDroneInput(UUID userId, UUID existingDroneId, PartnerDocument licenseDoc,
-                                    PartnerDtos.SubmitDroneRequest req, LocalDate today) {
+    private record DroneEligibilityContext(PartnerProfile profile, PartnerDocument licenseDoc) { }
+
+    private DroneEligibilityContext requireEligibleForDroneMutation(User user, UUID userId) {
+        ensurePilotOrPartnerRole(user);
+        if (!user.isKycApproved()) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "KYC_REQUIRED",
+                    "Bạn cần hoàn tất và được duyệt xác thực danh tính KYC trước khi thêm hoặc sửa máy bay."
+            );
+        }
+        PartnerProfile profile = partners.lockById(userId)
+                .filter(p -> p.getDeletedAt() == null)
+                .orElseThrow(PartnerService::partnerProfileRequired);
+        PartnerDocument licenseDoc = documents
+                .findFirstByPartnerUserIdAndDocumentTypeAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        userId, PartnerDocumentType.UAV_PILOT_LICENSE)
+                .orElseThrow(PartnerService::partnerProfileRequired);
+        if (profile.getVerificationStatus() == VerificationStatus.REJECTED) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "PARTNER_PROFILE_REJECTED",
+                    "Hồ sơ bay của bạn đang bị từ chối. Vui lòng sửa và gửi lại hồ sơ bay trước khi thêm máy bay."
+            );
+        }
+        if (profile.getOperationalStatus() == OperationalStatus.SUSPENDED) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "PARTNER_SUSPENDED",
+                    "Hồ sơ đối tác đang bị tạm khóa, không thể thao tác máy bay."
+            );
+        }
+        return new DroneEligibilityContext(profile, licenseDoc);
+    }
+
+    private List<DroneCropType> resolveSelectedCropTypes(PartnerDtos.SubmitDroneRequest req) {
+        List<DroneCropType> raw = new ArrayList<>();
+        if (req.cropTypes() != null && !req.cropTypes().isEmpty()) {
+            raw.addAll(req.cropTypes());
+        } else if (req.crops() != null && !req.crops().isEmpty()) {
+            for (var c : req.crops()) {
+                if (c == null || c.cropType() == null) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DRONE_CROP",
+                            "Thông tin cây trồng phun được không hợp lệ.");
+                }
+                raw.add(c.cropType());
+            }
+        }
+        Set<DroneCropType> seen = EnumSet.noneOf(DroneCropType.class);
+        for (DroneCropType ct : raw) {
+            if (ct == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DRONE_CROP",
+                        "Thông tin cây trồng phun được không hợp lệ.");
+            }
+            if (!seen.add(ct)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_DRONE_CROP",
+                        "Mỗi loại cây trồng chỉ được khai báo một lần cho mỗi drone.");
+            }
+        }
+        return List.copyOf(raw);
+    }
+
+    private static boolean hasTechnicalSpecsChanged(Drone drone, PartnerDtos.SubmitDroneRequest req) {
+        return !Objects.equals(drone.getBrand(), req.brand().strip())
+                || !Objects.equals(drone.getModelName(), req.modelName().strip())
+                || !drone.getSerialNumber().equalsIgnoreCase(req.serialNumber().strip())
+                || !decimalsEqual(drone.getMaxTakeoffWeightKg(), req.maxTakeoffWeightKg())
+                || !decimalsEqual(drone.getTankCapacityL(), req.tankCapacityL())
+                || !decimalsEqual(drone.getSwathWidthM(), req.swathWidthM())
+                || !decimalsEqual(drone.getProductivityHaPerHour(), req.productivityHaPerHour());
+    }
+
+    private static boolean hasRegistrationChanged(Drone drone, PartnerDtos.SubmitDroneRequest req) {
+        String currentRegNo = drone.getRegistrationNo() == null ? "" : drone.getRegistrationNo().strip();
+        String currentDocKey = drone.getRegistrationDocKey() == null ? "" : drone.getRegistrationDocKey().strip();
+        return !currentRegNo.equalsIgnoreCase(req.registrationNo().strip())
+                || !Objects.equals(drone.getRegistrationExpiryDate(), req.registrationExpiryDate())
+                || !currentDocKey.equals(req.registrationDocKey().strip());
+    }
+
+    private static boolean decimalsEqual(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.compareTo(b) == 0;
+    }
+
+    private void validateRegistrationRenewal(UUID userId, UUID existingDroneId,
+                                             PartnerDtos.SubmitDroneRequest req, LocalDate today) {
         if (!req.registrationExpiryDate().isAfter(today)) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     "REGISTRATION_EXPIRED",
-                    "Giấy chứng nhận đăng ký drone phải còn thời hạn hiệu lực."
+                    "Giấy chứng nhận đăng ký mới phải còn thời hạn hiệu lực.",
+                    Map.of("registrationExpiryDate", "Giấy chứng nhận đăng ký mới phải còn thời hạn hiệu lực.")
+            );
+        }
+        String regNo = req.registrationNo().strip();
+        if (drones.existsByRegistrationNoIgnoreCaseAndIdNotAndDeletedAtIsNull(regNo, existingDroneId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DUPLICATE_REGISTRATION_NO",
+                    "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống.",
+                    Map.of("registrationNo", "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống.")
+            );
+        }
+        validatePrivateKycDocument(userId, req.registrationDocKey(), "INVALID_REGISTRATION_DOCUMENT",
+                "Ảnh giấy chứng nhận đăng ký drone không hợp lệ hoặc không thuộc tài khoản của bạn.");
+    }
+
+    private void validateDroneInput(UUID userId, UUID existingDroneId, PartnerDocument licenseDoc,
+                                    PartnerDtos.SubmitDroneRequest req, List<DroneCropType> selectedCrops,
+                                    LocalDate today) {
+        if (!req.registrationExpiryDate().isAfter(today)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "REGISTRATION_EXPIRED",
+                    "Giấy chứng nhận đăng ký drone phải còn thời hạn hiệu lực.",
+                    Map.of("registrationExpiryDate", "Giấy chứng nhận đăng ký drone phải còn thời hạn hiệu lực.")
             );
         }
 
@@ -659,7 +1000,8 @@ public class PartnerService {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST,
                         "LICENSE_CLASS_INSUFFICIENT",
-                        "Drone có khối lượng cất cánh từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị."
+                        "Drone có khối lượng cất cánh từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị.",
+                        Map.of("maxTakeoffWeightKg", "Drone từ 2 kg trở lên yêu cầu giấy phép hạng điều khiển bằng thiết bị.")
                 );
             }
         }
@@ -672,7 +1014,8 @@ public class PartnerService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "DUPLICATE_DRONE_SERIAL",
-                    "Số serial drone đã tồn tại trong hệ thống."
+                    "Số serial drone đã tồn tại trong hệ thống.",
+                    Map.of("serialNumber", "Số serial drone đã tồn tại trong hệ thống.")
             );
         }
 
@@ -684,25 +1027,21 @@ public class PartnerService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "DUPLICATE_REGISTRATION_NO",
-                    "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống."
+                    "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống.",
+                    Map.of("registrationNo", "Số giấy chứng nhận đăng ký drone đã tồn tại trong hệ thống.")
             );
         }
 
         validatePrivateKycDocument(userId, req.registrationDocKey(), "INVALID_REGISTRATION_DOCUMENT",
                 "Ảnh giấy chứng nhận đăng ký drone không hợp lệ hoặc không thuộc tài khoản của bạn.");
 
-        if (req.crops() != null) {
-            Set<DroneCropType> seen = EnumSet.noneOf(DroneCropType.class);
-            for (var crop : req.crops()) {
-                if (crop == null || crop.cropType() == null) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DRONE_CROP",
-                            "Thông tin cây trồng phun được không hợp lệ.");
-                }
-                if (!seen.add(crop.cropType())) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_DRONE_CROP",
-                            "Mỗi loại cây trồng chỉ được khai báo một lần cho mỗi drone.");
-                }
-            }
+        if (selectedCrops == null || selectedCrops.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "DRONE_CROP_REQUIRED",
+                    "Vui lòng chọn ít nhất 1 loại cây trồng máy bay nhận phun.",
+                    Map.of("cropTypes", "Vui lòng chọn ít nhất 1 loại cây trồng máy bay nhận phun.")
+            );
         }
     }
 
@@ -779,31 +1118,21 @@ public class PartnerService {
         }
     }
 
-    private String buildSprayingModulesJson(PartnerDtos.SubmitDroneRequest req) {
-        List<PartnerDtos.CropCapabilityResponse> initialCrops = req.crops() == null
-                ? List.of()
-                : req.crops().stream()
-                .map(c -> new PartnerDtos.CropCapabilityResponse(
-                        c.cropType(),
-                        c.swathWidthM(),
-                        c.productivityHaPerHour(),
-                        "SUBMITTED",
-                        null
-                ))
-                .toList();
-        return buildSprayingModulesJson(
-                req.tankCapacityL(),
-                req.swathWidthM(),
-                req.productivityHaPerHour(),
-                initialCrops
-        );
+    public static String buildSprayingModulesJson(
+            BigDecimal tankCapacityL,
+            BigDecimal swathWidthM,
+            BigDecimal productivityHaPerHour,
+            List<PartnerDtos.CropCapabilityResponse> crops
+    ) {
+        return buildSprayingModulesJson(tankCapacityL, swathWidthM, productivityHaPerHour, crops, null);
     }
 
     public static String buildSprayingModulesJson(
             BigDecimal tankCapacityL,
             BigDecimal swathWidthM,
             BigDecimal productivityHaPerHour,
-            List<PartnerDtos.CropCapabilityResponse> crops
+            List<PartnerDtos.CropCapabilityResponse> crops,
+            PartnerDtos.PendingRegistrationResponse pendingRegistration
     ) {
         try {
             List<Map<String, Object>> cropMaps = new ArrayList<>();
@@ -825,9 +1154,47 @@ public class PartnerService {
             sprayingModule.put("productivity_ha_per_hour", productivityHaPerHour);
             sprayingModule.put("status", "ACTIVE");
             sprayingModule.put("crop_capabilities", cropMaps);
+            if (pendingRegistration != null) {
+                Map<String, Object> pendingMap = new LinkedHashMap<>();
+                pendingMap.put("registration_no", pendingRegistration.registrationNo());
+                pendingMap.put("registration_expiry_date",
+                        pendingRegistration.registrationExpiryDate() == null
+                                ? null : pendingRegistration.registrationExpiryDate().toString());
+                pendingMap.put("registration_doc_key", pendingRegistration.registrationDocKey());
+                pendingMap.put("state", pendingRegistration.state() != null ? pendingRegistration.state() : "SUBMITTED");
+                pendingMap.put("review_note", pendingRegistration.reviewNote());
+                sprayingModule.put("pending_registration", pendingMap);
+            }
             return STATIC_JSON.writeValueAsString(List.of(sprayingModule));
         } catch (JsonProcessingException ex) {
             return "[]";
+        }
+    }
+
+    public static PartnerDtos.PendingRegistrationResponse parsePendingRegistration(String modulesJson) {
+        if (modulesJson == null || modulesJson.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = STATIC_JSON.readTree(modulesJson);
+            if (!root.isArray()) {
+                return null;
+            }
+            for (JsonNode moduleNode : root) {
+                JsonNode pr = moduleNode.path("pending_registration");
+                if (pr.isObject()) {
+                    String regNo = pr.hasNonNull("registration_no") ? pr.get("registration_no").asText() : null;
+                    String rawExp = pr.hasNonNull("registration_expiry_date") ? pr.get("registration_expiry_date").asText() : null;
+                    LocalDate exp = (rawExp != null && !rawExp.isBlank()) ? LocalDate.parse(rawExp) : null;
+                    String docKey = pr.hasNonNull("registration_doc_key") ? pr.get("registration_doc_key").asText() : null;
+                    String state = pr.path("state").asText("SUBMITTED");
+                    String note = pr.hasNonNull("review_note") ? pr.get("review_note").asText() : null;
+                    return new PartnerDtos.PendingRegistrationResponse(regNo, exp, docKey, state, note);
+                }
+            }
+            return null;
+        } catch (RuntimeException | JsonProcessingException ex) {
+            return null;
         }
     }
 
@@ -884,6 +1251,16 @@ public class PartnerService {
             throw partnerProfileRequired();
         }
         return profile;
+    }
+
+    private static void ensurePilotOrPartnerRole(User user) {
+        if (user.getRole() == Role.FARMER) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "FARMER_CANNOT_REGISTER_PARTNER",
+                    "Tài khoản Khách hàng không thể đổi thành Phi công. Vui lòng tạo tài khoản Phi công riêng (có thể dùng cùng số CCCD)."
+            );
+        }
     }
 
     private static void ensureActiveNonAdmin(User user) {

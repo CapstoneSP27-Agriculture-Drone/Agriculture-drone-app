@@ -26,6 +26,7 @@ import {
   type OrderResponse,
 } from '../../api/order';
 import { fetchMyUser } from '../../api/user';
+import { OrderExecutionPanel } from '../../components/orders/OrderExecutionPanel';
 import { AgriColors } from '../../constants/theme';
 import { FontFamilies } from '../../constants/typography';
 import { formatVND } from '../../domain/money';
@@ -383,6 +384,13 @@ export default function OrderDetailScreen() {
               </Text>
             ) : null}
           </View>
+
+          <OrderExecutionPanel
+            orderId={order.id}
+            orderStatus={order.status}
+            isFarmerOwner={isFarmerOwner}
+            isAssignedPartner={isAssignedPartner}
+          />
 
           {/* Deposit & Sandbox mock payment action */}
           {isFarmerOwner && order.status === 'AWAITING_DEPOSIT' ? (

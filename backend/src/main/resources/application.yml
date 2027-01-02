@@ -98,3 +98,17 @@ agridrone:
   push:
     expo-enabled: ${EXPO_PUSH_ENABLED:false}
     expo-url: ${EXPO_PUSH_URL:https://exp.host/--/api/v2/push/send}
+
+# KYC Face Verification (ONNX YuNet + SFace default; switch to gemini as fallback)
+app:
+  kyc:
+    face:
+      provider: ${FACE_VERIFY_PROVIDER:onnx}
+      onnx:
+        yunet-path: ${FACE_ONNX_YUNET_PATH:models/face_detection_yunet_2023mar.onnx}
+        sface-path: ${FACE_ONNX_SFACE_PATH:models/face_recognition_sface_2021dec.onnx}
+        cosine-threshold: ${FACE_ONNX_COSINE_THRESHOLD:0.40}
+        score-threshold: ${FACE_ONNX_SCORE_THRESHOLD:0.60}
+        nms-threshold: ${FACE_ONNX_NMS_THRESHOLD:0.30}
+        max-detect-size: ${FACE_ONNX_MAX_DETECT_SIZE:640}
+        intra-op-threads: ${FACE_ONNX_INTRA_OP_THREADS:2}

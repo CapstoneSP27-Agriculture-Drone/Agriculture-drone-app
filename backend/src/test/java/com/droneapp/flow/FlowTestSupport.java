@@ -12,6 +12,7 @@ import com.droneapp.module.iam.enums.KycStatus;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
+import com.droneapp.module.iam.repository.RegistrationFaceCheckRepository;
 import com.droneapp.module.iam.repository.UserRepository;
 import com.droneapp.module.iam.service.JwtUserProvisioningService;
 import com.droneapp.module.iam.service.UserService;
@@ -275,7 +276,8 @@ abstract class FlowTestSupport {
                         boolean dupEmail = email != null && store.users.values().stream()
                                 .anyMatch(u -> u.getDeletedAt() == null && email.equalsIgnoreCase(u.getEmail()));
                         boolean dupPhone = phone != null && store.users.values().stream()
-                                .anyMatch(u -> u.getDeletedAt() == null && phone.equals(u.getPhone()));
+                                .anyMatch(u -> u.getDeletedAt() == null
+                                        && phone.equals(u.getPhone()) && u.getRole() == role);
                         if (dupEmail || dupPhone) {
                             return 0;
                         }
@@ -287,12 +289,13 @@ abstract class FlowTestSupport {
                         store.users.put(id, created);
                         return 1;
                     });
-            when(repo.findByPhoneAndDeletedAtIsNull(anyString())).thenAnswer(inv -> {
-                String p = inv.getArgument(0);
-                return store.users.values().stream()
-                        .filter(u -> u.getDeletedAt() == null && p.equals(u.getPhone()))
-                        .findFirst();
-            });
+            when(repo.existsByPhoneAndRoleAndDeletedAtIsNull(any(), any())).thenAnswer(inv ->
+                    store.users.values().stream().anyMatch(u -> u.getDeletedAt() == null
+                            && inv.getArgument(0).equals(u.getPhone()) && u.getRole() == inv.getArgument(1)));
+            when(repo.existsByPhoneAndRoleAndIdNotAndDeletedAtIsNull(any(), any(), any())).thenAnswer(inv ->
+                    store.users.values().stream().anyMatch(u -> u.getDeletedAt() == null
+                            && inv.getArgument(0).equals(u.getPhone()) && u.getRole() == inv.getArgument(1)
+                            && !u.getId().equals(inv.getArgument(2))));
             when(repo.findByEmailIgnoreCaseAndDeletedAtIsNull(anyString())).thenAnswer(inv -> {
                 String e = inv.getArgument(0);
                 return store.users.values().stream()
@@ -323,6 +326,21 @@ abstract class FlowTestSupport {
                                         && u.getKycIdNumber() != null
                                         && u.getKycIdNumber().equalsIgnoreCase(idNo));
                     });
+            when(repo.existsByKycIdNumberIgnoreCaseAndRoleAndIdNotAndDeletedAtIsNullAndKycStatusIn(
+                    anyString(), any(), any(), any()))
+                    .thenAnswer(inv -> {
+                        String idNo = inv.getArgument(0);
+                        Role role = inv.getArgument(1);
+                        UUID excludedId = inv.getArgument(2);
+                        Collection<KycStatus> statuses = inv.getArgument(3);
+                        return store.users.values().stream().anyMatch(u ->
+                                u.getDeletedAt() == null
+                                        && u.getRole() == role
+                                        && !u.getId().equals(excludedId)
+                                        && statuses.contains(u.getKycStatus())
+                                        && u.getKycIdNumber() != null
+                                        && u.getKycIdNumber().equalsIgnoreCase(idNo));
+                    });
             when(repo.findAllByOrderByCreatedAtDescIdAsc(any(Pageable.class))).thenAnswer(inv -> {
                 Pageable p = inv.getArgument(0);
                 List<User> list = new ArrayList<>(store.users.values());
@@ -339,6 +357,11 @@ abstract class FlowTestSupport {
                         return new PageImpl<>(list, p, list.size());
                     });
             return repo;
+        }
+
+        @Bean
+        RegistrationFaceCheckRepository registrationFaceCheckRepository() {
+            return mock(RegistrationFaceCheckRepository.class);
         }
 
         @Bean
