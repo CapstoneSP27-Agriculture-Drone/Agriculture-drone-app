@@ -253,7 +253,7 @@ class OrderMatchingFlowIntegrationTest {
                 .andExpect(jsonPath("$[0].orderId").value(orderId.toString()))
                 .andExpect(jsonPath("$[0].eligibleDrones.length()").value(1));
 
-        // 2. Partner 2 accepts (distance ~8 km > 5 km free -> travel fee > 0, difficultTerrain=true -> surcharge 20%)
+        // 2. Partner 2 accepts (distance ~8 km > 5 km free -> travel fee > 0, difficultTerrain=true -> surcharge 10%)
         MvcResult acceptRes = mvc.perform(post("/api/v1/partner/offers/{orderId}/accept", orderId)
                         .header("Authorization", bearer(partnerUser2))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -266,7 +266,7 @@ class OrderMatchingFlowIntegrationTest {
                 .andExpect(jsonPath("$.phonesUnlocked").value(false))
                 .andExpect(jsonPath("$.partnerPhone").doesNotExist())
                 .andExpect(jsonPath("$.pricing.flyFee").value(500000))
-                .andExpect(jsonPath("$.pricing.surcharge").value(100000))
+                .andExpect(jsonPath("$.pricing.surcharge").value(50000))
                 .andExpect(jsonPath("$.contract.status").value("PARTIALLY_SIGNED"))
                 .andReturn();
 
@@ -275,7 +275,7 @@ class OrderMatchingFlowIntegrationTest {
         long quotedTotal = acceptedJson.path("pricing").path("quotedTotal").asLong();
         long depositAmount = acceptedJson.path("pricing").path("depositAmount").asLong();
         assertThat(travelFee).isGreaterThan(0);
-        assertThat(quotedTotal).isEqualTo(500000 + travelFee + 100000);
+        assertThat(quotedTotal).isEqualTo(500000 + travelFee + 50000);
         assertThat(depositAmount).isEqualTo(Math.round(quotedTotal * 0.5));
 
         // Partner 1's offer is now SUPERSEDED

@@ -9,7 +9,7 @@ export interface PickedUploadResult {
   remoteValue: string;
 }
 
-async function pickBase64Image(source: PickSource): Promise<{ uri: string; base64: string } | null> {
+export async function pickBase64Image(source: PickSource): Promise<{ uri: string; base64: string } | null> {
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {

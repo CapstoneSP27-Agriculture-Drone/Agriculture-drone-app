@@ -173,7 +173,7 @@ export default function CreateOrderScreen() {
                         <Text style={styles.gardenName}>{garden.name}</Text>
                         <Text style={styles.gardenMeta}>
                           {CROP_GROUP_LABELS[garden.cropGroup] ?? garden.cropGroup} • {area.toFixed(2)} ha
-                          {garden.difficultTerrain ? ' • Địa hình khó (+20%)' : ''}
+                          {garden.difficultTerrain ? ' • Địa hình khó, có phụ phí' : ''}
                         </Text>
                         {garden.addressText || garden.province ? (
                           <Text style={styles.gardenAddress} numberOfLines={1}>

@@ -19,7 +19,9 @@ import com.droneapp.module.iam.entity.User;
 import com.droneapp.module.iam.enums.Role;
 import com.droneapp.module.iam.repository.AuditLogRepository;
 import com.droneapp.module.iam.repository.NotificationRepository;
+import com.droneapp.module.iam.repository.SystemSettingRepository;
 import com.droneapp.module.iam.repository.UserRepository;
+import com.droneapp.module.order.service.PlatformConfigService;
 import com.droneapp.module.partner.enums.ReviewDecision;
 import com.droneapp.shared.exception.ApiException;
 import com.droneapp.shared.storage.ObjectStorage;
@@ -202,9 +204,11 @@ class GardenVerificationFlowTest {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         ObjectMapper mapper = new ObjectMapper();
         gardenService = new GardenService(
-                userRepo, farmRepo, fieldRepo, photoRepo, nfzRepo, auditRepo, storage, mapper, clock);
+                userRepo, farmRepo, fieldRepo, photoRepo, nfzRepo, auditRepo, notifRepo, storage, mapper, clock);
         adminGardenService = new AdminGardenService(
-                userRepo, fieldRepo, nfzRepo, auditRepo, notifRepo, gardenService, mapper, clock);
+                userRepo, fieldRepo, nfzRepo, auditRepo, notifRepo, gardenService,
+                new PlatformConfigService(
+                        mock(SystemSettingRepository.class)), mapper, clock);
     }
 
     @Test
@@ -215,7 +219,7 @@ class GardenVerificationFlowTest {
         // Đa giác ~4.8 ha, khai báo 2.0 ha -> lệch > 20% phải gắn cờ areaMismatchFlagged = true
         var draft = gardenService.createGardenDraft(farmerActor, new GardenDtos.SaveGardenRequest(
                 "Ruộng Gò Cao", CropGroup.RICE, "Lúa ST25", new BigDecimal("2.00"),
-                false, "Cần Thơ", "Ấp 2, Thới Lai", "Có mương nước", SAMPLE_GARDEN_POLYGON));
+                false, null, null, "Cần Thơ", "Ấp 2, Thới Lai", "Có mương nước", SAMPLE_GARDEN_POLYGON));
         assertThat(draft.status()).isEqualTo(GardenReviewStatus.DRAFT);
         assertThat(draft.measuredAreaHa().doubleValue()).isGreaterThan(4.0);
         assertThat(draft.areaMismatchFlagged()).isTrue();
@@ -241,12 +245,13 @@ class GardenVerificationFlowTest {
         assertThat(approved.status()).isEqualTo(GardenReviewStatus.APPROVED);
         assertThat(approved.difficultTerrain()).isTrue();
         assertThat(audits).anyMatch(a -> a.getAction().equals("GARDEN_APPROVED"));
-        assertThat(notifications).anyMatch(n -> n.getType().equals("GARDEN_APPROVED"));
+        assertThat(notifications).anyMatch(n -> n.getType().equals("GARDEN_TERRAIN_SET_HARD")
+                && n.getBody().contains("khó, phí bay cộng thêm 10%"));
 
         // Quy tắc E4: Sửa ranh của vườn đã duyệt -> quay về PENDING_REVIEW
         var editedBoundary = gardenService.updateGarden(farmerActor, draft.id(), new GardenDtos.SaveGardenRequest(
                 "Ruộng Gò Cao", CropGroup.RICE, "Lúa ST25", new BigDecimal("7.50"),
-                true, "Cần Thơ", "Ấp 2, Thới Lai", null, UPDATED_GARDEN_POLYGON));
+                true, null, null, "Cần Thơ", "Ấp 2, Thới Lai", null, UPDATED_GARDEN_POLYGON));
         assertThat(editedBoundary.status()).isEqualTo(GardenReviewStatus.PENDING_REVIEW);
     }
 
@@ -258,12 +263,22 @@ class GardenVerificationFlowTest {
 
         var draft = gardenService.createGardenDraft(farmerActor, new GardenDtos.SaveGardenRequest(
                 "Vườn Xoài Ven Sông", CropGroup.FRUIT_TREE, "Xoài Cát", new BigDecimal("4.80"),
-                false, "Đồng Tháp", "Cao Lãnh", null, SAMPLE_GARDEN_POLYGON));
+                false, null, null, "Đồng Tháp", "Cao Lãnh", null, SAMPLE_GARDEN_POLYGON));
 
         // Ownership 403
         Throwable foreignAccess = catchThrowable(() -> gardenService.getMyGarden(otherActor, draft.id()));
         assertThat(foreignAccess).isInstanceOf(ApiException.class);
         assertThat(((ApiException) foreignAccess).getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // BPMN 5: ảnh không có GPS bị từ chối, không tự điền tâm vườn
+        for (Double[] gps : new Double[][]{{null, null}, {10.0410, null}, {null, 105.7410}}) {
+            Throwable noGps = catchThrowable(() -> gardenService.addGardenPhoto(farmerActor, draft.id(),
+                    new GardenDtos.AddGardenPhotoRequest(
+                            StorageKeys.kycKey(farmer.getId(), "image/jpeg"), gps[0], gps[1], NOW)));
+            assertThat(noGps).isInstanceOf(ApiException.class);
+            assertThat(((ApiException) noGps).getCode()).isEqualTo("GARDEN_PHOTO_GPS_REQUIRED");
+        }
+        assertThat(photoStore).isEmpty();
 
         // E2: Ảnh ngoài ranh không được tính -> chặn gửi khi < 2 ảnh trong ranh
         String outsideKey = StorageKeys.kycKey(farmer.getId(), "image/jpeg");
@@ -283,6 +298,13 @@ class GardenVerificationFlowTest {
         Throwable nfzError = catchThrowable(() -> gardenService.submitGardenForReview(farmerActor, draft.id()));
         assertThat(nfzError).isInstanceOf(ApiException.class);
         assertThat(((ApiException) nfzError).getCode()).isEqualTo("NO_FLY_ZONE_VIOLATION");
+
+        // Bản nháp chưa gửi thì quản lý không duyệt hay từ chối được
+        Throwable notSent = catchThrowable(() -> adminGardenService.reviewGarden(
+                adminActor, draft.id(),
+                new GardenDtos.ReviewGardenRequest(ReviewDecision.REJECTED, "Ảnh mờ", null), "127.0.0.1"));
+        assertThat(((ApiException) notSent).getCode()).isEqualTo("GARDEN_NOT_PENDING");
+        fieldStore.get(draft.id()).markPendingReview(NOW);
 
         // E3: Từ chối không có lý do -> lỗi 400; có lý do -> REJECTED
         Throwable missingReason = catchThrowable(() -> adminGardenService.reviewGarden(

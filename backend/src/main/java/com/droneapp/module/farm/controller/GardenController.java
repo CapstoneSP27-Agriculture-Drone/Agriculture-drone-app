@@ -3,6 +3,7 @@ package com.droneapp.module.farm.controller;
 import com.droneapp.module.farm.dto.GardenDtos;
 import com.droneapp.module.farm.enums.GardenReviewStatus;
 import com.droneapp.module.farm.service.GardenService;
+import com.droneapp.module.order.service.PlatformConfigService;
 import com.droneapp.shared.util.Actor;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -25,9 +26,11 @@ import java.util.UUID;
 @RequestMapping("/api/v1")
 public class GardenController {
     private final GardenService gardens;
+    private final PlatformConfigService config;
 
-    public GardenController(GardenService gardens) {
+    public GardenController(GardenService gardens, PlatformConfigService config) {
         this.gardens = gardens;
+        this.config = config;
     }
 
     @GetMapping("/gardens")
@@ -35,6 +38,12 @@ public class GardenController {
             Authentication auth,
             @RequestParam(required = false) GardenReviewStatus status) {
         return gardens.listMyGardens(Actor.of(auth), status);
+    }
+
+    /** Mức phụ phí địa hình khó đang dùng để tính đơn, để app báo trước cho khách (BPMN M_Thêm Vườn 4.2). */
+    @GetMapping("/gardens/terrain-surcharge")
+    public GardenDtos.TerrainSurchargeResponse getTerrainSurcharge() {
+        return new GardenDtos.TerrainSurchargeResponse(config.getDecimal("TERRAIN_SURCHARGE_RATE"));
     }
 
     @GetMapping("/gardens/{gardenId}")
@@ -48,6 +57,13 @@ public class GardenController {
             Authentication auth,
             @Valid @RequestBody GardenDtos.SaveGardenRequest request) {
         return gardens.createGardenDraft(Actor.of(auth), request);
+    }
+
+    @PostMapping("/gardens/boundary-check")
+    public GardenDtos.BoundaryCheckResponse checkBoundary(
+            Authentication auth,
+            @Valid @RequestBody GardenDtos.CheckBoundaryRequest request) {
+        return gardens.checkBoundary(Actor.of(auth), request);
     }
 
     @PatchMapping("/gardens/{gardenId}")
@@ -85,6 +101,11 @@ public class GardenController {
     @PostMapping("/gardens/{gardenId}/submit")
     public GardenDtos.GardenResponse submitGarden(Authentication auth, @PathVariable UUID gardenId) {
         return gardens.submitGardenForReview(Actor.of(auth), gardenId);
+    }
+
+    @PostMapping("/gardens/{gardenId}/withdraw")
+    public GardenDtos.GardenResponse withdrawGarden(Authentication auth, @PathVariable UUID gardenId) {
+        return gardens.withdrawGarden(Actor.of(auth), gardenId);
     }
 
     @GetMapping("/no-fly-zones")

@@ -102,17 +102,20 @@ export function isPointInsideOrNearPolygon(
   }
 
   // Kiểm tra khoảng cách đến cạnh gần nhất nếu đứng ngay trên bờ ranh (sai số chip GPS điện thoại ~5-15m)
-  if (gpsToleranceMeters > 0) {
-    const pt = { lat, lng };
-    for (let i = 0; i < vertices.length; i += 1) {
-      const a = vertices[i];
-      const b = vertices[(i + 1) % vertices.length];
-      if (distancePointToSegmentMeters(pt, a, b) <= gpsToleranceMeters) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return gpsToleranceMeters > 0 && distanceToBoundaryMeters(lat, lng, vertices) <= gpsToleranceMeters;
+}
+
+/** Khoảng cách từ một điểm tới cạnh ranh gần nhất (mét). */
+export function distanceToBoundaryMeters(
+  lat: number,
+  lng: number,
+  vertices: LatLngPoint[],
+): number {
+  return Math.min(
+    ...vertices.map((a, i) =>
+      distancePointToSegmentMeters({ lat, lng }, a, vertices[(i + 1) % vertices.length]),
+    ),
+  );
 }
 
 function distancePointToSegmentMeters(
@@ -189,6 +192,7 @@ export function geoJsonToVertices(rawGeoJson?: string | null): LatLngPoint[] {
   }
 }
 
+/** Tỷ lệ lệch tính trên số đo từ ranh, khớp với backend và web quản lý. */
 export function evaluateAreaMismatch(
   declaredAreaHa: number,
   measuredAreaHa: number,
@@ -196,11 +200,27 @@ export function evaluateAreaMismatch(
   if (!Number.isFinite(declaredAreaHa) || declaredAreaHa <= 0 || measuredAreaHa <= 0) {
     return { ratio: 0, flagged: false };
   }
-  const ratio = Math.abs(measuredAreaHa - declaredAreaHa) / declaredAreaHa;
+  const ratio = Math.abs(measuredAreaHa - declaredAreaHa) / measuredAreaHa;
   return {
     ratio: Number(ratio.toFixed(4)),
     flagged: ratio > AREA_TOLERANCE_RATIO,
   };
+}
+
+export function formatAreaForInput(areaHa: number): string {
+  if (!Number.isFinite(areaHa) || areaHa <= 0) {
+    return '';
+  }
+  return Number(areaHa.toFixed(4)).toString();
+}
+
+export function parseAreaInput(text: string): number {
+  return Number(text.replace(',', '.'));
+}
+
+/** Khớp giới hạn declaredAreaHa của backend */
+export function isValidDeclaredArea(areaHa: number): boolean {
+  return Number.isFinite(areaHa) && areaHa >= 0.001 && areaHa <= 5000;
 }
 
 export function formatAreaHaDisplay(areaHa: number): string {

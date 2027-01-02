@@ -12,6 +12,16 @@ export interface LatLngPoint {
   lng: number;
 }
 
+/** Vật cản khiến ruộng khó bay, khớp enum TerrainObstacle của backend */
+export type TerrainObstacle = 'POWER_LINE' | 'TREE' | 'WATER' | 'BUILDING';
+
+/** Địa chỉ khách nhập trước khi vẽ ranh vườn mới */
+export interface GardenAddress {
+  province: string;
+  commune: string;
+  hamlet: string;
+}
+
 export interface GardenPhotoItem {
   id: string;
   storageKey?: string;
@@ -34,6 +44,9 @@ export interface GardenRecord {
   areaMismatchRatio: number;
   areaMismatchFlagged: boolean;
   difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  /** Vật cản khách tự ghi, ngoài các loại có sẵn */
+  obstacleNote: string;
   province: string;
   addressText: string;
   note: string;
@@ -44,6 +57,10 @@ export interface GardenRecord {
   photos: GardenPhotoItem[];
   status: GardenStatus;
   rejectionReason: string | null;
+  /** Lời báo khi quản lý sửa địa hình lúc duyệt vườn */
+  terrainNotice: string | null;
+  /** Vườn đã duyệt đang có đơn chưa kết thúc: chỉ sửa được tên và ghi chú (BPMN 13.1) */
+  lockedByOrder: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +72,20 @@ export const CROP_GROUP_LABELS: Record<CropGroup, string> = {
   VEGETABLE: 'Rau màu & hoa màu',
   OTHER: 'Cây trồng khác',
 };
+
+/** Ba loại cây nhận bay. cropGroup quyết định đơn giá, cropType quyết định chọn drone. */
+export const CROP_OPTIONS: { cropGroup: CropGroup; cropType: string }[] = [
+  { cropGroup: 'RICE', cropType: 'Lúa' },
+  { cropGroup: 'FRUIT_TREE', cropType: 'Sầu riêng' },
+  { cropGroup: 'FRUIT_TREE', cropType: 'Xoài' },
+];
+
+export const TERRAIN_OBSTACLE_OPTIONS: { key: TerrainObstacle; label: string }[] = [
+  { key: 'POWER_LINE', label: 'Dây điện' },
+  { key: 'TREE', label: 'Cây cao' },
+  { key: 'WATER', label: 'Kênh mương' },
+  { key: 'BUILDING', label: 'Sát nhà dân' },
+];
 
 export const GARDEN_STATUS_META: Record<
   GardenStatus,

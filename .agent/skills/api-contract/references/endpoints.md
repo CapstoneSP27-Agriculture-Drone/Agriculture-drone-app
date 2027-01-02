@@ -39,13 +39,16 @@ All authenticated endpoints require `Authorization: Bearer <supabase_access_toke
 | Method | Path | Auth | Request / Query | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/gardens` | Auth | `?status=DRAFT\|PENDING_REVIEW\|APPROVED\|REJECTED` | `GardenApiResponse[]` |
+| `GET` | `/gardens/terrain-surcharge` | Auth | — | `{ rate }` (0.10 = +10% fly fee) |
 | `GET` | `/gardens/{gardenId}` | Auth | — | `GardenApiResponse` |
 | `POST` | `/gardens` | Auth | `SaveGardenPayload` | `GardenApiResponse` |
-| `PATCH` | `/gardens/{gardenId}` | Auth | `SaveGardenPayload` | `GardenApiResponse` |
+| `POST` | `/gardens/boundary-check` | Auth | `CheckBoundaryPayload` | `BoundaryCheckApiResponse` |
+| `PATCH` | `/gardens/{gardenId}` | Auth | `SaveGardenPayload` | `GardenApiResponse`. Approved garden: changing boundary/crop/terrain reruns the submit checks and returns it to `PENDING_REVIEW`; other edits keep `APPROVED`; with an open order (`lockedByOrder`) only name/note, else `409 GARDEN_HAS_OPEN_ORDER` |
 | `DELETE` | `/gardens/{gardenId}` | Auth | — | `204 No Content` |
 | `POST` | `/gardens/{gardenId}/photos` | Auth | `AddGardenPhotoPayload` | `GardenPhotoApiResponse` |
 | `DELETE` | `/gardens/{gardenId}/photos/{photoId}` | Auth | — | `204 No Content` |
 | `POST` | `/gardens/{gardenId}/submit` | Auth | — | `GardenApiResponse` |
+| `POST` | `/gardens/{gardenId}/withdraw` | Auth | — | `GardenApiResponse` (pending → draft) |
 | `GET` | `/no-fly-zones` | Auth | — | `NoFlyZoneApiResponse[]` |
 
 ## Orders, Matching & Deposit Payments (Flow 3)

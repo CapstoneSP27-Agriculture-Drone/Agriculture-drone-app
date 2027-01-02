@@ -25,7 +25,7 @@ public class PlatformConfigService {
             Map.entry("DAILY_WORK_HOURS", BigDecimal.valueOf(8)),
             Map.entry("FREE_KM", BigDecimal.valueOf(5)),
             Map.entry("PRICE_PER_KM", BigDecimal.valueOf(10000)),
-            Map.entry("TERRAIN_SURCHARGE_RATE", new BigDecimal("0.20")),
+            Map.entry("TERRAIN_SURCHARGE_RATE", new BigDecimal("0.10")),
             Map.entry("MIN_ORDER_FEE", BigDecimal.valueOf(300000)),
             Map.entry("PRICE_PER_HA.RICE", BigDecimal.valueOf(250000)),
             Map.entry("PRICE_PER_HA.VEGETABLE", BigDecimal.valueOf(300000)),

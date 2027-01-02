@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 import { apiClient } from './client';
 import { geoJsonToVertices } from '../features/garden/geoUtils';
 import type {
@@ -5,6 +7,7 @@ import type {
   GardenPhotoItem,
   GardenRecord,
   GardenStatus,
+  TerrainObstacle,
 } from '../features/garden/types';
 
 export interface SaveGardenPayload {
@@ -13,10 +16,28 @@ export interface SaveGardenPayload {
   cropType: string;
   declaredAreaHa: number;
   difficultTerrain: boolean;
+  obstacles: TerrainObstacle[];
+  obstacleNote: string | null;
   province?: string | null;
   addressText: string;
   note?: string | null;
   polygonGeoJson: string;
+}
+
+export interface CheckBoundaryPayload {
+  /** Chỉ gửi khi vẽ lại ranh của vườn đã có */
+  gardenId?: string | null;
+  declaredAreaHa: number;
+  polygonGeoJson: string;
+}
+
+export interface BoundaryCheckApiResponse {
+  measuredAreaHa: number;
+  perimeterM: number;
+  areaMismatchRatio: number;
+  areaMismatchFlagged: boolean;
+  /** Khác rỗng nghĩa là phải vẽ lại ranh */
+  issues: { code: string; message: string }[];
 }
 
 export interface AddGardenPhotoPayload {
@@ -51,6 +72,8 @@ export interface GardenApiResponse {
   areaMismatchRatio: number | null;
   areaMismatchFlagged: boolean;
   difficultTerrain: boolean;
+  obstacles: TerrainObstacle[] | null;
+  obstacleNote: string | null;
   province: string | null;
   addressText: string | null;
   note: string | null;
@@ -59,6 +82,8 @@ export interface GardenApiResponse {
   centroidLng: number | null;
   status: GardenStatus;
   rejectionReason: string | null;
+  terrainNotice?: string | null;
+  lockedByOrder?: boolean;
   reviewedAt: string | null;
   validPhotoCount: number;
   photos: GardenPhotoApiResponse[];
@@ -105,6 +130,8 @@ export function mapGardenApiToRecord(
     areaMismatchRatio: Number(dto.areaMismatchRatio ?? 0),
     areaMismatchFlagged: Boolean(dto.areaMismatchFlagged),
     difficultTerrain: Boolean(dto.difficultTerrain),
+    obstacles: dto.obstacles ?? [],
+    obstacleNote: dto.obstacleNote ?? '',
     province: dto.province ?? '',
     addressText: dto.addressText ?? '',
     note: dto.note ?? '',
@@ -115,6 +142,8 @@ export function mapGardenApiToRecord(
     photos,
     status: dto.status,
     rejectionReason: dto.rejectionReason ?? null,
+    terrainNotice: dto.terrainNotice ?? null,
+    lockedByOrder: Boolean(dto.lockedByOrder),
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
   };
@@ -130,6 +159,19 @@ export async function fetchMyGardens(status?: GardenStatus): Promise<GardenApiRe
 export async function fetchMyGarden(gardenId: string): Promise<GardenApiResponse> {
   const res = await apiClient.get<GardenApiResponse>(`/gardens/${gardenId}`);
   return res.data;
+}
+
+export async function checkGardenBoundaryApi(
+  payload: CheckBoundaryPayload,
+): Promise<BoundaryCheckApiResponse> {
+  const res = await apiClient.post<BoundaryCheckApiResponse>('/gardens/boundary-check', payload);
+  return res.data;
+}
+
+/** Mức phụ phí địa hình khó, 0.1 nghĩa là thêm 10% phí bay */
+export async function fetchTerrainSurchargeRate(): Promise<number> {
+  const res = await apiClient.get<{ rate: number }>('/gardens/terrain-surcharge');
+  return Number(res.data.rate);
 }
 
 export async function createGardenDraftApi(payload: SaveGardenPayload): Promise<GardenApiResponse> {
@@ -167,6 +209,31 @@ export async function deleteGardenPhotoApi(gardenId: string, photoId: string): P
 export async function submitGardenForReviewApi(gardenId: string): Promise<GardenApiResponse> {
   const res = await apiClient.post<GardenApiResponse>(`/gardens/${gardenId}/submit`);
   return res.data;
+}
+
+/** Rút vườn đang chờ duyệt về "Nháp" để sửa (BPMN 7.2) */
+export async function withdrawGardenApi(gardenId: string): Promise<GardenApiResponse> {
+  const res = await apiClient.post<GardenApiResponse>(`/gardens/${gardenId}/withdraw`);
+  return res.data;
+}
+
+/**
+ * Các mục chưa đạt khi gửi duyệt (BPMN 6.2) hoặc khi sửa vườn đã duyệt (BPMN 13.3), dạng mã -> nội dung.
+ * Trả null nếu là lỗi khác.
+ */
+export function extractReviewIssues(error: unknown): Record<string, string> | null {
+  if (
+    !axios.isAxiosError<{ fieldErrors?: Record<string, string> }>(error) ||
+    !(error.config?.url?.endsWith('/submit') || error.config?.method === 'patch')
+  ) {
+    return null;
+  }
+  const issues = error.response?.data?.fieldErrors;
+  const codes = Object.keys(issues ?? {});
+  // Lỗi nhập liệu thường cũng nằm ở fieldErrors nhưng khóa là tên ô (vd "addressText"), không phải mã
+  return issues && codes.length > 0 && codes.every((code) => /^[A-Z_]+$/.test(code))
+    ? issues
+    : null;
 }
 
 export async function fetchActiveNoFlyZones(): Promise<NoFlyZoneApiResponse[]> {
